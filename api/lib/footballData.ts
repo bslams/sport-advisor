@@ -62,22 +62,35 @@ function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean
 
 async function fetchMatches(code: string, season: number): Promise<FdMatch[]> {
   const key = process.env.FOOTBALL_DATA_KEY!;
-  const url = `${BASE}/competitions/${code}/matches?season=${season}`;
+  // Try the explicit season first; if that season isn't available (404), retry
+  // without the param so football-data returns the competition's CURRENT season.
+  const urls = [
+    `${BASE}/competitions/${code}/matches?season=${season}`,
+    `${BASE}/competitions/${code}/matches`,
+  ];
 
-  // Free tier allows ~10 requests/minute. Retry on 429 with backoff.
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const res = await fetch(url, { headers: { 'X-Auth-Token': key } });
-    if (res.status === 429) {
-      const retryAfter = Number(res.headers.get('Retry-After')) || 6;
-      console.warn(`[football-data] ${code} rate-limited, waiting ${retryAfter}s`);
-      await new Promise((r) => setTimeout(r, retryAfter * 1000));
-      continue;
+  for (const url of urls) {
+    // Free tier allows ~10 requests/minute. Retry on 429 with backoff.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const res = await fetch(url, { headers: { 'X-Auth-Token': key } });
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get('Retry-After')) || 6;
+        console.warn(`[football-data] ${code} rate-limited, waiting ${retryAfter}s`);
+        await new Promise((r) => setTimeout(r, retryAfter * 1000));
+        continue;
+      }
+      if (res.status === 404) {
+        // Season/competition not available on this plan → try next URL.
+        console.warn(`[football-data] ${code} → 404 (${url.includes('season') ? 'season unavailable, retrying current' : 'not on free tier, skipping'})`);
+        break;
+      }
+      if (!res.ok) throw new Error(`football-data ${code} → ${res.status}`);
+      const json = (await res.json()) as { matches?: FdMatch[] };
+      return json.matches ?? [];
     }
-    if (!res.ok) throw new Error(`football-data ${code} → ${res.status}`);
-    const json = (await res.json()) as { matches?: FdMatch[] };
-    return json.matches ?? [];
   }
-  throw new Error(`football-data ${code} → 429 (exhausted retries)`);
+  // Nothing available for this competition — skip it gracefully.
+  return [];
 }
 
 function emptyHistory(): Record<MetricKey, MatchResult[]> {
