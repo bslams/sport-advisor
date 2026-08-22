@@ -1,0 +1,66 @@
+// Lightweight local API server for development so `npm run dev` shows REAL data.
+// Serves the same endpoints as the Vercel functions:
+//   GET /api/scan         → cached/live/mock payload
+//   GET /api/cron/daily   → force a fresh fetch (and email if creds set)
+//   GET /api/refresh      → alias to force a fresh fetch (no email)
+// Vite proxies /api → http://localhost:3001 (see vite.config.ts).
+import './loadEnv';
+import { createServer } from 'node:http';
+import { getPayload, refreshPayload } from '../lib/dataService';
+import { sendDailyEmail } from '../lib/email';
+
+const PORT = Number(process.env.LOCAL_API_PORT) || 3001;
+
+function json(res: import('node:http').ServerResponse, code: number, body: unknown) {
+  const data = JSON.stringify(body);
+  res.writeHead(code, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+  });
+  res.end(data);
+}
+
+const server = createServer(async (req, res) => {
+  const url = (req.url || '').split('?')[0];
+  try {
+    if (url === '/api/scan') {
+      const payload = await getPayload();
+      console.log(
+        `[local-api] /api/scan → source=${payload.source}, rows=${payload.rows.length}`,
+      );
+      return json(res, 200, payload);
+    }
+
+    if (url === '/api/refresh' || url === '/api/cron/daily') {
+      console.log('[local-api] refreshing payload (fetching latest)…');
+      const payload = await refreshPayload(new Date());
+      let email: unknown = { sent: false, reason: 'skipped-on-refresh' };
+      if (url === '/api/cron/daily') {
+        email = await sendDailyEmail(payload, new Date());
+      }
+      console.log(
+        `[local-api] refreshed → source=${payload.source}, rows=${payload.rows.length}`,
+      );
+      return json(res, 200, {
+        ok: true,
+        source: payload.source,
+        rows: payload.rows.length,
+        generatedAt: payload.generatedAt,
+        email,
+      });
+    }
+
+    return json(res, 404, { error: 'Not found' });
+  } catch (err) {
+    console.error('[local-api] error', err);
+    return json(res, 500, { error: String(err) });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`\n[local-api] listening on http://localhost:${PORT}`);
+  console.log('  • GET /api/scan          — view current data');
+  console.log('  • GET /api/refresh       — fetch the latest data now');
+  console.log('  • GET /api/cron/daily    — fetch latest + send email\n');
+});
+

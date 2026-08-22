@@ -10,7 +10,7 @@ import {
 } from '../shared/stats';
 
 export default function App() {
-  const { payload, loading } = useScanData();
+  const { payload, loading, refresh, refreshing } = useScanData();
   const [criteria, setCriteria] = useState<ScanCriteria>(DEFAULT_CRITERIA);
 
   const active = criteriaAreActive(criteria);
@@ -26,20 +26,29 @@ export default function App() {
   return (
     <div className="mx-auto max-w-[1400px] px-3 py-6 sm:px-6">
       <header className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight">
-          ⚽ Sport Advisor
-        </h1>
-        <p className="text-sm text-slate-500">
-          Scan of top-league fixtures starting within the next 7 days.{' '}
-          {payload && (
-            <span>
-              Source: <b>{payload.source}</b> · Season {payload.season} · Updated{' '}
-              {new Date(payload.generatedAt).toLocaleString('en-GB', {
-                timeZone: 'Asia/Bangkok',
-              })}
-            </span>
-          )}
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">⚽ Sport Advisor</h1>
+            <p className="text-sm text-slate-500">
+              Scan of top-league fixtures starting within the next 7 days.{' '}
+              {payload && (
+                <span>
+                  Source: <b>{payload.source}</b> · Season {payload.season} · Updated{' '}
+                  {new Date(payload.generatedAt).toLocaleString('en-GB', {
+                    timeZone: 'Asia/Bangkok',
+                  })}
+                </span>
+              )}
+            </p>
+          </div>
+          <button
+            onClick={refresh}
+            disabled={refreshing}
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+          >
+            {refreshing ? 'Fetching latest…' : '↻ Fetch latest data'}
+          </button>
+        </div>
       </header>
 
       <div className="space-y-6">
