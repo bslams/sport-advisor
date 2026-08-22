@@ -69,37 +69,41 @@ function topicGroups(rows: TeamStatRow[], scope: 'lastN' | 'season'): string {
     if (qualifying.length === 0) continue; // skip topics with no data / no hits
 
     const rowsHtml = qualifying
-      .map((r) => {
+      .map((r, i) => {
         const s = r[scope][k];
         const sample =
           scope === 'season'
             ? ` <span style="color:#9ca3af;font-weight:400">(${r.seasonMatchesPlayed} matches)</span>`
             : '';
+        const bg = i % 2 === 0 ? '#ffffff' : '#f8fafc';
         return `
-          <tr style="border-bottom:1px solid #eef2f7">
-            <td style="padding:6px 10px;font-weight:600">${r.teamName}</td>
-            <td style="padding:6px 10px;color:#6b7280">${r.leagueName}</td>
-            <td style="padding:6px 10px;color:#6b7280">${fixtureLabel(r)}</td>
-            <td style="padding:6px 10px;color:#16a34a;font-weight:700;text-align:right">${s.percent}%${sample}</td>
-            <td style="padding:6px 10px;white-space:nowrap">${renderCircles(s.latest5)}</td>
+          <tr style="background:${bg};border-bottom:1px solid #e5e7eb">
+            <td style="padding:8px 10px;font-weight:600">${r.teamName}</td>
+            <td style="padding:8px 10px;color:#6b7280">${r.leagueName}</td>
+            <td style="padding:8px 10px;color:#6b7280">${fixtureLabel(r)}</td>
+            <td style="padding:8px 10px;color:#16a34a;font-weight:700;text-align:right">${s.percent}%${sample}</td>
+            <td style="padding:8px 10px;white-space:nowrap">${renderCircles(s.latest5)}</td>
           </tr>`;
       })
       .join('');
 
     html += `
-      <h3 style="font-size:14px;margin:18px 0 6px;color:#111">${METRIC_LABELS[k]}</h3>
-      <table style="border-collapse:collapse;width:100%;font-size:13px">
-        <thead>
-          <tr style="text-align:left;color:#6b7280">
-            <th style="padding:4px 10px">Team</th>
-            <th style="padding:4px 10px">League</th>
-            <th style="padding:4px 10px">Next match</th>
-            <th style="padding:4px 10px;text-align:right">Hit&nbsp;%</th>
-            <th style="padding:4px 10px">Last 5</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>`;
+      <div style="margin:20px 0">
+        <h3 style="font-size:14px;margin:0 0 8px;color:#111;border-left:4px solid #16a34a;padding-left:8px">${METRIC_LABELS[k]}</h3>
+        <table style="border-collapse:collapse;width:100%;font-size:13px;border:1px solid #e5e7eb;border-radius:6px;overflow:hidden">
+          <thead>
+            <tr style="text-align:left;color:#6b7280;background:#f1f5f9">
+              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb">Team</th>
+              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb">League</th>
+              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb">Next match</th>
+              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb;text-align:right">Hit&nbsp;%</th>
+              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb">Last 5</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      <hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0" />`;
   }
 
   return html || '<p style="color:#9ca3af">No qualifying matches.</p>';
@@ -121,11 +125,17 @@ export function buildEmailHtml(payload: ScanPayload, now: Date = new Date()): st
       ${dateStr} · Matches from now until end of tomorrow · ${count} highlighted (≥ ${THRESHOLD}%)
     </p>
 
-    <h2 style="font-size:16px;margin:24px 0 4px">1) Statistics — latest 10 matches</h2>
-    ${topicGroups(rows, 'lastN')}
+    <div style="margin-top:24px;padding:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
+      <h2 style="font-size:16px;margin:0 0 4px;color:#0f172a">1) Statistics — latest 10 matches</h2>
+      ${topicGroups(rows, 'lastN')}
+    </div>
 
-    <h2 style="font-size:16px;margin:28px 0 4px">2) Statistics — since current season started</h2>
-    ${topicGroups(rows, 'season')}
+    <div style="height:2px;background:#0f172a;margin:32px 0;opacity:0.08"></div>
+
+    <div style="margin-top:8px;padding:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
+      <h2 style="font-size:16px;margin:0 0 4px;color:#0f172a">2) Statistics — since current season started</h2>
+      ${topicGroups(rows, 'season')}
+    </div>
 
     <p style="color:#9ca3af;font-size:12px;margin-top:24px">
       Grouped by topic; topics with no data are omitted. Circles = latest 5 matches
