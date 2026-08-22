@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="CopilotDiffPersistence">
+    <option name="pendingDiffs">
+      <map>
+        <entry key="$PROJECT_DIR$/src/components/StreakDots.tsx">
+          <value>
+            <PendingDiffInfo>
+              <option name="filePath" value="$PROJECT_DIR$/src/components/StreakDots.tsx" />
+              <option name="originalContent" value="interface Props {&#10;  latest5: (boolean | null)[];&#10;}&#10;&#10;// Renders up to 5 little circles (most recent first): green = qualify,&#10;// red = not qualify, grey = no data.&#10;export function StreakDots({ latest5 }: Props) {&#10;  return (&#10;    &lt;span className=&quot;inline-flex items-center gap-0.5&quot;&gt;&#10;      {latest5.map((v, i) =&gt; {&#10;        const color =&#10;          v === null ? 'bg-slate-300' : v ? 'bg-qualify' : 'bg-fail';&#10;        const title = v === null ? 'no data' : v ? 'qualify' : 'not qualify';&#10;        return (&#10;          &lt;span&#10;            key={i}&#10;            title={title}&#10;            className={`inline-block h-2.5 w-2.5 rounded-full ${color}`}&#10;          /&gt;&#10;        );&#10;      })}&#10;      {latest5.length === 0 &amp;&amp; (&#10;        &lt;span className=&quot;text-xs text-slate-400&quot;&gt;—&lt;/span&gt;&#10;      )}&#10;    &lt;/span&gt;&#10;  );&#10;}&#10;&#10;" />
+              <option name="updatedContent" value="interface Props {&#10;  latest5: (boolean | null)[];&#10;}&#10;&#10;// Renders up to 5 little circles for the latest 5 matches, ordered OLDEST on&#10;// the left → MOST RECENT on the right. `latest5` arrives most-recent-first, so&#10;// we reverse it for display. Green = qualify, red = not qualify, grey = no data.&#10;export function StreakDots({ latest5 }: Props) {&#10;  const ordered = [...latest5].reverse();&#10;  return (&#10;    &lt;span className=&quot;inline-flex items-center gap-0.5&quot;&gt;&#10;      {ordered.map((v, i) =&gt; {&#10;        const color =&#10;          v === null ? 'bg-slate-300' : v ? 'bg-qualify' : 'bg-fail';&#10;        const title = v === null ? 'no data' : v ? 'qualify' : 'not qualify';&#10;        return (&#10;          &lt;span&#10;            key={i}&#10;            title={title}&#10;            className={`inline-block h-2.5 w-2.5 rounded-full ${color}`}&#10;          /&gt;&#10;        );&#10;      })}&#10;      {ordered.length === 0 &amp;&amp; (&#10;        &lt;span className=&quot;text-xs text-slate-400&quot;&gt;—&lt;/span&gt;&#10;      )}&#10;    &lt;/span&gt;&#10;  );&#10;}&#10;&#10;" />
+            </PendingDiffInfo>
+          </value>
+        </entry>
+      </map>
+    </option>
+  </component>
+</project>

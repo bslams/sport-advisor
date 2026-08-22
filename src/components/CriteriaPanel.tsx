@@ -70,7 +70,25 @@ export function CriteriaPanel({
         <legend className="text-sm font-medium text-slate-700">
           Scan conditions (OR — any match qualifies)
         </legend>
-        <div className="mt-2 flex flex-wrap gap-3">
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              const allOn = METRIC_KEYS.every((k) => criteria.enabledMetrics[k]);
+              onChange({
+                ...criteria,
+                enabledMetrics: METRIC_KEYS.reduce(
+                  (acc, k) => ({ ...acc, [k]: !allOn }),
+                  {} as ScanCriteria['enabledMetrics'],
+                ),
+              });
+            }}
+            className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
+          >
+            {METRIC_KEYS.every((k) => criteria.enabledMetrics[k])
+              ? 'Uncheck all'
+              : 'Check all'}
+          </button>
           {METRIC_KEYS.map((k) => (
             <label
               key={k}
