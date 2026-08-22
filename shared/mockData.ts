@@ -12,6 +12,7 @@ import { aggregateMetric } from './stats';
 const TEAMS: Record<number, string[]> = {
   39: ['Arsenal', 'Manchester City', 'Liverpool', 'Chelsea', 'Tottenham'],
   140: ['Real Madrid', 'Barcelona', 'Atletico Madrid', 'Sevilla', 'Real Sociedad'],
+  78: ['Bayern Munich', 'Bayer Leverkusen', 'Borussia Dortmund', 'RB Leipzig', 'VfB Stuttgart'],
   61: ['Paris Saint Germain', 'Marseille', 'Monaco', 'Lyon', 'Lille'],
   135: ['Inter', 'Juventus', 'AC Milan', 'Napoli', 'Roma'],
   179: ['Celtic', 'Rangers', 'Aberdeen', 'Hearts'],

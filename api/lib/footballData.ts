@@ -20,6 +20,7 @@ const BASE = 'https://api.football-data.org/v4';
 const COMP_CODES: Record<number, string> = {
   39: 'PL', // Premier League
   140: 'PD', // La Liga
+  78: 'BL1', // Bundesliga
   135: 'SA', // Serie A
   61: 'FL1', // Ligue 1
   88: 'DED', // Eredivisie
@@ -61,12 +62,22 @@ function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean
 
 async function fetchMatches(code: string, season: number): Promise<FdMatch[]> {
   const key = process.env.FOOTBALL_DATA_KEY!;
-  const res = await fetch(`${BASE}/competitions/${code}/matches?season=${season}`, {
-    headers: { 'X-Auth-Token': key },
-  });
-  if (!res.ok) throw new Error(`football-data ${code} → ${res.status}`);
-  const json = (await res.json()) as { matches?: FdMatch[] };
-  return json.matches ?? [];
+  const url = `${BASE}/competitions/${code}/matches?season=${season}`;
+
+  // Free tier allows ~10 requests/minute. Retry on 429 with backoff.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = await fetch(url, { headers: { 'X-Auth-Token': key } });
+    if (res.status === 429) {
+      const retryAfter = Number(res.headers.get('Retry-After')) || 6;
+      console.warn(`[football-data] ${code} rate-limited, waiting ${retryAfter}s`);
+      await new Promise((r) => setTimeout(r, retryAfter * 1000));
+      continue;
+    }
+    if (!res.ok) throw new Error(`football-data ${code} → ${res.status}`);
+    const json = (await res.json()) as { matches?: FdMatch[] };
+    return json.matches ?? [];
+  }
+  throw new Error(`football-data ${code} → 429 (exhausted retries)`);
 }
 
 function emptyHistory(): Record<MetricKey, MatchResult[]> {
@@ -87,7 +98,11 @@ export async function buildPayloadFromFootballData(
 
   const rows: TeamStatRow[] = [];
 
+  let first = true;
   for (const [leagueIdStr, code] of Object.entries(COMP_CODES)) {
+    // Space out requests to respect the free tier (~10 req/min).
+    if (!first) await new Promise((r) => setTimeout(r, 7000));
+    first = false;
     const leagueId = Number(leagueIdStr);
     const league = leagueById(leagueId)!;
 

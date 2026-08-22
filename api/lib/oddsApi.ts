@@ -11,6 +11,7 @@ const BASE = 'https://api.the-odds-api.com/v4';
 const SPORT_KEYS: Record<number, string> = {
   39: 'soccer_epl',
   140: 'soccer_spain_la_liga',
+  78: 'soccer_germany_bundesliga',
   61: 'soccer_france_ligue_one',
   135: 'soccer_italy_serie_a',
   179: 'soccer_spl',
