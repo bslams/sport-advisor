@@ -76,7 +76,7 @@ export interface TeamStatRow {
 /** Full payload returned by the /api/scan endpoint. */
 export interface ScanPayload {
   generatedAt: string; // ISO timestamp of the cached data
-  source: 'api-football' | 'football-data' | 'mock';
+  source: 'api-football' | 'football-data' | 'thesportsdb' | 'mock';
   season: number;
   rows: TeamStatRow[];
 }
@@ -90,4 +90,3 @@ export interface ScanCriteria {
   /** Which metrics participate in the OR match. */
   enabledMetrics: Record<MetricKey, boolean>;
 }
-
