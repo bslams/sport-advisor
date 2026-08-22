@@ -77,6 +77,13 @@ Copy `.env.example` → `.env` and fill in:
 1. **API-Football** — register at <https://dashboard.api-football.com>, verify
    email, copy the API key from the dashboard. Free plan = 100 requests/day
    (the daily cron makes ~1 request per league).
+
+   > ⚠️ **Free-tier limitation:** API-Football's free plan only allows seasons
+   > **2022–2024**, so it cannot serve the *current* season's "next 7 days"
+   > fixtures. When that happens the app automatically falls back to
+   > **football-data.org** (below). Set `API_FOOTBALL_KEY` only if you have a
+   > paid plan, or use it with `SEASON=2023` for historical testing. For real
+   > current data on the free tier, use `FOOTBALL_DATA_KEY`.
 2. **Upstash Redis** — create a database at <https://console.upstash.com>, copy
    the **REST URL** and **REST token**.
 3. **Gmail App Password** — Google Account → Security → enable 2-Step

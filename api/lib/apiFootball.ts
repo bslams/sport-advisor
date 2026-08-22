@@ -43,6 +43,9 @@ interface ApiFixture {
 
 const FINISHED = new Set(['FT', 'AET', 'PEN']);
 
+/** Thrown when the API-Football plan cannot access the requested season. */
+export class PlanRestrictedError extends Error {}
+
 async function apiGet(path: string): Promise<any> {
   const key = process.env.API_FOOTBALL_KEY;
   if (!key) throw new Error('API_FOOTBALL_KEY not set');
@@ -52,7 +55,9 @@ async function apiGet(path: string): Promise<any> {
   if (!res.ok) throw new Error(`API-Football ${path} → ${res.status}`);
   const json = (await res.json()) as { response?: unknown; errors?: Record<string, string> };
   if (json.errors && Object.keys(json.errors).length) {
-    console.warn('[api-football] errors', json.errors);
+    const msg = JSON.stringify(json.errors);
+    if (json.errors.plan) throw new PlanRestrictedError(json.errors.plan);
+    console.warn('[api-football] errors', msg);
   }
   return json.response ?? [];
 }
@@ -111,6 +116,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
     try {
       fixtures = await apiGet(`/fixtures?league=${league.id}&season=${season}`);
     } catch (err) {
+      if (err instanceof PlanRestrictedError) throw err; // let fallback take over
       console.error(`[api-football] league ${league.id} fixtures failed`, err);
       continue;
     }
