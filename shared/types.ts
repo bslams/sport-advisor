@@ -1,15 +1,13 @@
 // Shared domain types used by both the React frontend and the serverless API.
 
-/** The 8 scan conditions requested. Some may be "no data" on the free tier. */
+/** The 6 scan conditions (corner-kick and handicap removed — no free data). */
 export type MetricKey =
   | 'score1H' // scored in 1st half
   | 'noCleanSheet1H' // conceded in 1st half (no clean sheet kept in 1H)
   | 'bttsYes' // both teams to score = yes
   | 'bttsNo' // both teams to score = no
   | 'over25' // total goals over 2.5
-  | 'under25' // total goals under 2.5
-  | 'cornerWin' // won the corner-kick over/under line
-  | 'handicapWin'; // won the (Asian) handicap line
+  | 'under25'; // total goals under 2.5
 
 export const METRIC_KEYS: MetricKey[] = [
   'score1H',
@@ -18,8 +16,6 @@ export const METRIC_KEYS: MetricKey[] = [
   'bttsNo',
   'over25',
   'under25',
-  'cornerWin',
-  'handicapWin',
 ];
 
 export const METRIC_LABELS: Record<MetricKey, string> = {
@@ -29,8 +25,6 @@ export const METRIC_LABELS: Record<MetricKey, string> = {
   bttsNo: 'BTTS = No',
   over25: 'Over 2.5 goals',
   under25: 'Under 2.5 goals',
-  cornerWin: 'Win corner-kick',
-  handicapWin: 'Win handicap',
 };
 
 /** A single past match outcome for one metric. */

@@ -55,8 +55,6 @@ function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean
     bttsNo: !bothScored,
     over25: total > 2.5,
     under25: total < 2.5,
-    cornerWin: null,
-    handicapWin: null,
   };
 }
 

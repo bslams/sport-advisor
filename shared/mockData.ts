@@ -45,13 +45,9 @@ function seeded(seed: string): () => number {
   };
 }
 
-// Metrics that are commonly "no data" on the free tier in the demo.
-const NO_DATA_METRICS: MetricKey[] = ['cornerWin', 'handicapWin'];
-
 function buildHistory(
   seedKey: string,
   count: number,
-  noData: boolean,
   opponents: string[],
 ): MatchResult[] {
   const rng = seeded(seedKey);
@@ -64,7 +60,7 @@ function buildHistory(
       fixtureId: Number(`${seedKey.length}${i}`.slice(0, 8)) + i,
       date: d.toISOString(),
       opponent: opponents[(i + 1) % opponents.length],
-      hit: noData ? null : rng() < baseRate,
+      hit: rng() < baseRate,
     });
   }
   return out;
@@ -76,10 +72,9 @@ function metricMap(
   opponents: string[],
 ): Record<MetricKey, ReturnType<typeof aggregateMetric>> {
   return METRIC_KEYS.reduce((acc, k) => {
-    const noData = NO_DATA_METRICS.includes(k) && seeded(seedBase + k)() < 0.5;
-    const history = buildHistory(seedBase + k, count, noData, opponents);
-    const implied = noData ? null : 45 + Math.round(seeded('imp' + seedBase + k)() * 40);
-    acc[k] = aggregateMetric(history, noData ? null : implied);
+    const history = buildHistory(seedBase + k, count, opponents);
+    const implied = 45 + Math.round(seeded('imp' + seedBase + k)() * 40);
+    acc[k] = aggregateMetric(history, implied);
     return acc;
   }, {} as Record<MetricKey, ReturnType<typeof aggregateMetric>>);
 }

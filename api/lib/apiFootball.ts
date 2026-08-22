@@ -28,7 +28,6 @@ export function impliedForTeam(
 
   base.over25 = odds.over25;
   base.under25 = odds.under25;
-  base.handicapWin = next.home ? odds.homeHandicap : odds.awayHandicap;
   return base;
 }
 
@@ -87,9 +86,6 @@ function fixtureToResults(
     bttsNo: !bothScored,
     over25: total > 2.5,
     under25: total < 2.5,
-    // Corner & handicap require odds/stats not reliably free → no data.
-    cornerWin: null,
-    handicapWin: null,
   };
 }
 

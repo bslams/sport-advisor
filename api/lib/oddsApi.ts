@@ -119,7 +119,7 @@ export async function fetchLeagueOdds(
   if (!key || !sport) return null;
 
   try {
-    const url = `${BASE}/sports/${sport}/odds?apiKey=${key}&regions=eu&markets=totals,spreads&oddsFormat=decimal`;
+    const url = `${BASE}/sports/${sport}/odds?apiKey=${key}&regions=eu&markets=totals&oddsFormat=decimal`;
     const res = await fetch(url);
     if (!res.ok) {
       console.warn(`[odds-api] ${sport} → ${res.status}`);

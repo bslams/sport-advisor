@@ -26,13 +26,12 @@ League, AFC Champions League. Only the latest season is analysed.
 ## Scan conditions (OR-matched)
 
 Score in 1st-half · No clean sheet in 1st-half · BTTS Yes · BTTS No · Over 2.5 ·
-Under 2.5 · Win corner-kick · Win handicap.
+Under 2.5.
 
 A team qualifies if **any** enabled condition's hit-rate ≥ the threshold
 (default **90%**) over the latest **N** matches (default **10**). When bookmaker
-odds are available, the metric must also beat the market-implied probability.
-Metrics with no free data (often corner/handicap) display **"no data"** and are
-excluded from scanning. Clearing the inputs hides all results.
+odds are available (Over/Under 2.5, via The Odds API), the metric must also beat
+the market-implied probability. Clearing the inputs hides all results.
 
 ---
 
@@ -108,8 +107,9 @@ Copy `.env.example` → `.env` and fill in:
 
 ## Daily email
 
-Sent once per day, containing only **today/tomorrow** matches where a team's
-win-rate ≥ 90% on handicap full-time, total over, or corner-kick. Two sections:
+Sent once per day, containing matches kicking off from the trigger time until
+the end of tomorrow, grouped by topic (metric), where a team's hit-rate ≥ 90%.
+Two sections:
 
 1. Statistics over the latest 10 matches.
 2. Statistics since the current season started (with the actual match count,
