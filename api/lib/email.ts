@@ -1,0 +1,36 @@
+import nodemailer from 'nodemailer';
+import type { ScanPayload } from '../../shared/types';
+import { buildEmailHtml, buildEmailSubject } from '../../shared/emailContent';
+
+/**
+ * Sends the daily highlight email via Gmail SMTP.
+ * Requires a Gmail App Password (not the normal account password):
+ *   GMAIL_USER            → your gmail address (sender)
+ *   GMAIL_APP_PASSWORD    → 16-char app password
+ *   MAIL_TO               → recipient (defaults to GMAIL_USER)
+ */
+export async function sendDailyEmail(payload: ScanPayload, now: Date = new Date()) {
+  const user = process.env.GMAIL_USER;
+  const pass = process.env.GMAIL_APP_PASSWORD;
+  const to = process.env.MAIL_TO || user;
+
+  if (!user || !pass) {
+    console.warn('[email] GMAIL_USER / GMAIL_APP_PASSWORD not set — skipping send');
+    return { sent: false, reason: 'missing-credentials' as const };
+  }
+
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user, pass },
+  });
+
+  const info = await transporter.sendMail({
+    from: `Sport Advisor <${user}>`,
+    to,
+    subject: buildEmailSubject(payload, now),
+    html: buildEmailHtml(payload, now),
+  });
+
+  return { sent: true as const, messageId: info.messageId };
+}
+

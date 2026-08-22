@@ -1,0 +1,194 @@
+import { LEAGUES, currentSeason } from '../../shared/leagues';
+import { aggregateMetric } from '../../shared/stats';
+import {
+  MatchResult,
+  MetricKey,
+  METRIC_KEYS,
+  ScanPayload,
+  TeamStatRow,
+} from '../../shared/types';
+
+const BASE = 'https://v3.football.api-sports.io';
+
+interface ApiFixture {
+  fixture: { id: number; date: string; status: { short: string } };
+  teams: { home: { id: number; name: string }; away: { id: number; name: string } };
+  goals: { home: number | null; away: number | null };
+  score: { halftime: { home: number | null; away: number | null } };
+}
+
+const FINISHED = new Set(['FT', 'AET', 'PEN']);
+
+async function apiGet(path: string): Promise<any> {
+  const key = process.env.API_FOOTBALL_KEY;
+  if (!key) throw new Error('API_FOOTBALL_KEY not set');
+  const res = await fetch(`${BASE}${path}`, {
+    headers: { 'x-apisports-key': key },
+  });
+  if (!res.ok) throw new Error(`API-Football ${path} → ${res.status}`);
+  const json = (await res.json()) as { response?: unknown; errors?: Record<string, string> };
+  if (json.errors && Object.keys(json.errors).length) {
+    console.warn('[api-football] errors', json.errors);
+  }
+  return json.response ?? [];
+}
+
+function ymd(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Per-team metric hit for a single fixture (from that team's perspective). */
+function fixtureToResults(
+  fx: ApiFixture,
+  teamIsHome: boolean,
+): Record<MetricKey, boolean | null> {
+  const gh = fx.goals.home ?? 0;
+  const ga = fx.goals.away ?? 0;
+  const hh = fx.score.halftime.home ?? 0;
+  const ha = fx.score.halftime.away ?? 0;
+  const teamHT = teamIsHome ? hh : ha;
+  const oppHT = teamIsHome ? ha : hh;
+  const total = gh + ga;
+  const bothScored = gh >= 1 && ga >= 1;
+
+  return {
+    score1H: teamHT >= 1,
+    noCleanSheet1H: oppHT >= 1, // team conceded in 1H → did not keep clean sheet
+    bttsYes: bothScored,
+    bttsNo: !bothScored,
+    over25: total > 2.5,
+    under25: total < 2.5,
+    // Corner & handicap require odds/stats not reliably free → no data.
+    cornerWin: null,
+    handicapWin: null,
+  };
+}
+
+function emptyHistory(): Record<MetricKey, MatchResult[]> {
+  return METRIC_KEYS.reduce(
+    (acc, k) => ({ ...acc, [k]: [] as MatchResult[] }),
+    {} as Record<MetricKey, MatchResult[]>,
+  );
+}
+
+/** Fetch the full current-season dataset for all configured leagues. */
+export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanPayload> {
+  const season = currentSeason(now);
+  const from = ymd(now);
+  const toDate = new Date(now);
+  toDate.setDate(toDate.getDate() + 7);
+  const to = ymd(toDate);
+
+  const rows: TeamStatRow[] = [];
+
+  for (const league of LEAGUES) {
+    // 1 request: all season fixtures (finished + scheduled) for this league.
+    let fixtures: ApiFixture[] = [];
+    try {
+      fixtures = await apiGet(`/fixtures?league=${league.id}&season=${season}`);
+    } catch (err) {
+      console.error(`[api-football] league ${league.id} fixtures failed`, err);
+      continue;
+    }
+
+    // Group played matches per team, and find each team's next fixture in 7 days.
+    interface TeamAgg {
+      id: number;
+      name: string;
+      played: { fx: ApiFixture; home: boolean }[];
+      next?: { fixtureId: number; date: string; opponent: string; home: boolean };
+    }
+    const teams = new Map<number, TeamAgg>();
+
+    const ensure = (id: number, name: string): TeamAgg => {
+      let t = teams.get(id);
+      if (!t) {
+        t = { id, name, played: [] };
+        teams.set(id, t);
+      }
+      return t;
+    };
+
+    for (const fx of fixtures) {
+      const home = ensure(fx.teams.home.id, fx.teams.home.name);
+      const away = ensure(fx.teams.away.id, fx.teams.away.name);
+      const status = fx.fixture.status.short;
+      const date = fx.fixture.date;
+
+      if (FINISHED.has(status)) {
+        home.played.push({ fx, home: true });
+        away.played.push({ fx, home: false });
+      } else if (date >= `${from}` && date <= `${to}T23:59:59Z`) {
+        if (!home.next) {
+          home.next = {
+            fixtureId: fx.fixture.id,
+            date,
+            opponent: fx.teams.away.name,
+            home: true,
+          };
+        }
+        if (!away.next) {
+          away.next = {
+            fixtureId: fx.fixture.id,
+            date,
+            opponent: fx.teams.home.name,
+            home: false,
+          };
+        }
+      }
+    }
+
+    for (const t of teams.values()) {
+      // Only include teams that have an upcoming fixture within the 7-day window.
+      if (!t.next) continue;
+
+      // Sort played most-recent first.
+      const played = [...t.played].sort((a, b) =>
+        b.fx.fixture.date.localeCompare(a.fx.fixture.date),
+      );
+
+      const seasonHist = emptyHistory();
+      for (const { fx, home } of played) {
+        const results = fixtureToResults(fx, home);
+        for (const k of METRIC_KEYS) {
+          seasonHist[k].push({
+            fixtureId: fx.fixture.id,
+            date: fx.fixture.date,
+            opponent: home ? fx.teams.away.name : fx.teams.home.name,
+            hit: results[k],
+          });
+        }
+      }
+
+      const lastNHist = emptyHistory();
+      for (const k of METRIC_KEYS) lastNHist[k] = seasonHist[k].slice(0, 10);
+
+      const row: TeamStatRow = {
+        teamId: t.id,
+        teamName: t.name,
+        leagueId: league.id,
+        leagueName: league.name,
+        seasonMatchesPlayed: played.length,
+        lastN: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], null) }),
+          {} as TeamStatRow['lastN'],
+        ),
+        season: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], null) }),
+          {} as TeamStatRow['season'],
+        ),
+        nextFixture: t.next,
+      };
+      rows.push(row);
+    }
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    source: 'api-football',
+    season,
+    rows,
+  };
+}
+
+
