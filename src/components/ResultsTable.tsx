@@ -17,6 +17,7 @@ interface Props {
 type ColumnFilters = {
   team: string;
   league: string;
+  next: string;
   metrics: Record<MetricKey, string>; // min % as string
 };
 
@@ -24,6 +25,7 @@ function emptyFilters(): ColumnFilters {
   return {
     team: '',
     league: '',
+    next: '',
     metrics: METRIC_KEYS.reduce(
       (acc, k) => ({ ...acc, [k]: '' }),
       {} as Record<MetricKey, string>,
@@ -46,6 +48,10 @@ export function ResultsTable({ rows, criteria }: Props) {
         !r.leagueName.toLowerCase().includes(filters.league.toLowerCase())
       )
         return false;
+      if (filters.next) {
+        const opp = r.nextFixture?.opponent?.toLowerCase() ?? '';
+        if (!opp.includes(filters.next.toLowerCase())) return false;
+      }
       for (const k of METRIC_KEYS) {
         const min = filters.metrics[k];
         if (min !== '') {
@@ -66,6 +72,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               Team
             </th>
             <th className="px-3 py-2 font-semibold">League</th>
+            <th className="px-3 py-2 font-semibold whitespace-nowrap">Next match</th>
             {METRIC_KEYS.map((k) => (
               <th key={k} className="px-3 py-2 font-semibold whitespace-nowrap">
                 {METRIC_LABELS[k]}
@@ -91,6 +98,16 @@ export function ResultsTable({ rows, criteria }: Props) {
                   setFilters({ ...filters, league: e.target.value })
                 }
                 placeholder="filter…"
+                className="w-28 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
+            <th className="px-2 py-1">
+              <input
+                value={filters.next}
+                onChange={(e) =>
+                  setFilters({ ...filters, next: e.target.value })
+                }
+                placeholder="opponent…"
                 className="w-28 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
@@ -124,6 +141,26 @@ export function ResultsTable({ rows, criteria }: Props) {
               <td className="px-3 py-2 text-slate-600 whitespace-nowrap">
                 {r.leagueName}
               </td>
+              <td className="px-3 py-2 whitespace-nowrap">
+                {r.nextFixture ? (
+                  <div className="flex flex-col leading-tight">
+                    <span className="text-slate-700">
+                      {r.nextFixture.home ? 'vs' : '@'} {r.nextFixture.opponent}
+                    </span>
+                    <span className="text-xs text-slate-400">
+                      {new Date(r.nextFixture.date).toLocaleString('en-GB', {
+                        timeZone: 'Asia/Bangkok',
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="text-slate-400">—</span>
+                )}
+              </td>
               {METRIC_KEYS.map((k) => {
                 const stat = r.lastN[k];
                 const qualifies = metricQualifies(stat, criteria.threshold);
@@ -156,7 +193,7 @@ export function ResultsTable({ rows, criteria }: Props) {
           {filtered.length === 0 && (
             <tr>
               <td
-                colSpan={2 + METRIC_KEYS.length}
+                colSpan={3 + METRIC_KEYS.length}
                 className="px-3 py-8 text-center text-slate-400"
               >
                 No teams match the current filters.
