@@ -145,7 +145,10 @@ export function ResultsTable({ rows, criteria }: Props) {
                 {r.nextFixture ? (
                   <div className="flex flex-col leading-tight">
                     <span className="text-slate-700">
-                      {r.nextFixture.home ? 'vs' : '@'} {r.nextFixture.opponent}
+                      vs {r.nextFixture.opponent}{' '}
+                      <span className="text-xs text-slate-400">
+                        ({r.nextFixture.home ? 'Home' : 'Away'})
+                      </span>
                     </span>
                     <span className="text-xs text-slate-400">
                       {new Date(r.nextFixture.date).toLocaleString('en-GB', {

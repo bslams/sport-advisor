@@ -50,7 +50,8 @@ function fixtureLabel(row: TeamStatRow): string {
     hour: '2-digit',
     minute: '2-digit',
   });
-  return `${f.home ? 'vs' : '@'} ${f.opponent} · ${when}`;
+  const venue = f.home ? '(Home)' : '(Away)';
+  return `vs ${f.opponent} ${venue} · ${when}`;
 }
 
 /**
@@ -62,10 +63,16 @@ function topicGroups(rows: TeamStatRow[], scope: 'lastN' | 'season'): string {
   let html = '';
 
   for (const k of METRIC_KEYS) {
-    const qualifying = rows.filter((r) => {
-      const s = r[scope][k];
-      return s.percent !== null && s.percent >= THRESHOLD;
-    });
+    const qualifying = rows
+      .filter((r) => {
+        const s = r[scope][k];
+        return s.percent !== null && s.percent >= THRESHOLD;
+      })
+      // Sort by fixture date/time ascending: nearest match first, farthest last.
+      .sort(
+        (a, b) =>
+          new Date(a.nextFixture!.date).getTime() - new Date(b.nextFixture!.date).getTime(),
+      );
     if (qualifying.length === 0) continue; // skip topics with no data / no hits
 
     const rowsHtml = qualifying
