@@ -64,3 +64,20 @@ server.listen(PORT, () => {
   console.log('  • GET /api/cron/daily    — fetch latest + send email\n');
 });
 
+// Friendly handling when the port is already taken (a previous instance is
+// still running) instead of crashing with an unhandled 'error' event.
+server.on('error', (err: NodeJS.ErrnoException) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(
+      `\n[local-api] Port ${PORT} is already in use — another API server is ` +
+        `probably still running.\n` +
+        `  • Reuse it: just open http://localhost:5173 (it already works), or\n` +
+        `  • Free the port (PowerShell):\n` +
+        `      Get-NetTCPConnection -LocalPort ${PORT} -State Listen | ` +
+        `Select-Object -Expand OwningProcess | ForEach-Object { Stop-Process -Id $_ -Force }\n` +
+        `  • Or run on another port:  $env:LOCAL_API_PORT=3002; npm run dev:api\n`,
+    );
+    process.exit(1);
+  }
+  throw err;
+});
