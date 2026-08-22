@@ -82,7 +82,7 @@ export interface TeamStatRow {
 /** Full payload returned by the /api/scan endpoint. */
 export interface ScanPayload {
   generatedAt: string; // ISO timestamp of the cached data
-  source: 'api-football' | 'mock';
+  source: 'api-football' | 'football-data' | 'mock';
   season: number;
   rows: TeamStatRow[];
 }

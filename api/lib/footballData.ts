@@ -1,0 +1,182 @@
+// football-data.org integration — OPTIONAL fixtures fallback for major EU
+// leagues, used only when API_FOOTBALL_KEY is not set but FOOTBALL_DATA_KEY is.
+// Free tier covers a limited set of competitions. Requires FOOTBALL_DATA_KEY.
+
+import { currentSeason, leagueById } from '../../shared/leagues';
+import { aggregateMetric } from '../../shared/stats';
+import {
+  MatchResult,
+  MetricKey,
+  METRIC_KEYS,
+  ScanPayload,
+  TeamStatRow,
+} from '../../shared/types';
+import { fetchLeagueOdds } from './oddsApi';
+import { impliedForTeam } from './apiFootball';
+
+const BASE = 'https://api.football-data.org/v4';
+
+// API-Football league id → football-data.org competition code (free-tier subset).
+const COMP_CODES: Record<number, string> = {
+  39: 'PL', // Premier League
+  140: 'PD', // La Liga
+  135: 'SA', // Serie A
+  61: 'FL1', // Ligue 1
+  88: 'DED', // Eredivisie
+  2: 'CL', // Champions League
+};
+
+interface FdMatch {
+  id: number;
+  utcDate: string;
+  status: string; // FINISHED | TIMED | SCHEDULED | ...
+  homeTeam: { id: number; name: string };
+  awayTeam: { id: number; name: string };
+  score: {
+    fullTime: { home: number | null; away: number | null };
+    halfTime: { home: number | null; away: number | null };
+  };
+}
+
+function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean | null> {
+  const gh = m.score.fullTime.home ?? 0;
+  const ga = m.score.fullTime.away ?? 0;
+  const hh = m.score.halfTime.home ?? 0;
+  const ha = m.score.halfTime.away ?? 0;
+  const teamHT = teamIsHome ? hh : ha;
+  const oppHT = teamIsHome ? ha : hh;
+  const total = gh + ga;
+  const bothScored = gh >= 1 && ga >= 1;
+  return {
+    score1H: teamHT >= 1,
+    noCleanSheet1H: oppHT >= 1,
+    bttsYes: bothScored,
+    bttsNo: !bothScored,
+    over25: total > 2.5,
+    under25: total < 2.5,
+    cornerWin: null,
+    handicapWin: null,
+  };
+}
+
+async function fetchMatches(code: string, season: number): Promise<FdMatch[]> {
+  const key = process.env.FOOTBALL_DATA_KEY!;
+  const res = await fetch(`${BASE}/competitions/${code}/matches?season=${season}`, {
+    headers: { 'X-Auth-Token': key },
+  });
+  if (!res.ok) throw new Error(`football-data ${code} → ${res.status}`);
+  const json = (await res.json()) as { matches?: FdMatch[] };
+  return json.matches ?? [];
+}
+
+function emptyHistory(): Record<MetricKey, MatchResult[]> {
+  return METRIC_KEYS.reduce(
+    (acc, k) => ({ ...acc, [k]: [] as MatchResult[] }),
+    {} as Record<MetricKey, MatchResult[]>,
+  );
+}
+
+export async function buildPayloadFromFootballData(
+  now: Date = new Date(),
+): Promise<ScanPayload> {
+  const season = currentSeason(now);
+  const fromIso = now.toISOString();
+  const toDate = new Date(now);
+  toDate.setDate(toDate.getDate() + 7);
+  const toIso = toDate.toISOString();
+
+  const rows: TeamStatRow[] = [];
+
+  for (const [leagueIdStr, code] of Object.entries(COMP_CODES)) {
+    const leagueId = Number(leagueIdStr);
+    const league = leagueById(leagueId)!;
+
+    let matches: FdMatch[] = [];
+    try {
+      matches = await fetchMatches(code, season);
+    } catch (err) {
+      console.error(`[football-data] ${code} failed`, err);
+      continue;
+    }
+
+    const oddsMap = await fetchLeagueOdds(leagueId);
+
+    interface TeamAgg {
+      id: number;
+      name: string;
+      played: { m: FdMatch; home: boolean }[];
+      next?: { fixtureId: number; date: string; opponent: string; home: boolean };
+    }
+    const teams = new Map<number, TeamAgg>();
+    const ensure = (id: number, name: string): TeamAgg => {
+      let t = teams.get(id);
+      if (!t) {
+        t = { id, name, played: [] };
+        teams.set(id, t);
+      }
+      return t;
+    };
+
+    for (const m of matches) {
+      const home = ensure(m.homeTeam.id, m.homeTeam.name);
+      const away = ensure(m.awayTeam.id, m.awayTeam.name);
+      if (m.status === 'FINISHED') {
+        home.played.push({ m, home: true });
+        away.played.push({ m, home: false });
+      } else if (m.utcDate >= fromIso && m.utcDate <= toIso) {
+        if (!home.next)
+          home.next = { fixtureId: m.id, date: m.utcDate, opponent: m.awayTeam.name, home: true };
+        if (!away.next)
+          away.next = { fixtureId: m.id, date: m.utcDate, opponent: m.homeTeam.name, home: false };
+      }
+    }
+
+    for (const t of teams.values()) {
+      if (!t.next) continue;
+      const played = [...t.played].sort((a, b) => b.m.utcDate.localeCompare(a.m.utcDate));
+
+      const seasonHist = emptyHistory();
+      for (const { m, home } of played) {
+        const results = resultsFrom(m, home);
+        for (const k of METRIC_KEYS) {
+          seasonHist[k].push({
+            fixtureId: m.id,
+            date: m.utcDate,
+            opponent: home ? m.awayTeam.name : m.homeTeam.name,
+            hit: results[k],
+          });
+        }
+      }
+
+      const lastNHist = emptyHistory();
+      for (const k of METRIC_KEYS) lastNHist[k] = seasonHist[k].slice(0, 10);
+
+      const implied = impliedForTeam(oddsMap, t.next, t.name);
+
+      rows.push({
+        teamId: t.id,
+        teamName: t.name,
+        leagueId,
+        leagueName: league.name,
+        seasonMatchesPlayed: played.length,
+        lastN: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], implied[k]) }),
+          {} as TeamStatRow['lastN'],
+        ),
+        season: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
+          {} as TeamStatRow['season'],
+        ),
+        nextFixture: t.next,
+      });
+    }
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    source: 'football-data',
+    season,
+    rows,
+  };
+}
+

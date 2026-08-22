@@ -1,22 +1,40 @@
 import { readPayload, writePayload } from './cache';
 import { buildPayloadFromApi } from './apiFootball';
+import { buildPayloadFromFootballData } from './footballData';
 import { buildMockPayload } from '../../shared/mockData';
 import { currentSeason } from '../../shared/leagues';
 import type { ScanPayload } from '../../shared/types';
 
 /**
+ * Builds a fresh payload from the best available live source:
+ * 1. API-Football (all 18 leagues) if API_FOOTBALL_KEY is set, else
+ * 2. football-data.org (major EU leagues) if FOOTBALL_DATA_KEY is set, else
+ * 3. deterministic mock data.
+ * The Odds API enriches market-implied % when ODDS_API_KEY is set.
+ */
+async function buildLive(now: Date): Promise<ScanPayload> {
+  if (process.env.API_FOOTBALL_KEY) {
+    return buildPayloadFromApi(now);
+  }
+  if (process.env.FOOTBALL_DATA_KEY) {
+    return buildPayloadFromFootballData(now);
+  }
+  return buildMockPayload(currentSeason(now));
+}
+
+/**
  * Returns the payload to serve to the frontend:
  * 1. cached payload (refreshed by the daily cron), else
- * 2. a live build if an API key exists (and caches it), else
+ * 2. a live build if a provider key exists (and caches it), else
  * 3. deterministic mock data so the app is always usable.
  */
 export async function getPayload(): Promise<ScanPayload> {
   const cached = await readPayload();
   if (cached) return cached;
 
-  if (process.env.API_FOOTBALL_KEY) {
+  if (process.env.API_FOOTBALL_KEY || process.env.FOOTBALL_DATA_KEY) {
     try {
-      const fresh = await buildPayloadFromApi();
+      const fresh = await buildLive(new Date());
       await writePayload(fresh);
       return fresh;
     } catch (err) {
@@ -27,17 +45,13 @@ export async function getPayload(): Promise<ScanPayload> {
   return buildMockPayload(currentSeason());
 }
 
-/** Full refresh used by the daily cron. Falls back to mock if API fails. */
+/** Full refresh used by the daily cron. Falls back to mock if the live build fails. */
 export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   let payload: ScanPayload;
-  if (process.env.API_FOOTBALL_KEY) {
-    try {
-      payload = await buildPayloadFromApi(now);
-    } catch (err) {
-      console.error('[data] refresh live build failed, using mock', err);
-      payload = buildMockPayload(currentSeason(now));
-    }
-  } else {
+  try {
+    payload = await buildLive(now);
+  } catch (err) {
+    console.error('[data] refresh live build failed, using mock', err);
     payload = buildMockPayload(currentSeason(now));
   }
   await writePayload(payload);

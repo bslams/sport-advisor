@@ -7,6 +7,30 @@ import {
   ScanPayload,
   TeamStatRow,
 } from '../../shared/types';
+import { fetchLeagueOdds, normalizeTeam, FixtureOdds } from './oddsApi';
+
+/** Market-implied % per metric for a team's upcoming fixture (null if none). */
+export function impliedForTeam(
+  oddsMap: Map<string, FixtureOdds> | null,
+  next: { opponent: string; home: boolean },
+  teamName: string,
+): Record<MetricKey, number | null> {
+  const base = METRIC_KEYS.reduce(
+    (acc, k) => ({ ...acc, [k]: null as number | null }),
+    {} as Record<MetricKey, number | null>,
+  );
+  if (!oddsMap) return base;
+
+  const home = next.home ? teamName : next.opponent;
+  const away = next.home ? next.opponent : teamName;
+  const odds = oddsMap.get(`${normalizeTeam(home)}|${normalizeTeam(away)}`);
+  if (!odds) return base;
+
+  base.over25 = odds.over25;
+  base.under25 = odds.under25;
+  base.handicapWin = next.home ? odds.homeHandicap : odds.awayHandicap;
+  return base;
+}
 
 const BASE = 'https://v3.football.api-sports.io';
 
@@ -91,6 +115,9 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       continue;
     }
 
+    // Optional: market-implied odds for this league (The Odds API).
+    const oddsMap = await fetchLeagueOdds(league.id);
+
     // Group played matches per team, and find each team's next fixture in 7 days.
     interface TeamAgg {
       id: number;
@@ -163,6 +190,8 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       const lastNHist = emptyHistory();
       for (const k of METRIC_KEYS) lastNHist[k] = seasonHist[k].slice(0, 10);
 
+      const implied = impliedForTeam(oddsMap, t.next, t.name);
+
       const row: TeamStatRow = {
         teamId: t.id,
         teamName: t.name,
@@ -170,11 +199,11 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
         leagueName: league.name,
         seasonMatchesPlayed: played.length,
         lastN: METRIC_KEYS.reduce(
-          (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], null) }),
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], implied[k]) }),
           {} as TeamStatRow['lastN'],
         ),
         season: METRIC_KEYS.reduce(
-          (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], null) }),
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
           {} as TeamStatRow['season'],
         ),
         nextFixture: t.next,
