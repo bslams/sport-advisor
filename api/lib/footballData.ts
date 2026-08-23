@@ -3,7 +3,7 @@
 // Free tier covers a limited set of competitions. Requires FOOTBALL_DATA_KEY.
 
 import { currentSeason, leagueById } from '../../shared/leagues';
-import { aggregateMetric } from '../../shared/stats';
+import { aggregateMetric, outcomeFor } from '../../shared/stats';
 import {
   MatchResult,
   MetricKey,
@@ -161,6 +161,13 @@ export async function buildPayloadFromFootballData(
       if (!t.next) continue;
       const played = [...t.played].sort((a, b) => b.m.utcDate.localeCompare(a.m.utcDate));
 
+      // Latest-5 overall W/D/L results (most recent first).
+      const form = played.slice(0, 5).map(({ m, home }) => {
+        const gh = m.score.fullTime.home ?? 0;
+        const ga = m.score.fullTime.away ?? 0;
+        return outcomeFor(home ? gh : ga, home ? ga : gh);
+      });
+
       const seasonHist = emptyHistory();
       for (const { m, home } of played) {
         const results = resultsFrom(m, home);
@@ -185,6 +192,7 @@ export async function buildPayloadFromFootballData(
         leagueId,
         leagueName: league.name,
         seasonMatchesPlayed: played.length,
+        form,
         lastN: METRIC_KEYS.reduce(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], implied[k]) }),
           {} as TeamStatRow['lastN'],

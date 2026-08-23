@@ -6,6 +6,8 @@ interface Props {
   onClear: () => void;
   resultCount: number;
   active: boolean;
+  daysAhead: number;
+  onDaysAheadChange: (next: number) => void;
 }
 
 export function CriteriaPanel({
@@ -14,6 +16,8 @@ export function CriteriaPanel({
   onClear,
   resultCount,
   active,
+  daysAhead,
+  onDaysAheadChange,
 }: Props) {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -50,6 +54,22 @@ export function CriteriaPanel({
             placeholder="e.g. 10"
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
           />
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-slate-700">
+            Upcoming within (days)
+          </span>
+          <input
+            type="number"
+            min={1}
+            max={7}
+            value={Number.isNaN(daysAhead) ? '' : daysAhead}
+            onChange={(e) => onDaysAheadChange(e.target.valueAsNumber)}
+            placeholder="e.g. 2"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+          />
+          <span className="text-xs text-slate-400">Max 7 — the backend only fetches fixtures that far ahead.</span>
         </label>
 
         <div className="flex items-end">

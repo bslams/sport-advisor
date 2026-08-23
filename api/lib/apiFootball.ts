@@ -1,5 +1,5 @@
 import { LEAGUES, currentSeason } from '../../shared/leagues';
-import { aggregateMetric } from '../../shared/stats';
+import { aggregateMetric, outcomeFor } from '../../shared/stats';
 import {
   MatchResult,
   MetricKey,
@@ -176,6 +176,13 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
         b.fx.fixture.date.localeCompare(a.fx.fixture.date),
       );
 
+      // Latest-5 overall W/D/L results (most recent first).
+      const form = played.slice(0, 5).map(({ fx, home }) => {
+        const gh = fx.goals.home ?? 0;
+        const ga = fx.goals.away ?? 0;
+        return outcomeFor(home ? gh : ga, home ? ga : gh);
+      });
+
       const seasonHist = emptyHistory();
       for (const { fx, home } of played) {
         const results = fixtureToResults(fx, home);
@@ -200,6 +207,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
         leagueId: league.id,
         leagueName: league.name,
         seasonMatchesPlayed: played.length,
+        form,
         lastN: METRIC_KEYS.reduce(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], implied[k]) }),
           {} as TeamStatRow['lastN'],

@@ -27,6 +27,9 @@ export const METRIC_LABELS: Record<MetricKey, string> = {
   under25: 'Under 2.5 goals',
 };
 
+/** Overall result of a single match from one team's perspective. */
+export type MatchOutcome = 'W' | 'D' | 'L';
+
 /** A single past match outcome for one metric. */
 export interface MatchResult {
   fixtureId: number;
@@ -60,6 +63,8 @@ export interface TeamStatRow {
   leagueName: string;
   /** Number of matches played so far in the current season. */
   seasonMatchesPlayed: number;
+  /** Latest-5 overall Win/Draw/Loss results (most recent first), up to 5. */
+  form: MatchOutcome[];
   /** Stats computed over the last N matches (the user's input window). */
   lastN: Record<MetricKey, MetricStat>;
   /** Stats computed over the whole current season to date. */
@@ -76,7 +81,7 @@ export interface TeamStatRow {
 /** Full payload returned by the /api/scan endpoint. */
 export interface ScanPayload {
   generatedAt: string; // ISO timestamp of the cached data
-  source: 'api-football' | 'football-data' | 'thesportsdb' | 'mock';
+  source: 'api-football' | 'football-data' | 'football-data-couk' | 'thesportsdb' | 'mock';
   season: number;
   rows: TeamStatRow[];
 }

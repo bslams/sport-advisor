@@ -8,11 +8,13 @@ report via Gmail.
 
 - **Frontend:** Vite + React + TypeScript + Tailwind
 - **Backend:** Vercel serverless functions (`/api`)
-- **Data:** [API-Football](https://dashboard.api-football.com) (free tier) with
-  deterministic mock-data fallback so the app always runs
+- **Data:** [API-Football](https://dashboard.api-football.com) → football-data.org
+  → football-data.co.uk (free half-time goals for Scotland/Turkey) → TheSportsDB,
+  with a deterministic mock-data fallback so the app always runs
 - **Cache:** Upstash Redis (free tier), refreshed once per day
 - **Email:** Gmail SMTP (App Password)
-- **Deploy:** GitHub → Vercel auto-deploy, with a once-daily Cron
+- **Deploy:** GitHub → Vercel auto-deploy (web + `/api`); the daily email is
+  scheduled by **GitHub Actions** (`.github/workflows/daily-email.yml`)
 
 ---
 
@@ -42,11 +44,34 @@ npm install
 npm run dev          # http://localhost:5173  (uses mock data — no API needed)
 ```
 
-To exercise the serverless API + cron locally, install the Vercel CLI:
+To exercise the real serverless API locally (no Vercel CLI required), run the
+lightweight local API server alongside Vite:
+
+```powershell
+# create .env from .env.example and fill in credentials first
+npm run dev:all       # runs dev:api + dev together (recommended)
+```
+
+This starts a local API server on `http://localhost:3001` (proxied by Vite at
+`/api/*`) exposing `/api/scan`, `/api/refresh`, and `/api/cron/daily`. You can
+also run just the API server on its own:
+
+```powershell
+npm run dev:api        # http://localhost:3001  (serves /api/scan, /api/refresh, /api/cron/daily)
+```
+
+Alternatively, exercise the actual Vercel functions + cron by installing the
+Vercel CLI:
 
 ```powershell
 npm i -g vercel
 vercel dev           # serves the app + /api/scan + /api/cron/daily
+```
+
+Force a one-off daily-style refresh (fetch latest + store cache) without starting a server:
+
+```powershell
+npm run fetch:latest
 ```
 
 Test the daily email/refresh job directly:
@@ -54,6 +79,14 @@ Test the daily email/refresh job directly:
 ```powershell
 # create .env from .env.example and fill in credentials first
 npm run cron:local
+```
+
+Build & checks:
+
+```powershell
+npm run build         # type-check (tsc -b) + production build (vite build)
+npm run preview        # preview the production build locally
+npm run lint           # type-check only (tsc --noEmit)
 ```
 
 ---
@@ -66,6 +99,9 @@ Copy `.env.example` → `.env` and fill in:
 | --- | --- |
 | `API_FOOTBALL_KEY` | API-Football key (fixtures/stats). App uses mock data if empty. |
 | `SEASON` | Optional season start-year override. |
+| `FOOTBALL_DATA_KEY` | football-data.org token (current-season EU fallback). |
+| `THESPORTSDB_KEY` | TheSportsDB key for the free backup provider (defaults to `123`). |
+| `ODDS_API_KEY` | The Odds API key for market-implied Over/Under 2.5 (optional). |
 | `UPSTASH_REDIS_REST_URL` / `..._TOKEN` | Upstash Redis cache (falls back to in-memory). |
 | `GMAIL_USER` / `GMAIL_APP_PASSWORD` | Gmail sender (App Password, not login password). |
 | `MAIL_TO` | Recipient (defaults to `GMAIL_USER`). |
@@ -87,6 +123,9 @@ Copy `.env.example` → `.env` and fill in:
    the **REST URL** and **REST token**.
 3. **Gmail App Password** — Google Account → Security → enable 2-Step
    Verification → **App passwords** → generate a 16-character password.
+4. **football-data.org** — *optional fixtures fallback* for major EU leagues. Free tier, 10 req/min. Signup: register → get token via email → store as `FOOTBALL_DATA_KEY`.
+5. **TheSportsDB** — *free backup that fills leagues the above don't cover* (Scotland, J1, MLS, K-League, A-League, Thai, Saudi, Süper Lig, Europa, Conference). Public test key `123` works with no signup; a low-cost Patreon key lifts the free-tier caps and returns full-season history. Store as `THESPORTSDB_KEY` (defaults to `123`).
+6. **football-data.co.uk** — *free, no key or signup required.* Supplies real half-time goals (`HTHG`/`HTAG`) for **Scotland (Premiership)** and **Turkey (Süper Lig)** — the two fallback leagues TheSportsDB doesn't provide first-half scores for, so their **Score in 1st-half** / **No clean sheet 1st-half** metrics are no longer blank. It's fully self-contained: historical results come from its season files (`mmz4281/<season>/{SC0,T1}.csv`, current + previous season for a full last-10 window) and the upcoming fixture from the shared `fixtures.csv`, both using identical team names. `fixtures.csv` only lists near-term fixtures, so a league is covered here only when its next match is already posted there; otherwise that league gracefully falls back to TheSportsDB (fixture present, but 1st-half metrics show "no data"). Note: its *other* "extra leagues" files (Japan, MLS, etc.) contain full-time goals only — no half-time — which is why coverage here is limited to Scotland + Turkey.
 
 ---
 
@@ -97,11 +136,56 @@ Copy `.env.example` → `.env` and fill in:
 3. Add all environment variables above in **Project → Settings → Environment
    Variables**.
 4. Deploy. Every push to the main branch auto-deploys.
-5. The Cron in `vercel.json` runs `/api/cron/daily` at **23:00 UTC = 06:00
-   Asia/Bangkok** once per day: it refreshes the cache and sends the email.
 
-> Vercel Cron automatically sends `Authorization: Bearer $CRON_SECRET`, which the
-> endpoint verifies.
+> The daily email is **not** scheduled by Vercel Cron anymore — it's run by
+> GitHub Actions (see below). The `/api/cron/daily` endpoint still exists and
+> can be triggered manually if you want the serverless path.
+
+## Daily email scheduler (GitHub Actions)
+
+The daily highlights email is scheduled by
+[`.github/workflows/daily-email.yml`](.github/workflows/daily-email.yml). It runs
+the same self-contained job as `npm run cron:local` (refresh the match data, then
+send the Gmail email) at **23:00 UTC = 06:00 Asia/Bangkok**, and can also be run
+on demand from the **Actions** tab (**Run workflow**).
+
+Because it runs entirely inside the GitHub-hosted runner, it does **not** depend
+on the app being deployed — you only need the repo and the secrets below.
+
+### Required repository secrets
+
+Add these under **Repo → Settings → Secrets and variables → Actions → New
+repository secret** (same values as your `.env`). All are optional except the
+Gmail ones needed to actually send mail:
+
+| Secret | Purpose |
+| --- | --- |
+| `GMAIL_USER` / `GMAIL_APP_PASSWORD` | Gmail sender (App Password). **Required to send.** |
+| `MAIL_TO` | Recipient (defaults to `GMAIL_USER`). |
+| `API_FOOTBALL_KEY` | API-Football key (optional; paid plan for current season). |
+| `FOOTBALL_DATA_KEY` | football-data.org token (current-season EU data). |
+| `THESPORTSDB_KEY` | TheSportsDB key (defaults to `123` if unset). |
+| `ODDS_API_KEY` | The Odds API key (optional). |
+| `SEASON` | Optional season start-year override. |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional. If set, the run also updates the cache the website reads from (`/api/scan`), keeping the site in sync with the emailed data. |
+
+If Upstash isn't configured, the workflow persists the provider cache (notably
+TheSportsDB's round backfill) between runs via `actions/cache`, so each day only
+fetches new rounds — this keeps the shared free TheSportsDB key from getting
+rate-limited.
+
+### Data loading behavior
+
+- The page reads only the latest stored payload from `/api/scan`.
+- It does **not** trigger live provider fetches on page load.
+- Live fetching happens only in the daily GitHub Actions job (`cron:local` /
+  `refreshPayload`), which stores the new payload in cache (Upstash, when
+  configured) and sends the email notification.
+- The Reload button is intentionally removed from the UI.
+
+> The `/api/cron/daily` endpoint still verifies the `Authorization: Bearer` token
+> against `CRON_SECRET` when that secret is set, so it remains safe to trigger
+> manually even though GitHub Actions no longer calls it.
 
 ---
 
@@ -113,31 +197,3 @@ Two sections:
 
 1. Statistics over the latest 10 matches.
 2. Statistics since the current season started (with the actual match count,
-   e.g. 7 or 15 matches).
-
----
-
-## Project structure
-
-```
-shared/           # Types, league config, stats engine, mock data, email content
-  types.ts
-  leagues.ts
-  stats.ts
-  mockData.ts
-  emailContent.ts
-api/              # Vercel serverless functions
-  scan.ts               # GET /api/scan
-  cron/daily.ts         # Daily cron → refresh + email
-  lib/
-    apiFootball.ts      # Ingestion from API-Football
-    cache.ts            # Upstash + in-memory fallback
-    dataService.ts      # cache → live → mock resolution
-    email.ts            # Gmail sender
-  _local/runCron.ts     # `npm run cron:local`
-src/              # React frontend
-  App.tsx
-  components/     # CriteriaPanel, ResultsTable, StreakDots
-  lib/useScanData.ts
-```
-

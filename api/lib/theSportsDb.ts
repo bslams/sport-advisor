@@ -5,7 +5,7 @@
 // Docs: https://www.thesportsdb.com/api.php
 
 import { currentSeason, leagueById } from '../../shared/leagues';
-import { aggregateMetric } from '../../shared/stats';
+import { aggregateMetric, outcomeFor } from '../../shared/stats';
 import {
   MatchResult,
   MetricKey,
@@ -15,6 +15,7 @@ import {
 } from '../../shared/types';
 import { fetchLeagueOdds } from './oddsApi';
 import { impliedForTeam } from './apiFootball';
+import { readTsdbLeagueEvents, writeTsdbLeagueEvents } from './cache';
 
 function apiKey(): string {
   return process.env.THESPORTSDB_KEY || '123';
@@ -66,44 +67,182 @@ function tsdbSeasons(season: number): string[] {
   return [`${season}-${season + 1}`, `${season}`];
 }
 
+// Hard ceiling on rounds fetched per league — a full season is well under this
+// for every league we scan, so it only bounds worst-case request count.
+const MAX_ROUNDS = 40;
+// Minimum number of already-finished matches per team we want before we stop
+// paging through rounds (covers the "last 10 matches" window with margin).
+const TARGET_PLAYED_PER_TEAM = 12;
+
 /**
  * Gather as many events as possible for a league. The free "123" key caps
- * eventsseason at ~15 and next/past at ~15, so we merge all three (dedup by
- * idEvent). A Patreon key returns the full season from eventsseason alone.
+ * eventsseason at ~15 events TOTAL (league-wide, not per-team) and next/past
+ * at ~15 too, so on a busy calendar-year league like MLS (30 teams playing
+ * weekly since February) that can leave each team with as little as 1 real
+ * match by August — nowhere near enough for a "last 10 matches" stat.
+ *
+ * `eventsround.php?id=<league>&r=<round>&s=<season>` is NOT subject to that
+ * whole-season cap — each call returns that round's full matchday (~13-30
+ * events for MLS). We page through rounds 1, 2, 3... merging results, until
+ * either a round's fixtures are all still in the future (nothing more to
+ * backfill) or most teams already have enough playedmatches, or we hit
+ * MAX_ROUNDS as a safety cap. This naturally costs few extra requests early
+ * in a season (rounds run out fast) and more for leagues deep into their
+ * season (where it matters most).
  */
-async function fetchSeasonEvents(tsdbLeagueId: string, season: number): Promise<TsdbEvent[]> {
+async function fetchSeasonEvents(
+  tsdbLeagueId: string,
+  season: number,
+  now: Date,
+): Promise<TsdbEvent[]> {
   const byId = new Map<string, TsdbEvent>();
 
   const add = (events: TsdbEvent[] | null | undefined) => {
     for (const e of events ?? []) if (e?.idEvent) byId.set(e.idEvent, e);
   };
 
-  const getEvents = async (url: string) => {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      const json = (await res.json()) as { events?: TsdbEvent[] | null };
-      return json.events ?? null;
-    } catch (err) {
-      console.warn(`[thesportsdb] fetch failed ${url}`, err);
-      return null;
+  // Seed from the persisted cache (see api/lib/cache.ts) so a normal daily
+  // refresh only needs to fetch a couple of NEW rounds instead of redoing
+  // the full round-by-round season backfill every time — this is what makes
+  // refreshes resilient to the shared free key's rate limit.
+  const cached = await readTsdbLeagueEvents(tsdbLeagueId);
+  const cacheMatchesSeason = cached && cached.seasonStr.startsWith(`${season}`);
+  if (cacheMatchesSeason) add(cached!.events as TsdbEvent[]);
+
+  // The shared free "123" key is rate-limited (HTTP 429, or a Cloudflare
+  // block on very bursty traffic) — this is often caused by OTHER users of
+  // the same public test key, not just our own request pace. A naive
+  // "treat any failed fetch as no data" turns a transient rate-limit into a
+  // silent, permanent loss of an entire league's rows (this happened to J1 /
+  // K League in production). So: distinguish "rate limited — retry" from
+  // "request genuinely returned zero events" and retry the former with
+  // backoff instead of giving up.
+  const RATE_LIMIT_RETRIES = 2;
+  const getEvents = async (url: string): Promise<{ events: TsdbEvent[] | null; limited: boolean }> => {
+    for (let attempt = 0; attempt <= RATE_LIMIT_RETRIES; attempt++) {
+      try {
+        const res = await fetch(url);
+        if (res.status === 429 || res.status === 403) {
+          if (attempt < RATE_LIMIT_RETRIES) {
+            const backoffMs = 2000 * Math.pow(2, attempt); // 2s, 4s, 8s, 16s
+            console.warn(`[thesportsdb] rate limited (${res.status}), retrying in ${backoffMs}ms: ${url}`);
+            await new Promise((r) => setTimeout(r, backoffMs));
+            continue;
+          }
+          console.error(`[thesportsdb] still rate limited after retries, giving up: ${url}`);
+          return { events: null, limited: true };
+        }
+        if (!res.ok) return { events: null, limited: false };
+        const json = (await res.json()) as { events?: TsdbEvent[] | null };
+        return { events: json.events ?? null, limited: false };
+      } catch (err) {
+        if (attempt < RATE_LIMIT_RETRIES) {
+          const backoffMs = 2000 * Math.pow(2, attempt);
+          console.warn(`[thesportsdb] fetch error, retrying in ${backoffMs}ms: ${url}`, err);
+          await new Promise((r) => setTimeout(r, backoffMs));
+          continue;
+        }
+        console.warn(`[thesportsdb] fetch failed ${url}`, err);
+        return { events: null, limited: false };
+      }
     }
+    return { events: null, limited: false };
   };
 
-  // Full-season history (best on a paid key; capped on free).
-  for (const s of tsdbSeasons(season)) {
-    const events = await getEvents(`${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${s}`);
-    if (events && events.length) {
-      add(events);
-      break; // first season format that returns data wins
+  // Full-season history (best on a paid key; capped on free). Skip if we
+  // already have a cached backfill for this league+season — the cached
+  // round-pagination data is far more complete than this capped endpoint.
+  let seasonStr = cacheMatchesSeason ? cached!.seasonStr : `${season}`;
+  if (!cacheMatchesSeason) {
+    for (const s of tsdbSeasons(season)) {
+      const { events } = await getEvents(`${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${s}`);
+      if (events && events.length) {
+        add(events);
+        seasonStr = s; // remember which format actually has data, for round pagination
+        break; // first season format that returns data wins
+      }
     }
   }
 
-  // Recent results + upcoming fixtures (free-tier friendly, fills gaps).
-  add(await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`));
-  add(await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`));
+  // Recent results + upcoming fixtures (free-tier friendly, fills gaps) —
+  // cheap, always worth refreshing to pick up newly-scheduled fixtures.
+  add((await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`)).events);
+  add((await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`)).events);
 
-  return [...byId.values()];
+  // Backfill full match history round-by-round — this is what actually
+  // rescues leagues (e.g. MLS) where the whole-season cap above leaves teams
+  // with almost no real history. If we already have a cached backfill, only
+  // resume from the last round we fetched (re-checking it in case more
+  // fixtures were added since) instead of starting over from round 1.
+  const finishedCount = () => [...byId.values()].filter(isFinished).length;
+  const teamCount = () => {
+    const ids = new Set<string>();
+    for (const e of byId.values()) {
+      ids.add(e.idHomeTeam);
+      ids.add(e.idAwayTeam);
+    }
+    return ids.size || 1;
+  };
+
+  let round = cacheMatchesSeason ? Math.max(1, cached!.lastRoundFetched) : 1;
+  let lastRoundFetched = round - 1;
+  let consecutiveEmpty = 0;
+  let consecutiveLimited = 0;
+  // Circuit breaker: if the key stays rate-limited for several rounds in a
+  // row (even after each request's own retry/backoff), the key is clearly
+  // exhausted for now — stop burning minutes hammering it for this league
+  // and move on to the next one with whatever we already have. The next
+  // scheduled refresh will resume via the persisted cache above.
+  const MAX_CONSECUTIVE_LIMITED = 3;
+  while (round <= MAX_ROUNDS && consecutiveEmpty < 2 && consecutiveLimited < MAX_CONSECUTIVE_LIMITED) {
+    // Stop once we already have a comfortable amount of history per team.
+    if (finishedCount() >= TARGET_PLAYED_PER_TEAM * teamCount()) break;
+
+    await new Promise((r) => setTimeout(r, 1200));
+    const { events, limited } = await getEvents(
+      `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${round}&s=${seasonStr}`,
+    );
+    if (limited) {
+      // Rate-limited even after retries — this round's data is unknown, NOT
+      // confirmed empty. Do not count it toward "end of season" detection
+      // (that would silently truncate/drop the league's history); just move
+      // on to the next round so at least later rounds get a chance.
+      consecutiveLimited++;
+      round++;
+      continue;
+    }
+    consecutiveLimited = 0;
+    if (!events || events.length === 0) {
+      consecutiveEmpty++;
+      round++;
+      continue;
+    }
+    consecutiveEmpty = 0;
+    lastRoundFetched = round;
+    add(events);
+
+    // Once a round's fixtures haven't kicked off yet, later rounds are all
+    // further in the future too — nothing more to backfill from the past.
+    const allUpcoming = events.every((e) => eventIso(e) > now.toISOString());
+    round++;
+    if (allUpcoming) break;
+  }
+  if (consecutiveLimited >= MAX_CONSECUTIVE_LIMITED) {
+    console.warn(
+      `[thesportsdb] league ${tsdbLeagueId}: giving up on round pagination after ${MAX_CONSECUTIVE_LIMITED} consecutive rate-limited rounds (resuming next refresh)`,
+    );
+  }
+
+  const allEvents = [...byId.values()];
+  // Persist whatever we gathered (even partial, if we got rate-limited) so
+  // the next refresh resumes from here instead of starting over.
+  await writeTsdbLeagueEvents(tsdbLeagueId, {
+    seasonStr,
+    lastRoundFetched: Math.max(lastRoundFetched, cacheMatchesSeason ? cached!.lastRoundFetched : 0),
+    events: allEvents,
+  });
+
+  return allEvents;
 }
 
 function isFinished(ev: TsdbEvent): boolean {
@@ -115,7 +254,20 @@ function isFinished(ev: TsdbEvent): boolean {
 }
 
 function eventIso(ev: TsdbEvent): string {
-  if (ev.strTimestamp) return new Date(ev.strTimestamp).toISOString();
+  // TheSportsDB's strTimestamp is UTC but comes WITHOUT a timezone suffix
+  // (e.g. "2026-08-23 16:00:00" or "2026-08-23T16:00:00"). `new Date(...)`
+  // treats a date-time string with no offset as LOCAL server time, not UTC —
+  // on a server whose local tz isn't UTC this silently shifts the kickoff
+  // time (e.g. Turkish matches showing 16:00 instead of the correct 23:00
+  // Asia/Bangkok). Normalize to a space-free ISO string and force UTC by
+  // appending "Z" so it's parsed consistently regardless of server timezone.
+  if (ev.strTimestamp) {
+    const normalized = ev.strTimestamp.trim().replace(' ', 'T');
+    const withZone = /[zZ]|[+-]\d\d:?\d\d$/.test(normalized)
+      ? normalized
+      : `${normalized}Z`;
+    return new Date(withZone).toISOString();
+  }
   return new Date(`${ev.dateEvent}T00:00:00Z`).toISOString();
 }
 
@@ -170,15 +322,16 @@ export async function buildPayloadFromTheSportsDb(
 
   let first = true;
   for (const [leagueIdStr, tsdbId] of entries) {
-    // Space out requests to respect the free test key rate limit.
-    if (!first) await new Promise((r) => setTimeout(r, 1500));
+    // Space out requests to respect the free test key rate limit (this key
+    // is shared publicly, so limits can trip even at a modest pace).
+    if (!first) await new Promise((r) => setTimeout(r, 2500));
     first = false;
 
     const leagueId = Number(leagueIdStr);
     const league = leagueById(leagueId);
     if (!league) continue;
 
-    const events = await fetchSeasonEvents(tsdbId, season);
+    const events = await fetchSeasonEvents(tsdbId, season, now);
     if (events.length === 0) continue;
 
     interface TeamAgg {
@@ -218,6 +371,13 @@ export async function buildPayloadFromTheSportsDb(
       if (!t.next) continue;
       const played = [...t.played].sort((a, b) => eventIso(b.ev).localeCompare(eventIso(a.ev)));
 
+      // Latest-5 overall W/D/L results (most recent first).
+      const form = played.slice(0, 5).map(({ ev, home }) => {
+        const gh = Number(ev.intHomeScore ?? 0);
+        const ga = Number(ev.intAwayScore ?? 0);
+        return outcomeFor(home ? gh : ga, home ? ga : gh);
+      });
+
       const seasonHist = emptyHistory();
       for (const { ev, home } of played) {
         const results = resultsFrom(ev, home);
@@ -242,6 +402,7 @@ export async function buildPayloadFromTheSportsDb(
         leagueId,
         leagueName: league.name,
         seasonMatchesPlayed: played.length,
+        form,
         lastN: METRIC_KEYS.reduce(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], implied[k]) }),
           {} as TeamStatRow['lastN'],

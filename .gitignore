@@ -6,6 +6,9 @@ dist/
 .vercel/
 email-preview.html
 
+# GitHub Actions local data cache (see .github/workflows/daily-email.yml)
+.cache/
+
 # Env
 .env
 .env.local

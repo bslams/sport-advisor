@@ -1,6 +1,7 @@
 import { LEAGUES } from './leagues';
 import {
   MatchResult,
+  MatchOutcome,
   MetricKey,
   METRIC_KEYS,
   ScanPayload,
@@ -66,6 +67,17 @@ function buildHistory(
   return out;
 }
 
+/** Deterministic latest-5 W/D/L form for demo data (most recent first). */
+function buildForm(seedKey: string): MatchOutcome[] {
+  const rng = seeded(seedKey);
+  const out: MatchOutcome[] = [];
+  for (let i = 0; i < 5; i++) {
+    const r = rng();
+    out.push(r < 0.45 ? 'W' : r < 0.7 ? 'D' : 'L');
+  }
+  return out;
+}
+
 function metricMap(
   seedBase: string,
   count: number,
@@ -99,6 +111,7 @@ export function buildMockPayload(season: number): ScanPayload {
         leagueId: league.id,
         leagueName: league.name,
         seasonMatchesPlayed: seasonPlayed,
+        form: buildForm(seedBase + 'form'),
         lastN: metricMap(seedBase + 'lastN', Math.min(10, seasonPlayed), opponents),
         season: metricMap(seedBase + 'season', seasonPlayed, opponents),
         nextFixture: {

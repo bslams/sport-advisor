@@ -12,7 +12,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
-    "cron:local": "tsx api/_local/runCron.ts"
+    "cron:local": "tsx api/_local/runCron.ts",
+    "email:local": "tsx api/_local/emailOnly.ts",
+    "email:preview": "tsx api/_local/emailPreview.ts"
   },
   "dependencies": {
     "react": "^18.3.1",

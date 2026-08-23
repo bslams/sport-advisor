@@ -1,0 +1,73 @@
+name: Daily email
+
+# Scheduler for the daily highlights email. This replaces the previous Vercel
+# Cron (removed from vercel.json): GitHub Actions now runs the SAME self-contained
+# job (`npm run cron:local` → api/_local/runCron.ts), which refreshes the match
+# data and sends the Gmail email in one process — no deployed endpoint required.
+on:
+  schedule:
+    # 23:00 UTC daily = 06:00 Asia/Bangkok (matches the old Vercel cron).
+    # Note: GitHub-scheduled runs are best-effort and can be delayed under load.
+    - cron: '0 23 * * *'
+  # Allow manual runs from the Actions tab (handy for testing).
+  workflow_dispatch: {}
+
+# Never let two daily runs overlap (a run can take a few minutes to backfill).
+concurrency:
+  group: daily-email
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Persist TheSportsDB's round-by-round backfill (and the scan payload)
+      # between runs, so each day only fetches NEW rounds instead of redoing the
+      # full-season backfill — this is what keeps the shared free TheSportsDB
+      # key ("123") from getting rate-limited (see api/lib/theSportsDb.ts). Only
+      # used when Upstash Redis isn't configured; harmless otherwise.
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: sport-advisor-cache-${{ github.run_id }}
+          restore-keys: |
+            sport-advisor-cache-
+
+      - name: Refresh data and send daily email
+        env:
+          # --- Data sources (all optional; the job falls back through them) ---
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+          THESPORTSDB_KEY: ${{ secrets.THESPORTSDB_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          SEASON: ${{ secrets.SEASON }}
+          # --- Shared cache (optional) ---
+          # If set, the refresh also updates the cache the deployed website reads
+          # from (/api/scan), keeping the site in sync with the emailed data.
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          # --- Gmail (required to actually send the email) ---
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          # --- Local file-cache paths (used when Upstash isn't configured) so
+          # the actions/cache step above can persist them across runs. ---
+          LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
+          LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json
+        run: |
+          mkdir -p .cache
+          npm run cron:local

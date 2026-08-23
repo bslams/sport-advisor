@@ -1,6 +1,10 @@
 import { readPayload, writePayload } from './cache';
 import { buildPayloadFromApi, PlanRestrictedError } from './apiFootball';
 import { buildPayloadFromFootballData } from './footballData';
+import {
+  buildPayloadFromFootballDataCoUk,
+  FDCOUK_SUPPORTED_LEAGUE_IDS,
+} from './footballDataCoUk';
 import { buildPayloadFromTheSportsDb } from './theSportsDb';
 import { buildMockPayload } from '../../shared/mockData';
 import { currentSeason, LEAGUE_IDS } from '../../shared/leagues';
@@ -13,9 +17,13 @@ import type { ScanPayload } from '../../shared/types';
  *    PlanRestrictedError; we then fall through to:
  * 2. football-data.org (major EU leagues, current season on the free tier) if
  *    FOOTBALL_DATA_KEY is set, then
- * 3. TheSportsDB (free backup) fills any of the 18 leagues still missing —
+ * 3. football-data.co.uk (free, no key) supplies real HALF-TIME goals for
+ *    Scotland + Turkey — the two fallback leagues TheSportsDB can't give
+ *    first-half data for (so "Score in 1st-half" / "No clean sheet 1st-half"
+ *    stop being blank there), then
+ * 4. TheSportsDB (free backup) fills any of the 18 leagues still missing —
  *    and acts as the whole route if the above produced nothing.
- * 4. deterministic mock data as the final fallback.
+ * 5. deterministic mock data as the final fallback.
  * The Odds API enriches market-implied % when ODDS_API_KEY is set.
  */
 async function buildLive(now: Date): Promise<ScanPayload> {
@@ -41,6 +49,24 @@ async function buildLive(now: Date): Promise<ScanPayload> {
     const payload = await buildPayloadFromFootballData(now);
     if (payload.rows.length > 0) primary = payload;
     else console.warn('[data] football-data returned 0 rows; trying TheSportsDB');
+  }
+
+  // football-data.co.uk (free, no key): real half-time goals for Scotland +
+  // Turkey, which TheSportsDB can't supply — so their 1st-half metrics aren't
+  // blank. Only fill these leagues if a higher-priority source didn't already.
+  const fdcoukTargets = FDCOUK_SUPPORTED_LEAGUE_IDS.filter(
+    (id) => !(primary?.rows.some((r) => r.leagueId === id) ?? false),
+  );
+  if (fdcoukTargets.length > 0) {
+    try {
+      const fdcouk = await buildPayloadFromFootballDataCoUk(now, fdcoukTargets);
+      if (fdcouk.rows.length > 0) {
+        if (!primary) primary = fdcouk;
+        else primary = { ...primary, rows: [...primary.rows, ...fdcouk.rows] };
+      }
+    } catch (err) {
+      console.error('[data] football-data.co.uk failed', err);
+    }
   }
 
   // TheSportsDB is always available (defaults to the public "123" key). Use it
@@ -71,22 +97,20 @@ async function buildLive(now: Date): Promise<ScanPayload> {
 }
 
 /**
- * Returns the payload to serve to the frontend:
- * 1. cached payload (refreshed by the daily cron), else
- * 2. a live build (TheSportsDB is always available), else
- * 3. deterministic mock data so the app is always usable.
+ * Returns the payload to serve to the frontend.
+ *
+ * IMPORTANT: this never fetches from live sources. Live data is only ever
+ * built by the daily cron job (`refreshPayload`, triggered by
+ * `api/cron/daily`), which stores the result in the cache. Every page load /
+ * `/api/scan` call just reads whatever was last stored there, so the app
+ * loads instantly and never re-scans on every visit.
+ * Falls back to deterministic mock data only if nothing has been cached yet
+ * (e.g. right after first deploy, before the cron has run once).
  */
 export async function getPayload(): Promise<ScanPayload> {
   const cached = await readPayload();
   if (cached) return cached;
 
-  try {
-    const fresh = await buildLive(new Date());
-    await writePayload(fresh);
-    return fresh;
-  } catch (err) {
-    console.error('[data] live build failed, falling back to mock', err);
-  }
 
   return buildMockPayload(currentSeason());
 }

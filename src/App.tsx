@@ -6,31 +6,41 @@ import { ScanCriteria } from '../shared/types';
 import {
   DEFAULT_CRITERIA,
   criteriaAreActive,
+  isFixtureUpcomingWithinCalendarDays,
   rowQualifies,
 } from '../shared/stats';
 
 export default function App() {
-  const { payload, loading, refresh, refreshing } = useScanData();
+  const { payload, loading } = useScanData();
   const [criteria, setCriteria] = useState<ScanCriteria>(DEFAULT_CRITERIA);
+  // Screen-only "days ahead" filter (email keeps its own fixed now→end-of-
+  // tomorrow window in shared/emailContent.ts — this never touches that).
+  const [daysAhead, setDaysAhead] = useState<number>(2);
 
   const active = criteriaAreActive(criteria);
+  const days = Number.isFinite(daysAhead) && daysAhead > 0 ? Math.min(daysAhead, 7) : 7;
 
   const rows = useMemo(() => {
     if (!payload || !active) return [];
-    return payload.rows.filter((r) => rowQualifies(r, criteria));
-  }, [payload, criteria, active]);
+    return payload.rows.filter(
+      (r) =>
+        isFixtureUpcomingWithinCalendarDays(r.nextFixture?.date, days) &&
+        rowQualifies(r, criteria),
+    );
+  }, [payload, criteria, active, days]);
 
   const clearInputs = () =>
     setCriteria({ ...criteria, threshold: NaN, lastN: NaN });
 
   return (
-    <div className="mx-auto max-w-[1400px] px-3 py-6 sm:px-6">
+    <div className="mx-auto max-w-[1920px] px-3 py-6 sm:px-6">
       <header className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">⚽ Sport Advisor</h1>
             <p className="text-sm text-slate-500">
-              Scan of top-league fixtures starting within the next 7 days.{' '}
+              Scan of top-league fixtures starting within the next {days} calendar day
+              {days === 1 ? '' : 's'} (today{days > 1 ? ` + next ${days - 1}` : ''}).{' '}
               {payload && (
                 <span>
                   Source: <b>{payload.source}</b> · Season {payload.season} · Updated{' '}
@@ -41,13 +51,6 @@ export default function App() {
               )}
             </p>
           </div>
-          <button
-            onClick={refresh}
-            disabled={refreshing}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-          >
-            {refreshing ? 'Fetching latest…' : '↻ Fetch latest data'}
-          </button>
         </div>
       </header>
 
@@ -58,6 +61,8 @@ export default function App() {
           onClear={clearInputs}
           resultCount={rows.length}
           active={active}
+          daysAhead={daysAhead}
+          onDaysAheadChange={setDaysAhead}
         />
 
         {loading && (
@@ -78,10 +83,11 @@ export default function App() {
 
         <footer className="pt-4 text-center text-xs text-slate-400">
           Green = qualifies (≥ threshold, and beats market when odds exist).
-          Circles show latest-5 results. Teams may appear in multiple leagues.
+          Circles show latest-5 results. Form badges show the last 5 results
+          (oldest → newest): green W = win, grey D = draw, red L = loss.
+          Teams may appear in multiple leagues.
         </footer>
       </div>
     </div>
   );
 }
-

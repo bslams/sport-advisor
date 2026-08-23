@@ -1,0 +1,441 @@
+// football-data.co.uk integration — FREE, no-key CSV source that provides
+// HALF-TIME goals (HTHG/HTAG) for leagues TheSportsDB can't supply first-half
+// data for. Its main-league result files include the `HTHG,HTAG,HTR` columns
+// (unlike its "extra leagues" files, which only carry full-time goals), so we
+// use it specifically to power the "Score in 1st-half" and "No clean sheet
+// 1st-half" metrics for Scotland and Turkey — the two of our fallback leagues
+// it actually covers with half-time data.
+//
+// It is fully self-contained: historical results come from the season files
+// (mmz4281/<YYYY>/<DIV>.csv) and the upcoming fixture comes from the shared
+// fixtures.csv, both using identical team names — so no cross-source team
+// matching is needed. Docs/notes: https://www.football-data.co.uk/notes.txt
+
+import { currentSeason, leagueById } from '../../shared/leagues';
+import { aggregateMetric, outcomeFor } from '../../shared/stats';
+import {
+  MatchResult,
+  MetricKey,
+  METRIC_KEYS,
+  ScanPayload,
+  TeamStatRow,
+} from '../../shared/types';
+import { fetchLeagueOdds } from './oddsApi';
+import { impliedForTeam } from './apiFootball';
+
+const BASE = 'https://www.football-data.co.uk';
+
+// API-Football league id → football-data.co.uk division code (only the leagues
+// whose main result files carry half-time goals AND that our other free
+// sources don't already cover with HT).
+const DIV_CODES: Record<number, string> = {
+  179: 'SC0', // Scotland Premiership
+  203: 'T1', // Turkey Süper Lig
+};
+
+export const FDCOUK_SUPPORTED_LEAGUE_IDS = Object.keys(DIV_CODES).map(Number);
+
+/** football-data.co.uk season folder, e.g. start year 2026 → "2627". */
+function seasonFolder(startYear: number): string {
+  const a = String(startYear % 100).padStart(2, '0');
+  const b = String((startYear + 1) % 100).padStart(2, '0');
+  return `${a}${b}`;
+}
+
+/**
+ * European season start year for `now`, independent of the app's calendar-year
+ * `currentSeason()`. Seasons run Aug→May, so Jul onward belongs to the season
+ * starting this year; earlier months belong to the season that started last
+ * year (e.g. Feb 2026 → 2025/26 → folder "2526").
+ */
+function seasonStartYear(now: Date): number {
+  const y = now.getUTCFullYear();
+  return now.getUTCMonth() >= 6 ? y : y - 1;
+}
+
+async function fetchText(url: string): Promise<string | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (res.status === 404) return null; // season/file not published (yet)
+      if (!res.ok) {
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1000));
+          continue;
+        }
+        console.warn(`[football-data.co.uk] ${url} → ${res.status}`);
+        return null;
+      }
+      return await res.text();
+    } catch (err) {
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
+      console.warn(`[football-data.co.uk] fetch failed ${url}`, err);
+      return null;
+    }
+  }
+  return null;
+}
+
+interface Csv {
+  header: string[];
+  rows: string[][];
+}
+
+/**
+ * Minimal CSV parser sufficient for football-data.co.uk files: comma-separated
+ * with no quoted fields containing commas (team/referee names and odds never
+ * contain commas). Strips a leading BOM and trailing CR, and drops blank lines.
+ */
+function parseCsv(text: string): Csv {
+  const lines = text.replace(/^\uFEFF/, '').split('\n');
+  const nonEmpty = lines.map((l) => l.replace(/\r$/, '')).filter((l) => l.trim() !== '');
+  if (nonEmpty.length === 0) return { header: [], rows: [] };
+  const header = nonEmpty[0].split(',').map((h) => h.trim());
+  const rows = nonEmpty.slice(1).map((l) => l.split(','));
+  return { header, rows };
+}
+
+/** Builds a name→index lookup for a CSV header. */
+function indexer(header: string[]): (name: string) => number {
+  const map = new Map(header.map((h, i) => [h, i] as const));
+  return (name: string) => map.get(name) ?? -1;
+}
+
+/** Stable positive integer id derived from a match's identity (no numeric id exists). */
+function synthId(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h | 0) || 1;
+}
+
+/** Offset (ms) of an IANA time zone at a given instant. */
+function tzOffsetMs(instant: Date, timeZone: string): number {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  const p = Object.fromEntries(
+    dtf.formatToParts(instant).map((x) => [x.type, x.value] as const),
+  ) as Record<string, string>;
+  const asUTC = Date.UTC(
+    Number(p.year),
+    Number(p.month) - 1,
+    Number(p.day),
+    Number(p.hour),
+    Number(p.minute),
+    Number(p.second),
+  );
+  return asUTC - instant.getTime();
+}
+
+/**
+ * Convert a football-data.co.uk date/time (UK wall-clock, Europe/London) into a
+ * UTC ISO string, handling BST/GMT correctly. `dateStr` is dd/mm/yy(yy);
+ * `timeStr` is HH:MM (defaults to midday when absent so ordering-only uses of
+ * played matches are unaffected by the exact kickoff).
+ */
+function toUtcIso(dateStr: string, timeStr: string | undefined): string | null {
+  const m = dateStr.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  let year = Number(m[3]);
+  if (year < 100) year += 2000;
+
+  let hh = 12;
+  let mi = 0;
+  const t = (timeStr ?? '').trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (t) {
+    hh = Number(t[1]);
+    mi = Number(t[2]);
+  }
+
+  const guess = Date.UTC(year, month - 1, day, hh, mi);
+  if (Number.isNaN(guess)) return null;
+  const offset = tzOffsetMs(new Date(guess), 'Europe/London');
+  return new Date(guess - offset).toISOString();
+}
+
+interface Played {
+  id: number;
+  dateIso: string;
+  home: string;
+  away: string;
+  fthg: number;
+  ftag: number;
+  hthg: number | null;
+  htag: number | null;
+}
+
+/** Parse one season's result file into finished matches (with half-time goals). */
+function parseSeasonResults(csv: Csv, div: string): Played[] {
+  const idx = indexer(csv.header);
+  const iDate = idx('Date');
+  const iTime = idx('Time');
+  const iHome = idx('HomeTeam');
+  const iAway = idx('AwayTeam');
+  const iFthg = idx('FTHG');
+  const iFtag = idx('FTAG');
+  const iHthg = idx('HTHG');
+  const iHtag = idx('HTAG');
+  if (iDate < 0 || iHome < 0 || iAway < 0 || iFthg < 0 || iFtag < 0) return [];
+
+  const out: Played[] = [];
+  for (const cols of csv.rows) {
+    const home = (cols[iHome] ?? '').trim();
+    const away = (cols[iAway] ?? '').trim();
+    const fthg = Number(cols[iFthg]);
+    const ftag = Number(cols[iFtag]);
+    if (!home || !away || cols[iFthg] === '' || cols[iFtag] === '') continue;
+    if (Number.isNaN(fthg) || Number.isNaN(ftag)) continue; // not a played match
+
+    const dateIso = toUtcIso(cols[iDate] ?? '', iTime >= 0 ? cols[iTime] : undefined);
+    if (!dateIso) continue;
+
+    const htHomeRaw = iHthg >= 0 ? cols[iHthg] : undefined;
+    const htAwayRaw = iHtag >= 0 ? cols[iHtag] : undefined;
+    const hthg =
+      htHomeRaw !== undefined && htHomeRaw !== '' && !Number.isNaN(Number(htHomeRaw))
+        ? Number(htHomeRaw)
+        : null;
+    const htag =
+      htAwayRaw !== undefined && htAwayRaw !== '' && !Number.isNaN(Number(htAwayRaw))
+        ? Number(htAwayRaw)
+        : null;
+
+    out.push({
+      id: synthId(`${div}|${cols[iDate]}|${home}|${away}`),
+      dateIso,
+      home,
+      away,
+      fthg,
+      ftag,
+      hthg,
+      htag,
+    });
+  }
+  return out;
+}
+
+function resultsFrom(m: Played, teamIsHome: boolean): Record<MetricKey, boolean | null> {
+  const total = m.fthg + m.ftag;
+  const bothScored = m.fthg >= 1 && m.ftag >= 1;
+  const htAvailable = m.hthg !== null && m.htag !== null;
+  const teamHT = teamIsHome ? m.hthg : m.htag;
+  const oppHT = teamIsHome ? m.htag : m.hthg;
+
+  return {
+    score1H: htAvailable ? (teamHT as number) >= 1 : null,
+    noCleanSheet1H: htAvailable ? (oppHT as number) >= 1 : null,
+    bttsYes: bothScored,
+    bttsNo: !bothScored,
+    over25: total > 2.5,
+    under25: total < 2.5,
+  };
+}
+
+function emptyHistory(): Record<MetricKey, MatchResult[]> {
+  return METRIC_KEYS.reduce(
+    (acc, k) => ({ ...acc, [k]: [] as MatchResult[] }),
+    {} as Record<MetricKey, MatchResult[]>,
+  );
+}
+
+interface Upcoming {
+  id: number;
+  dateIso: string;
+  home: string;
+  away: string;
+}
+
+/** Parse the shared fixtures.csv, keeping only the requested division's rows. */
+function parseFixtures(csv: Csv, div: string): Upcoming[] {
+  const idx = indexer(csv.header);
+  const iDiv = idx('Div');
+  const iDate = idx('Date');
+  const iTime = idx('Time');
+  const iHome = idx('HomeTeam');
+  const iAway = idx('AwayTeam');
+  if (iDiv < 0 || iDate < 0 || iHome < 0 || iAway < 0) return [];
+
+  const out: Upcoming[] = [];
+  for (const cols of csv.rows) {
+    if ((cols[iDiv] ?? '').trim() !== div) continue;
+    const home = (cols[iHome] ?? '').trim();
+    const away = (cols[iAway] ?? '').trim();
+    if (!home || !away) continue;
+    const dateIso = toUtcIso(cols[iDate] ?? '', iTime >= 0 ? cols[iTime] : undefined);
+    if (!dateIso) continue;
+    out.push({ id: synthId(`${div}|${cols[iDate]}|${home}|${away}`), dateIso, home, away });
+  }
+  return out;
+}
+
+/**
+ * Build a payload from football-data.co.uk. When `onlyLeagueIds` is provided,
+ * only those (supported) leagues are built — used by dataService to fill the
+ * Scotland/Turkey half-time gap that TheSportsDB leaves.
+ */
+export async function buildPayloadFromFootballDataCoUk(
+  now: Date = new Date(),
+  onlyLeagueIds?: number[],
+): Promise<ScanPayload> {
+  const season = currentSeason(now);
+  const startYear = seasonStartYear(now);
+  const fromIso = now.toISOString();
+  const toDate = new Date(now);
+  toDate.setDate(toDate.getDate() + 7);
+  const toIso = toDate.toISOString();
+
+  const entries = Object.entries(DIV_CODES).filter(
+    ([leagueIdStr]) => !onlyLeagueIds || onlyLeagueIds.includes(Number(leagueIdStr)),
+  );
+
+  // Shared fixtures file covers every division — fetch once.
+  const fixturesCsvText = await fetchText(`${BASE}/fixtures.csv`);
+  const fixturesCsv = fixturesCsvText ? parseCsv(fixturesCsvText) : null;
+
+  const rows: TeamStatRow[] = [];
+
+  for (const [leagueIdStr, div] of entries) {
+    const leagueId = Number(leagueIdStr);
+    const league = leagueById(leagueId);
+    if (!league) continue;
+
+    // Current season + previous season, so the last-10 window is meaningful
+    // even a couple of rounds into a new campaign.
+    const currentText = await fetchText(`${BASE}/mmz4281/${seasonFolder(startYear)}/${div}.csv`);
+    const previousText = await fetchText(`${BASE}/mmz4281/${seasonFolder(startYear - 1)}/${div}.csv`);
+
+    const currentPlayed = currentText ? parseSeasonResults(parseCsv(currentText), div) : [];
+    const previousPlayed = previousText ? parseSeasonResults(parseCsv(previousText), div) : [];
+    if (currentPlayed.length === 0 && previousPlayed.length === 0) continue;
+
+    const currentIds = new Set(currentPlayed.map((p) => p.id));
+    // Combined history, most-recent first, de-duplicated across season files.
+    const allPlayed = [...currentPlayed, ...previousPlayed]
+      .filter((p, i, arr) => arr.findIndex((q) => q.id === p.id) === i)
+      .sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+
+    const upcoming = fixturesCsv ? parseFixtures(fixturesCsv, div) : [];
+
+    interface TeamAgg {
+      name: string;
+      played: { m: Played; home: boolean }[];
+      currentPlayedCount: number;
+      next?: { fixtureId: number; date: string; opponent: string; home: boolean };
+    }
+    const teams = new Map<string, TeamAgg>();
+    const ensure = (name: string): TeamAgg => {
+      let t = teams.get(name);
+      if (!t) {
+        t = { name, played: [], currentPlayedCount: 0 };
+        teams.set(name, t);
+      }
+      return t;
+    };
+
+    for (const m of allPlayed) {
+      const home = ensure(m.home);
+      const away = ensure(m.away);
+      home.played.push({ m, home: true });
+      away.played.push({ m, home: false });
+      if (currentIds.has(m.id)) {
+        home.currentPlayedCount++;
+        away.currentPlayedCount++;
+      }
+    }
+
+    for (const f of upcoming) {
+      if (f.dateIso < fromIso || f.dateIso > toIso) continue;
+      const home = teams.get(f.home);
+      const away = teams.get(f.away);
+      if (home && !home.next)
+        home.next = { fixtureId: f.id, date: f.dateIso, opponent: f.away, home: true };
+      if (away && !away.next)
+        away.next = { fixtureId: f.id, date: f.dateIso, opponent: f.home, home: false };
+    }
+
+    const oddsMap = await fetchLeagueOdds(leagueId);
+
+    for (const t of teams.values()) {
+      if (!t.next) continue;
+
+      // Latest-5 overall W/D/L results (most recent first); t.played is already
+      // ordered most-recent-first across current + previous season files.
+      const form = t.played.slice(0, 5).map(({ m, home }) =>
+        outcomeFor(home ? m.fthg : m.ftag, home ? m.ftag : m.fthg),
+      );
+
+      // `season` stat = current-season matches only; `lastN` = last 10 across
+      // current + previous season (already sorted most-recent first).
+      const seasonHist = emptyHistory();
+      const lastNSource = emptyHistory();
+      const currentPlayedSorted = t.played.filter(({ m }) => currentIds.has(m.id));
+      for (const { m, home } of currentPlayedSorted) {
+        const results = resultsFrom(m, home);
+        for (const k of METRIC_KEYS) {
+          seasonHist[k].push({
+            fixtureId: m.id,
+            date: m.dateIso,
+            opponent: home ? m.away : m.home,
+            hit: results[k],
+          });
+        }
+      }
+      for (const { m, home } of t.played) {
+        const results = resultsFrom(m, home);
+        for (const k of METRIC_KEYS) {
+          lastNSource[k].push({
+            fixtureId: m.id,
+            date: m.dateIso,
+            opponent: home ? m.away : m.home,
+            hit: results[k],
+          });
+        }
+      }
+
+      const lastNHist = emptyHistory();
+      for (const k of METRIC_KEYS) lastNHist[k] = lastNSource[k].slice(0, 10);
+
+      const implied = impliedForTeam(oddsMap, t.next, t.name);
+
+      rows.push({
+        teamId: synthId(`${div}|team|${t.name}`),
+        teamName: t.name,
+        leagueId,
+        leagueName: league.name,
+        seasonMatchesPlayed: t.currentPlayedCount,
+        form,
+        lastN: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], implied[k]) }),
+          {} as TeamStatRow['lastN'],
+        ),
+        season: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
+          {} as TeamStatRow['season'],
+        ),
+        nextFixture: t.next,
+      });
+    }
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    source: 'football-data-couk',
+    season,
+    rows,
+  };
+}

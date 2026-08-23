@@ -9,11 +9,7 @@ interface State {
   error: string | null;
 }
 
-interface UseScanData extends State {
-  /** Force the backend to fetch the latest data, then reload. */
-  refresh: () => Promise<void>;
-  refreshing: boolean;
-}
+type UseScanData = State;
 
 export function useScanData(): UseScanData {
   const [state, setState] = useState<State>({
@@ -21,7 +17,6 @@ export function useScanData(): UseScanData {
     loading: true,
     error: null,
   });
-  const [refreshing, setRefreshing] = useState(false);
 
   const load = async () => {
     try {
@@ -50,18 +45,5 @@ export function useScanData(): UseScanData {
     };
   }, []);
 
-  const refresh = async () => {
-    setRefreshing(true);
-    try {
-      await fetch('/api/refresh');
-      await load();
-    } catch (err) {
-      console.warn('[useScanData] refresh failed', err);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  return { ...state, refresh, refreshing };
+  return state;
 }
-

@@ -1,11 +1,22 @@
 import {
   MatchResult,
+  MatchOutcome,
   MetricKey,
   MetricStat,
   METRIC_KEYS,
   ScanCriteria,
   TeamStatRow,
 } from './types';
+
+/**
+ * Below this many real matches, a metric's percentage is displayed with a
+ * "thin data" annotation so users can judge confidence themselves (e.g. some
+ * sources like TheSportsDB's free tier, used for MLS and other leagues, can
+ * return as few as 1 real match of history). This is purely informational —
+ * it does NOT block a stat from qualifying, since early in a new season
+ * every team legitimately has few real matches played yet.
+ */
+export const MIN_RELIABLE_SAMPLE = 5;
 
 /** Build a MetricStat from a list of per-match results (most recent first). */
 export function aggregateMetric(
@@ -29,6 +40,21 @@ export function aggregateMetric(
   return { percent, sampleSize, impliedPercent, beatsMarket, history, latest5 };
 }
 
+/**
+ * Overall Win/Draw/Loss outcome of one match from a team's perspective, based
+ * on full-time goals.
+ */
+export function outcomeFor(teamGoals: number, opponentGoals: number): MatchOutcome {
+  if (teamGoals > opponentGoals) return 'W';
+  if (teamGoals < opponentGoals) return 'L';
+  return 'D';
+}
+
+/** Recent-form strength for sorting: Win = 3, Draw = 1, Loss = 0. */
+export function formPoints(form: MatchOutcome[]): number {
+  return form.reduce((sum, o) => sum + (o === 'W' ? 3 : o === 'D' ? 1 : 0), 0);
+}
+
 /** Default enabled metrics — all on. */
 export function defaultEnabledMetrics(): Record<MetricKey, boolean> {
   return METRIC_KEYS.reduce(
@@ -44,12 +70,21 @@ export const DEFAULT_CRITERIA: ScanCriteria = {
 };
 
 /**
- * A metric "qualifies" when it has data, its percent >= threshold, AND
- * (when odds exist) it beats the bookmaker implied probability. When no odds
- * are available we fall back to the raw threshold check only.
+ * A metric "qualifies" when it has data, its percent >= threshold, AND (when
+ * odds exist) it beats the bookmaker implied probability. When no odds are
+ * available we fall back to the raw threshold check only.
+ *
+ * `minSampleSize` (default 1) can optionally require a minimum number of real
+ * matches before qualifying — kept low by default since early in a new season
+ * every team legitimately has few real matches played yet.
  */
-export function metricQualifies(stat: MetricStat, threshold: number): boolean {
+export function metricQualifies(
+  stat: MetricStat,
+  threshold: number,
+  minSampleSize = 1,
+): boolean {
   if (stat.percent === null) return false;
+  if (stat.sampleSize < minSampleSize) return false;
   if (stat.percent < threshold) return false;
   if (stat.impliedPercent !== null) return stat.beatsMarket;
   return true;
@@ -64,6 +99,60 @@ export function rowQualifies(row: TeamStatRow, criteria: ScanCriteria): boolean 
   return METRIC_KEYS.some(
     (k) => criteria.enabledMetrics[k] && metricQualifies(row.lastN[k], criteria.threshold),
   );
+}
+
+/**
+ * Whether an ISO fixture date is in the future (relative to `now`) and starts
+ * within the next `days` days (default 7 — matches the header text and the
+ * backend's own "next 7 days" fetch window in dataService/theSportsDb/
+ * footballData). Uses a plain duration (now → now + days*24h) rather than
+ * local calendar-day boundaries, so it lines up exactly with the backend's
+ * window regardless of the viewer's timezone (a calendar-day version could
+ * clip matches scheduled late at night US time, which land the next morning
+ * in timezones like Asia/Bangkok).
+ */
+export function isFixtureUpcomingWithinDays(
+  fixtureIso: string | undefined,
+  days = 7,
+  now: Date = new Date(),
+): boolean {
+  if (!fixtureIso) return false;
+  const fixtureDate = new Date(fixtureIso);
+  if (Number.isNaN(fixtureDate.getTime())) return false;
+
+  // Must not have already kicked off.
+  if (fixtureDate.getTime() < now.getTime()) return false;
+
+  const windowEndMs = now.getTime() + days * 24 * 60 * 60 * 1000;
+  return fixtureDate.getTime() <= windowEndMs;
+}
+
+/**
+ * Whether an ISO fixture date falls within the next `days` CALENDAR days —
+ * i.e. `days = 2` means "today and tomorrow" (the viewer's local calendar
+ * dates), not a rolling 48-hour duration from the current time of day. This
+ * is what the screen's "Upcoming within (days)" filter uses, since users
+ * think in calendar days ("today & tomorrow"), not exact hour windows.
+ * Matches (already kicked off today) are still excluded, same as before.
+ */
+export function isFixtureUpcomingWithinCalendarDays(
+  fixtureIso: string | undefined,
+  days: number,
+  now: Date = new Date(),
+): boolean {
+  if (!fixtureIso) return false;
+  const fixtureDate = new Date(fixtureIso);
+  if (Number.isNaN(fixtureDate.getTime())) return false;
+
+  // Must not have already kicked off.
+  if (fixtureDate.getTime() < now.getTime()) return false;
+
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const endExclusive = new Date(startOfToday);
+  endExclusive.setDate(endExclusive.getDate() + days); // start of the day AFTER the last included calendar day
+
+  return fixtureDate.getTime() < endExclusive.getTime();
 }
 
 /** Whether the criteria are valid enough to display any data at all. */
