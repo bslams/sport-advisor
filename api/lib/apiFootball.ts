@@ -1,13 +1,13 @@
-import { LEAGUES, currentSeason } from '../../shared/leagues';
-import { aggregateMetric, outcomeFor } from '../../shared/stats';
+import { LEAGUES, currentSeason } from '../../shared/leagues.js';
+import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 import {
   MatchResult,
   MetricKey,
   METRIC_KEYS,
   ScanPayload,
   TeamStatRow,
-} from '../../shared/types';
-import { fetchLeagueOdds, normalizeTeam, FixtureOdds } from './oddsApi';
+} from '../../shared/types.js';
+import { fetchLeagueOdds, normalizeTeam, FixtureOdds } from './oddsApi.js';
 
 /** Market-implied % per metric for a team's upcoming fixture (null if none). */
 export function impliedForTeam(

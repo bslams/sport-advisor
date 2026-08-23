@@ -1,4 +1,4 @@
-import { METRIC_KEYS, METRIC_LABELS, ScanPayload, TeamStatRow } from './types';
+import { METRIC_KEYS, METRIC_LABELS, ScanPayload, TeamStatRow } from './types.js';
 
 const THRESHOLD = 90;
 

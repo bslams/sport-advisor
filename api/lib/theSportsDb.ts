@@ -4,18 +4,18 @@
 // (where available) half-time scores — enough for all 6 scan metrics.
 // Docs: https://www.thesportsdb.com/api.php
 
-import { currentSeason, leagueById } from '../../shared/leagues';
-import { aggregateMetric, outcomeFor } from '../../shared/stats';
+import { currentSeason, leagueById } from '../../shared/leagues.js';
+import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 import {
   MatchResult,
   MetricKey,
   METRIC_KEYS,
   ScanPayload,
   TeamStatRow,
-} from '../../shared/types';
-import { fetchLeagueOdds } from './oddsApi';
-import { impliedForTeam } from './apiFootball';
-import { readTsdbLeagueEvents, writeTsdbLeagueEvents } from './cache';
+} from '../../shared/types.js';
+import { fetchLeagueOdds } from './oddsApi.js';
+import { impliedForTeam } from './apiFootball.js';
+import { readTsdbLeagueEvents, writeTsdbLeagueEvents } from './cache.js';
 
 function apiKey(): string {
   return process.env.THESPORTSDB_KEY || '123';

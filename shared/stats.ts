@@ -6,7 +6,7 @@ import {
   METRIC_KEYS,
   ScanCriteria,
   TeamStatRow,
-} from './types';
+} from './types.js';
 
 /**
  * Below this many real matches, a metric's percentage is displayed with a

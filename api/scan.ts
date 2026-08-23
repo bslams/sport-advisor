@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { getPayload } from './lib/dataService';
+import { getPayload } from './lib/dataService.js';
 
 // GET /api/scan → returns the cached (or freshly built / mock) scan payload.
 // Filtering & OR-matching happen client-side so column filters stay instant.

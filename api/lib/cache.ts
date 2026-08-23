@@ -2,7 +2,7 @@ import { Redis } from '@upstash/redis';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import type { ScanPayload } from '../../shared/types';
+import type { ScanPayload } from '../../shared/types.js';
 
 const CACHE_KEY = 'sport-advisor:scan-payload';
 const TSDB_EVENTS_CACHE_KEY = 'sport-advisor:tsdb-events-cache';

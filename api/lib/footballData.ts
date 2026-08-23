@@ -2,17 +2,17 @@
 // leagues, used only when API_FOOTBALL_KEY is not set but FOOTBALL_DATA_KEY is.
 // Free tier covers a limited set of competitions. Requires FOOTBALL_DATA_KEY.
 
-import { currentSeason, leagueById } from '../../shared/leagues';
-import { aggregateMetric, outcomeFor } from '../../shared/stats';
+import { currentSeason, leagueById } from '../../shared/leagues.js';
+import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 import {
   MatchResult,
   MetricKey,
   METRIC_KEYS,
   ScanPayload,
   TeamStatRow,
-} from '../../shared/types';
-import { fetchLeagueOdds } from './oddsApi';
-import { impliedForTeam } from './apiFootball';
+} from '../../shared/types.js';
+import { fetchLeagueOdds } from './oddsApi.js';
+import { impliedForTeam } from './apiFootball.js';
 
 const BASE = 'https://api.football-data.org/v4';
 

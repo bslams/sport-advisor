@@ -7,8 +7,8 @@ import './loadEnv';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { getPayload } from '../lib/dataService';
-import { buildEmailHtml, buildEmailSubject } from '../../shared/emailContent';
+import { getPayload } from '../lib/dataService.js';
+import { buildEmailHtml, buildEmailSubject } from '../../shared/emailContent.js';
 
 async function main() {
   const now = new Date();

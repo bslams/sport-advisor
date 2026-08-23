@@ -6,8 +6,8 @@
 // Vite proxies /api → http://localhost:3001 (see vite.config.ts).
 import './loadEnv';
 import { createServer } from 'node:http';
-import { getPayload, refreshPayload } from '../lib/dataService';
-import { sendDailyEmail } from '../lib/email';
+import { getPayload, refreshPayload } from '../lib/dataService.js';
+import { sendDailyEmail } from '../lib/email.js';
 
 const PORT = Number(process.env.LOCAL_API_PORT) || 3001;
 

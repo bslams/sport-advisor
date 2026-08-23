@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
-import type { ScanPayload } from '../../shared/types';
-import { buildEmailHtml, buildEmailSubject } from '../../shared/emailContent';
+import type { ScanPayload } from '../../shared/types.js';
+import { buildEmailHtml, buildEmailSubject } from '../../shared/emailContent.js';
 
 /**
  * Sends the daily highlight email via Gmail SMTP.

@@ -1,14 +1,14 @@
-import { readPayload, writePayload } from './cache';
-import { buildPayloadFromApi, PlanRestrictedError } from './apiFootball';
-import { buildPayloadFromFootballData } from './footballData';
+import { readPayload, writePayload } from './cache.js';
+import { buildPayloadFromApi, PlanRestrictedError } from './apiFootball.js';
+import { buildPayloadFromFootballData } from './footballData.js';
 import {
   buildPayloadFromFootballDataCoUk,
   FDCOUK_SUPPORTED_LEAGUE_IDS,
-} from './footballDataCoUk';
-import { buildPayloadFromTheSportsDb } from './theSportsDb';
-import { buildMockPayload } from '../../shared/mockData';
-import { currentSeason, LEAGUE_IDS } from '../../shared/leagues';
-import type { ScanPayload } from '../../shared/types';
+} from './footballDataCoUk.js';
+import { buildPayloadFromTheSportsDb } from './theSportsDb.js';
+import { buildMockPayload } from '../../shared/mockData.js';
+import { currentSeason, LEAGUE_IDS } from '../../shared/leagues.js';
+import type { ScanPayload } from '../../shared/types.js';
 
 /**
  * Builds a fresh payload from the best available live source:

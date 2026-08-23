@@ -1,4 +1,4 @@
-import { LEAGUES } from './leagues';
+import { LEAGUES } from './leagues.js';
 import {
   MatchResult,
   MatchOutcome,
@@ -6,8 +6,8 @@ import {
   METRIC_KEYS,
   ScanPayload,
   TeamStatRow,
-} from './types';
-import { aggregateMetric } from './stats';
+} from './types.js';
+import { aggregateMetric } from './stats.js';
 
 // A small roster of well-known teams per league for realistic-looking demo data.
 const TEAMS: Record<number, string[]> = {

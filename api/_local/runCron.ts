@@ -1,9 +1,9 @@
 // Local test runner for the daily job: `npm run cron:local`.
 // Loads .env, refreshes the payload, and (if Gmail creds exist) sends the email.
 import './loadEnv';
-import { refreshPayload } from '../lib/dataService';
-import { sendDailyEmail } from '../lib/email';
-import { buildEmailSubject } from '../../shared/emailContent';
+import { refreshPayload } from '../lib/dataService.js';
+import { sendDailyEmail } from '../lib/email.js';
+import { buildEmailSubject } from '../../shared/emailContent.js';
 
 async function main() {
   const now = new Date();
