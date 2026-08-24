@@ -5,6 +5,7 @@
 import { currentSeason, leagueById } from '../../shared/leagues.js';
 import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 import {
+  H2HMatch,
   MatchResult,
   MetricKey,
   METRIC_KEYS,
@@ -135,19 +136,31 @@ export async function buildPayloadFromFootballData(
       continue;
     }
 
+    // Previous season's matches too — used only to enrich head-to-head
+    // history (matchLog) when the new season alone hasn't produced enough
+    // meetings yet; NOT mixed into the lastN/season metric stats.
+    await new Promise((r) => setTimeout(r, 7000));
+    let prevMatches: FdMatch[] = [];
+    try {
+      prevMatches = await fetchMatches(code, season - 1);
+    } catch (err) {
+      console.warn(`[football-data] ${code} previous-season fetch failed`, err);
+    }
+
     const oddsMap = await fetchLeagueOdds(leagueId);
 
     interface TeamAgg {
       id: number;
       name: string;
       played: { m: FdMatch; home: boolean }[];
+      matchLog: H2HMatch[];
       next?: { fixtureId: number; date: string; opponent: string; home: boolean };
     }
     const teams = new Map<number, TeamAgg>();
     const ensure = (id: number, name: string): TeamAgg => {
       let t = teams.get(id);
       if (!t) {
-        t = { id, name, played: [] };
+        t = { id, name, played: [], matchLog: [] };
         teams.set(id, t);
       }
       return t;
@@ -159,12 +172,41 @@ export async function buildPayloadFromFootballData(
       if (m.status === 'FINISHED') {
         home.played.push({ m, home: true });
         away.played.push({ m, home: false });
+        const entry: H2HMatch = {
+          fixtureId: m.id,
+          date: m.utcDate,
+          season,
+          homeTeam: m.homeTeam.name,
+          awayTeam: m.awayTeam.name,
+          homeGoals: m.score.fullTime.home ?? 0,
+          awayGoals: m.score.fullTime.away ?? 0,
+        };
+        home.matchLog.push(entry);
+        away.matchLog.push(entry);
       } else if (m.utcDate >= fromIso && m.utcDate <= toIso) {
         if (!home.next)
           home.next = { fixtureId: m.id, date: m.utcDate, opponent: m.awayTeam.name, home: true };
         if (!away.next)
           away.next = { fixtureId: m.id, date: m.utcDate, opponent: m.homeTeam.name, home: false };
       }
+    }
+
+    for (const m of prevMatches) {
+      if (m.status !== 'FINISHED') continue;
+      const home = teams.get(m.homeTeam.id);
+      const away = teams.get(m.awayTeam.id);
+      if (!home && !away) continue;
+      const entry: H2HMatch = {
+        fixtureId: m.id,
+        date: m.utcDate,
+        season: season - 1,
+        homeTeam: m.homeTeam.name,
+        awayTeam: m.awayTeam.name,
+        homeGoals: m.score.fullTime.home ?? 0,
+        awayGoals: m.score.fullTime.away ?? 0,
+      };
+      home?.matchLog.push(entry);
+      away?.matchLog.push(entry);
     }
 
     for (const t of teams.values()) {
@@ -196,6 +238,8 @@ export async function buildPayloadFromFootballData(
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
+      const matchLog = [...t.matchLog].sort((a, b) => b.date.localeCompare(a.date));
+
       rows.push({
         teamId: t.id,
         teamName: t.name,
@@ -211,6 +255,7 @@ export async function buildPayloadFromFootballData(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
           {} as TeamStatRow['season'],
         ),
+        matchLog,
         nextFixture: t.next,
       });
     }

@@ -16,6 +16,7 @@ interface HeadToHeadRow {
   away: TeamStatRow;
   date: string;
   matched: string[]; // METRIC_LABELS shared by both teams
+  h2h: { date: string; homeTeam: string; awayTeam: string; homeGoals: number; awayGoals: number }[];
 }
 
 /**
@@ -52,6 +53,25 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
       const home = a.nextFixture?.home ? a : b;
       const away = home === a ? b : a;
 
+      // Real head-to-head results: matches where these two exact teams met
+      // within this same league/competition (matchLog is scoped per-league),
+      // across current + previous season, latest 5 first.
+      const h2h = (home.matchLog ?? [])
+        .filter(
+          (m) =>
+            (m.homeTeam === home.teamName && m.awayTeam === away.teamName) ||
+            (m.homeTeam === away.teamName && m.awayTeam === home.teamName),
+        )
+        .sort((x, y) => y.date.localeCompare(x.date))
+        .slice(0, 5)
+        .map((m) => ({
+          date: m.date,
+          homeTeam: m.homeTeam,
+          awayTeam: m.awayTeam,
+          homeGoals: m.homeGoals,
+          awayGoals: m.awayGoals,
+        }));
+
       result.push({
         fixtureId,
         leagueId: a.leagueId,
@@ -60,6 +80,7 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
         away,
         date: a.nextFixture!.date,
         matched: matched.map((k) => METRIC_LABELS[k]),
+        h2h,
       });
     }
 
@@ -83,6 +104,7 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
             <th className="px-4 py-3 font-semibold whitespace-nowrap">League</th>
             <th className="px-4 py-3 font-semibold whitespace-nowrap">Next match</th>
             <th className="min-w-[200px] px-4 py-3 font-semibold">Recommend</th>
+            <th className="min-w-[220px] px-4 py-3 font-semibold">Head to head result</th>
           </tr>
         </thead>
         <tbody>
@@ -125,6 +147,19 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
                     </span>
                   ))}
                 </div>
+              </td>
+              <td className="min-w-[220px] px-4 py-3 align-top">
+                {p.h2h.length > 0 ? (
+                  <div className="flex flex-col gap-0.5 text-xs text-slate-600">
+                    {p.h2h.map((m) => (
+                      <span key={`${m.date}-${m.homeTeam}`}>
+                        {m.homeTeam} (Home) {m.homeGoals}:{m.awayGoals} {m.awayTeam} (Away)
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-slate-400">—</span>
+                )}
               </td>
             </tr>
           );})}

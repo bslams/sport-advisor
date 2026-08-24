@@ -73,6 +73,18 @@ export interface MetricStat {
   latest5: (boolean | null)[];
 }
 
+/** A single past match between two specific teams (for head-to-head display),
+ * scoped to one league/competition — never mixed across competitions. */
+export interface H2HMatch {
+  fixtureId: number;
+  date: string; // ISO date
+  season: number;
+  homeTeam: string;
+  awayTeam: string;
+  homeGoals: number;
+  awayGoals: number;
+}
+
 /** A team row in the scan result (one per team-per-league). */
 export interface TeamStatRow {
   teamId: number;
@@ -87,6 +99,10 @@ export interface TeamStatRow {
   lastN: Record<MetricKey, MetricStat>;
   /** Stats computed over the whole current season to date. */
   season: Record<MetricKey, MetricStat>;
+  /** This team's played matches (this league/competition only, current +
+   * previous season where available) with actual scores, most recent first —
+   * used to derive head-to-head history against a specific opponent. */
+  matchLog?: H2HMatch[];
   /** Upcoming fixture info (used for the 7-day scan + email). */
   nextFixture?: {
     fixtureId: number;

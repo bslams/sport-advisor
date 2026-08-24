@@ -7,6 +7,7 @@
 import { currentSeason, leagueById } from '../../shared/leagues.js';
 import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 import {
+  H2HMatch,
   MatchResult,
   MetricKey,
   METRIC_KEYS,
@@ -356,13 +357,14 @@ export async function buildPayloadFromTheSportsDb(
       id: string;
       name: string;
       played: { ev: TsdbEvent; home: boolean }[];
+      matchLog: H2HMatch[];
       next?: { fixtureId: number; date: string; opponent: string; home: boolean };
     }
     const teams = new Map<string, TeamAgg>();
     const ensure = (id: string, name: string): TeamAgg => {
       let t = teams.get(id);
       if (!t) {
-        t = { id, name, played: [] };
+        t = { id, name, played: [], matchLog: [] };
         teams.set(id, t);
       }
       return t;
@@ -377,11 +379,31 @@ export async function buildPayloadFromTheSportsDb(
     const isCurrentSeasonEvent = (ev: TsdbEvent): boolean =>
       !ev.strSeason || currentSeasonStrs.has(ev.strSeason);
 
+    /** Parses TheSportsDB's "2026-2027"/"2026" strSeason into a start-year
+     * number for head-to-head display; falls back to the current season. */
+    const seasonNumberOf = (ev: TsdbEvent): number => {
+      const m = (ev.strSeason ?? '').match(/^(\d{4})/);
+      return m ? Number(m[1]) : season;
+    };
+
     for (const ev of events) {
       const home = ensure(ev.idHomeTeam, ev.strHomeTeam);
       const away = ensure(ev.idAwayTeam, ev.strAwayTeam);
       const iso = eventIso(ev);
       if (isFinished(ev)) {
+        // matchLog keeps ALL finished events from this league (current +
+        // whatever prior-season history the feed returned) — used only for
+        // head-to-head display, scoped to this one tournament/league.
+        home.matchLog.push({
+          fixtureId: Number(ev.idEvent),
+          date: iso,
+          season: seasonNumberOf(ev),
+          homeTeam: ev.strHomeTeam,
+          awayTeam: ev.strAwayTeam,
+          homeGoals: Number(ev.intHomeScore ?? 0),
+          awayGoals: Number(ev.intAwayScore ?? 0),
+        });
+        away.matchLog.push(home.matchLog[home.matchLog.length - 1]);
         if (!isCurrentSeasonEvent(ev)) continue;
         home.played.push({ ev, home: true });
         away.played.push({ ev, home: false });
@@ -424,6 +446,8 @@ export async function buildPayloadFromTheSportsDb(
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
+      const matchLog = [...t.matchLog].sort((a, b) => b.date.localeCompare(a.date));
+
       rows.push({
         teamId: Number(t.id),
         teamName: t.name,
@@ -439,6 +463,7 @@ export async function buildPayloadFromTheSportsDb(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
           {} as TeamStatRow['season'],
         ),
+        matchLog,
         nextFixture: t.next,
       });
     }

@@ -1,6 +1,7 @@
 import { LEAGUES, currentSeason } from '../../shared/leagues.js';
 import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 import {
+  H2HMatch,
   MatchResult,
   MetricKey,
   METRIC_KEYS,
@@ -125,6 +126,16 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       continue;
     }
 
+    // Previous season's finished fixtures too — only used to enrich
+    // head-to-head history (matchLog) when a new season hasn't produced
+    // enough meetings yet; NOT mixed into the lastN/season metric stats.
+    let prevFixtures: ApiFixture[] = [];
+    try {
+      prevFixtures = await apiGet(`/fixtures?league=${league.id}&season=${season - 1}`);
+    } catch (err) {
+      console.warn(`[api-football] league ${league.id} previous-season fixtures failed`, err);
+    }
+
     // Optional: market-implied odds for this league (The Odds API).
     const oddsMap = await fetchLeagueOdds(league.id);
 
@@ -133,6 +144,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       id: number;
       name: string;
       played: { fx: ApiFixture; home: boolean }[];
+      matchLog: H2HMatch[];
       next?: { fixtureId: number; date: string; opponent: string; home: boolean };
     }
     const teams = new Map<number, TeamAgg>();
@@ -140,7 +152,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
     const ensure = (id: number, name: string): TeamAgg => {
       let t = teams.get(id);
       if (!t) {
-        t = { id, name, played: [] };
+        t = { id, name, played: [], matchLog: [] };
         teams.set(id, t);
       }
       return t;
@@ -155,6 +167,17 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       if (FINISHED.has(status)) {
         home.played.push({ fx, home: true });
         away.played.push({ fx, home: false });
+        const entry: H2HMatch = {
+          fixtureId: fx.fixture.id,
+          date,
+          season,
+          homeTeam: fx.teams.home.name,
+          awayTeam: fx.teams.away.name,
+          homeGoals: fx.goals.home ?? 0,
+          awayGoals: fx.goals.away ?? 0,
+        };
+        home.matchLog.push(entry);
+        away.matchLog.push(entry);
       } else if (date >= `${from}` && date <= `${to}T23:59:59Z`) {
         if (!home.next) {
           home.next = {
@@ -173,6 +196,28 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
           };
         }
       }
+    }
+
+    // Fold in previous-season finished fixtures for matchLog ONLY (keeps
+    // lastN/season metric stats strictly current-season, per earlier fix).
+    for (const fx of prevFixtures) {
+      if (!FINISHED.has(fx.fixture.status.short)) continue;
+      const home = teams.get(fx.teams.home.id);
+      const away = teams.get(fx.teams.away.id);
+      // Only attach to teams that are actually in this league's current
+      // rows (i.e. have an upcoming fixture) — avoids bloating unrelated teams.
+      if (!home && !away) continue;
+      const entry: H2HMatch = {
+        fixtureId: fx.fixture.id,
+        date: fx.fixture.date,
+        season: season - 1,
+        homeTeam: fx.teams.home.name,
+        awayTeam: fx.teams.away.name,
+        homeGoals: fx.goals.home ?? 0,
+        awayGoals: fx.goals.away ?? 0,
+      };
+      home?.matchLog.push(entry);
+      away?.matchLog.push(entry);
     }
 
     for (const t of teams.values()) {
@@ -209,6 +254,8 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
+      const matchLog = [...t.matchLog].sort((a, b) => b.date.localeCompare(a.date));
+
       const row: TeamStatRow = {
         teamId: t.id,
         teamName: t.name,
@@ -224,6 +271,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
           (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
           {} as TeamStatRow['season'],
         ),
+        matchLog,
         nextFixture: t.next,
       };
       rows.push(row);
