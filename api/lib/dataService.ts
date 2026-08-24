@@ -12,7 +12,7 @@ import type { ScanPayload } from '../../shared/types.js';
 
 /**
  * Builds a fresh payload from the best available live source:
- * 1. API-Football (all 18 leagues) if API_FOOTBALL_KEY is set — but its FREE
+ * 1. API-Football (all 27 leagues) if API_FOOTBALL_KEY is set — but its FREE
  *    plan only allows seasons 2022–2024, so the current season yields a
  *    PlanRestrictedError; we then fall through to:
  * 2. football-data.org (major EU leagues, current season on the free tier) if
@@ -21,7 +21,7 @@ import type { ScanPayload } from '../../shared/types.js';
  *    Scotland + Turkey — the two fallback leagues TheSportsDB can't give
  *    first-half data for (so "Score in 1st-half" / "No clean sheet 1st-half"
  *    stop being blank there), then
- * 4. TheSportsDB (free backup) fills any of the 18 leagues still missing —
+ * 4. TheSportsDB (free backup) fills any of the 27 leagues still missing —
  *    and acts as the whole route if the above produced nothing.
  * 5. deterministic mock data as the final fallback.
  * The Odds API enriches market-implied % when ODDS_API_KEY is set.

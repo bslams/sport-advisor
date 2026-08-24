@@ -1,0 +1,135 @@
+import { useMemo } from 'react';
+import { METRIC_KEYS, METRIC_LABELS, ScanCriteria, TeamStatRow } from '../../shared/types';
+import { recommendedMetrics } from '../../shared/stats';
+import { countryFlagCode, leagueById } from '../../shared/leagues';
+
+interface Props {
+  rows: TeamStatRow[];
+  criteria: ScanCriteria;
+}
+
+interface HeadToHeadRow {
+  fixtureId: number;
+  leagueId: number;
+  leagueName: string;
+  home: TeamStatRow;
+  away: TeamStatRow;
+  date: string;
+  matched: string[]; // METRIC_LABELS shared by both teams
+}
+
+/**
+ * Finds fixtures where BOTH opposing teams appear as separate rows in the
+ * current results (i.e. they play each other, "overlapping" between two
+ * rows) and shows only the metrics they're BOTH independently recommended
+ * for — a stronger signal than either team's recommendation alone. Rows are
+ * grouped by nextFixture.fixtureId (exact match id) rather than opponent
+ * name, so it can't be fooled by two different fixtures sharing a name.
+ */
+export function HeadToHeadTable({ rows, criteria }: Props) {
+  const pairs = useMemo(() => {
+    const byFixture = new Map<number, TeamStatRow[]>();
+    for (const r of rows) {
+      const fixtureId = r.nextFixture?.fixtureId;
+      if (fixtureId === undefined) continue;
+      const list = byFixture.get(fixtureId) ?? [];
+      list.push(r);
+      byFixture.set(fixtureId, list);
+    }
+
+    const result: HeadToHeadRow[] = [];
+    for (const [fixtureId, teamRows] of byFixture) {
+      // Only a genuine head-to-head overlap: exactly the two opposing teams
+      // both present in the current result set.
+      if (teamRows.length !== 2) continue;
+      const [a, b] = teamRows;
+
+      const recA = recommendedMetrics(a, criteria);
+      const recB = recommendedMetrics(b, criteria);
+      const matched = METRIC_KEYS.filter((k) => recA.includes(k) && recB.includes(k));
+      if (matched.length === 0) continue;
+
+      const home = a.nextFixture?.home ? a : b;
+      const away = home === a ? b : a;
+
+      result.push({
+        fixtureId,
+        leagueId: a.leagueId,
+        leagueName: a.leagueName,
+        home,
+        away,
+        date: a.nextFixture!.date,
+        matched: matched.map((k) => METRIC_LABELS[k]),
+      });
+    }
+
+    return result.sort((x, y) => new Date(x.date).getTime() - new Date(y.date).getTime());
+  }, [rows, criteria]);
+
+  if (pairs.length === 0) return null;
+
+  return (
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-b border-slate-100 px-4 py-3">
+        <h2 className="font-semibold text-slate-800">Matches where two opposing teams share a recommendation</h2>
+        <p className="text-xs text-slate-400">
+          Fixtures where both opposing teams independently qualify for the same
+          metric(s).
+        </p>
+      </div>
+      <table className="min-w-full border-collapse text-sm">
+        <thead>
+          <tr className="bg-slate-100 text-left">
+            <th className="px-4 py-3 font-semibold whitespace-nowrap">League</th>
+            <th className="px-4 py-3 font-semibold whitespace-nowrap">Next match</th>
+            <th className="min-w-[200px] px-4 py-3 font-semibold">Recommend</th>
+          </tr>
+        </thead>
+        <tbody>
+          {pairs.map((p) => {
+            const flagCode = countryFlagCode(leagueById(p.leagueId)?.country ?? '');
+            return (
+            <tr key={p.fixtureId} className="border-t border-slate-100 hover:bg-slate-50">
+              <td className="px-4 py-3 align-top text-slate-600 whitespace-nowrap">
+                {p.leagueName}
+                {flagCode && (
+                  <img
+                    src={`https://flagcdn.com/16x12/${flagCode}.png`}
+                    alt=""
+                    className="ml-1 inline-block h-[9px] w-3 align-[1px]"
+                  />
+                )}
+              </td>
+              <td className="px-4 py-3 align-top whitespace-nowrap">
+                <div className="flex flex-col leading-tight">
+                  <span className="text-slate-700">
+                    {p.home.teamName} <span className="text-xs text-slate-400">(Home)</span> vs{' '}
+                    {p.away.teamName} <span className="text-xs text-slate-400">(Away)</span>
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    {new Date(p.date).toLocaleString('en-GB', {
+                      timeZone: 'Asia/Bangkok',
+                      day: '2-digit',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </div>
+              </td>
+              <td className="min-w-[200px] px-4 py-3 align-top">
+                <div className="flex flex-col gap-1">
+                  {p.matched.map((label) => (
+                    <span key={label} className="font-semibold text-qualify">
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              </td>
+            </tr>
+          );})}
+        </tbody>
+      </table>
+    </div>
+  );
+}

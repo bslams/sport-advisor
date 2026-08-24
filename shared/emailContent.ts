@@ -1,4 +1,5 @@
 import { METRIC_KEYS, METRIC_LABELS, ScanPayload, TeamStatRow } from './types.js';
+import { getMetricStat } from './stats.js';
 
 const THRESHOLD = 90;
 
@@ -23,7 +24,7 @@ function rowsInWindow(payload: ScanPayload, now: Date): TeamStatRow[] {
 export function selectHighlights(payload: ScanPayload, now: Date = new Date()): TeamStatRow[] {
   return rowsInWindow(payload, now).filter((r) =>
     METRIC_KEYS.some((k) => {
-      const p = r.lastN[k].percent;
+      const p = getMetricStat(r.lastN, k).percent;
       return p !== null && p >= THRESHOLD;
     }),
   );
@@ -47,13 +48,16 @@ function qualifyingMetrics(
   scope: 'lastN' | 'season',
 ): { key: (typeof METRIC_KEYS)[number]; percent: number; sampleSize: number }[] {
   return METRIC_KEYS.filter((k) => {
-    const p = row[scope][k].percent;
+    const p = getMetricStat(row[scope], k).percent;
     return p !== null && p >= THRESHOLD;
-  }).map((k) => ({
-    key: k,
-    percent: row[scope][k].percent as number,
-    sampleSize: row[scope][k].sampleSize,
-  }));
+  }).map((k) => {
+    const stat = getMetricStat(row[scope], k);
+    return {
+      key: k,
+      percent: stat.percent as number,
+      sampleSize: stat.sampleSize,
+    };
+  });
 }
 
 /**
@@ -158,7 +162,7 @@ function topicGroups(rows: TeamStatRow[], scope: 'lastN' | 'season'): string {
   for (const k of METRIC_KEYS) {
     const qualifying = rows
       .filter((r) => {
-        const s = r[scope][k];
+        const s = getMetricStat(r[scope], k);
         return s.percent !== null && s.percent >= THRESHOLD;
       })
       // Sort by fixture date/time ascending: nearest match first, farthest last.
@@ -170,7 +174,7 @@ function topicGroups(rows: TeamStatRow[], scope: 'lastN' | 'season'): string {
 
     const rowsHtml = qualifying
       .map((r, i) => {
-        const s = r[scope][k];
+        const s = getMetricStat(r[scope], k);
         const sample =
           scope === 'season'
             ? ` <span style="color:#9ca3af;font-weight:400">(${r.seasonMatchesPlayed} matches)</span>`

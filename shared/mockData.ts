@@ -25,6 +25,15 @@ const TEAMS: Record<number, string[]> = {
   296: ['Buriram United', 'BG Pathum United', 'Bangkok United', 'Port FC'],
   307: ['Al Hilal', 'Al Nassr', 'Al Ittihad', 'Al Ahli'],
   203: ['Galatasaray', 'Fenerbahce', 'Besiktas', 'Trabzonspor'],
+  94: ['Benfica', 'Porto', 'Sporting CP', 'Braga', 'Vitoria Guimaraes'],
+  207: ['Young Boys', 'Basel', 'Servette', 'Lugano', 'Zurich'],
+  103: ['Bodo/Glimt', 'Molde', 'Rosenborg', 'Brann', 'Viking'],
+  244: ['HJK Helsinki', 'KuPS', 'SJK', 'Inter Turku', 'Ilves'],
+  113: ['Malmo FF', 'AIK', 'Djurgarden', 'Hammarby', 'IFK Goteborg'],
+  144: ['Club Brugge', 'Anderlecht', 'Genk', 'Antwerp', 'Union SG', 'Gent'],
+  262: ['America', 'Guadalajara', 'Cruz Azul', 'Monterrey', 'Tigres UANL', 'Pumas UNAM'],
+  71: ['Flamengo', 'Palmeiras', 'Sao Paulo', 'Corinthians', 'Fluminense', 'Botafogo'],
+  128: ['River Plate', 'Boca Juniors', 'Racing Club', 'Independiente', 'San Lorenzo', 'Velez Sarsfield'],
   2: ['Arsenal', 'Real Madrid', 'Inter', 'Paris Saint Germain', 'Manchester City'],
   3: ['Roma', 'Marseille', 'Ajax', 'Rangers'],
   848: ['Fiorentina', 'Aston Villa', 'Lille', 'Feyenoord'],
@@ -102,8 +111,19 @@ export function buildMockPayload(season: number): ScanPayload {
       const seedBase = `${league.id}-${teamName}-`;
       const opponents = teams.filter((t) => t !== teamName);
 
+      // Pair teams up for a realistic RECIPROCAL "next fixture" (0v1, 2v3,
+      // ...) so two opposing teams share the same fixtureId/date/opponent —
+      // this is what lets the on-screen Head-to-Head section find real
+      // overlaps in mock/demo data too, not just live provider data. A
+      // league with an odd team count leaves one team without a partner
+      // (a "bye", same as a real season's odd-team round) — it still gets a
+      // next fixture, just a unique fixtureId with no reciprocal opponent.
+      const pairIndex = Math.floor(idx / 2);
+      const partnerIdx = idx % 2 === 0 ? idx + 1 : idx - 1;
+      const partner: string | undefined = teams[partnerIdx];
+
       const nextDate = new Date();
-      nextDate.setDate(nextDate.getDate() + (idx % 3)); // today / +1 / +2
+      nextDate.setDate(nextDate.getDate() + (pairIndex % 3)); // today / +1 / +2
 
       rows.push({
         teamId: teamIdSeq++,
@@ -115,9 +135,9 @@ export function buildMockPayload(season: number): ScanPayload {
         lastN: metricMap(seedBase + 'lastN', Math.min(10, seasonPlayed), opponents),
         season: metricMap(seedBase + 'season', seasonPlayed, opponents),
         nextFixture: {
-          fixtureId: teamIdSeq * 7,
+          fixtureId: partner ? league.id * 1000 + pairIndex : teamIdSeq * 7,
           date: nextDate.toISOString(),
-          opponent: opponents[idx % opponents.length] ?? 'TBD',
+          opponent: partner ?? opponents[idx % opponents.length] ?? 'TBD',
           home: idx % 2 === 0,
         },
       });

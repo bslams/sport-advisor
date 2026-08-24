@@ -18,6 +18,33 @@ import {
  */
 export const MIN_RELIABLE_SAMPLE = 5;
 
+/**
+ * Default "no data" stat for a metric that doesn't exist on a row's
+ * lastN/season object — this happens when a payload was cached by an older
+ * build that predates a newly-added MetricKey (e.g. right after deploying a
+ * new scan condition, before the next daily refresh rebuilds the cache).
+ * Without this, reading row.lastN[newKey] would be `undefined` and crash any
+ * code that reads `.percent` off it.
+ */
+export const EMPTY_METRIC_STAT: MetricStat = {
+  percent: null,
+  sampleSize: 0,
+  impliedPercent: null,
+  beatsMarket: false,
+  history: [],
+  latest5: [],
+};
+
+/** Safely reads a metric stat off a row's lastN/season map, tolerating stale
+ * cached payloads (from before this metric existed) by returning a "no data"
+ * stat instead of throwing. Use this instead of `row.lastN[key]` directly. */
+export function getMetricStat(
+  statsByMetric: Partial<Record<MetricKey, MetricStat>> | undefined,
+  key: MetricKey,
+): MetricStat {
+  return statsByMetric?.[key] ?? EMPTY_METRIC_STAT;
+}
+
 /** Build a MetricStat from a list of per-match results (most recent first). */
 export function aggregateMetric(
   history: MatchResult[],
@@ -97,7 +124,20 @@ export function metricQualifies(
  */
 export function rowQualifies(row: TeamStatRow, criteria: ScanCriteria): boolean {
   return METRIC_KEYS.some(
-    (k) => criteria.enabledMetrics[k] && metricQualifies(row.lastN[k], criteria.threshold),
+    (k) =>
+      criteria.enabledMetrics[k] &&
+      metricQualifies(getMetricStat(row.lastN, k), criteria.threshold),
+  );
+}
+
+/** The list of metric keys a team row qualifies/is recommended for (the same
+ * set the "Recommend" column displays), used both there and for finding
+ * head-to-head matches where two opposing teams share a recommendation. */
+export function recommendedMetrics(row: TeamStatRow, criteria: ScanCriteria): MetricKey[] {
+  return METRIC_KEYS.filter(
+    (k) =>
+      criteria.enabledMetrics[k] &&
+      metricQualifies(getMetricStat(row.lastN, k), criteria.threshold),
   );
 }
 

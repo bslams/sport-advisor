@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CriteriaPanel } from './components/CriteriaPanel';
 import { ResultsTable } from './components/ResultsTable';
+import { HeadToHeadTable } from './components/HeadToHeadTable';
 import { useScanData } from './lib/useScanData';
 import { ScanCriteria } from '../shared/types';
 import {
@@ -78,7 +79,10 @@ export default function App() {
         )}
 
         {!loading && active && (
-          <ResultsTable rows={rows} criteria={criteria} />
+          <>
+            <ResultsTable rows={rows} criteria={criteria} />
+            <HeadToHeadTable rows={rows} criteria={criteria} />
+          </>
         )}
 
         <footer className="pt-4 text-center text-xs text-slate-400">

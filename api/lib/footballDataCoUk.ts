@@ -235,10 +235,18 @@ function resultsFrom(m: Played, teamIsHome: boolean): Record<MetricKey, boolean 
   const htAvailable = m.hthg !== null && m.htag !== null;
   const teamHT = teamIsHome ? m.hthg : m.htag;
   const oppHT = teamIsHome ? m.htag : m.hthg;
+  const teamFT = teamIsHome ? m.fthg : m.ftag;
+  const oppFT = teamIsHome ? m.ftag : m.fthg;
 
   return {
     score1H: htAvailable ? (teamHT as number) >= 1 : null,
+    noScore1H: htAvailable ? (teamHT as number) === 0 : null,
+    cleanSheet1H: htAvailable ? (oppHT as number) === 0 : null,
     noCleanSheet1H: htAvailable ? (oppHT as number) >= 1 : null,
+    scoreFT: teamFT >= 1,
+    noScoreFT: teamFT === 0,
+    cleanSheetFT: oppFT === 0,
+    noCleanSheetFT: oppFT >= 1,
     bttsYes: bothScored,
     bttsNo: !bothScored,
     over25: total > 2.5,
@@ -314,34 +322,28 @@ export async function buildPayloadFromFootballDataCoUk(
     const league = leagueById(leagueId);
     if (!league) continue;
 
-    // Current season + previous season, so the last-10 window is meaningful
-    // even a couple of rounds into a new campaign.
+    // Current season only — the app's stats must never reach back into a
+    // prior season, even early on when only 1-2 matches have been played.
     const currentText = await fetchText(`${BASE}/mmz4281/${seasonFolder(startYear)}/${div}.csv`);
-    const previousText = await fetchText(`${BASE}/mmz4281/${seasonFolder(startYear - 1)}/${div}.csv`);
 
     const currentPlayed = currentText ? parseSeasonResults(parseCsv(currentText), div) : [];
-    const previousPlayed = previousText ? parseSeasonResults(parseCsv(previousText), div) : [];
-    if (currentPlayed.length === 0 && previousPlayed.length === 0) continue;
+    if (currentPlayed.length === 0) continue;
 
-    const currentIds = new Set(currentPlayed.map((p) => p.id));
-    // Combined history, most-recent first, de-duplicated across season files.
-    const allPlayed = [...currentPlayed, ...previousPlayed]
-      .filter((p, i, arr) => arr.findIndex((q) => q.id === p.id) === i)
-      .sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+    // Most-recent first.
+    const allPlayed = [...currentPlayed].sort((a, b) => b.dateIso.localeCompare(a.dateIso));
 
     const upcoming = fixturesCsv ? parseFixtures(fixturesCsv, div) : [];
 
     interface TeamAgg {
       name: string;
       played: { m: Played; home: boolean }[];
-      currentPlayedCount: number;
       next?: { fixtureId: number; date: string; opponent: string; home: boolean };
     }
     const teams = new Map<string, TeamAgg>();
     const ensure = (name: string): TeamAgg => {
       let t = teams.get(name);
       if (!t) {
-        t = { name, played: [], currentPlayedCount: 0 };
+        t = { name, played: [] };
         teams.set(name, t);
       }
       return t;
@@ -352,10 +354,6 @@ export async function buildPayloadFromFootballDataCoUk(
       const away = ensure(m.away);
       home.played.push({ m, home: true });
       away.played.push({ m, home: false });
-      if (currentIds.has(m.id)) {
-        home.currentPlayedCount++;
-        away.currentPlayedCount++;
-      }
     }
 
     for (const f of upcoming) {
@@ -373,18 +371,17 @@ export async function buildPayloadFromFootballDataCoUk(
     for (const t of teams.values()) {
       if (!t.next) continue;
 
-      // Latest-5 overall W/D/L results (most recent first); t.played is already
-      // ordered most-recent-first across current + previous season files.
+      // Latest-5 overall W/D/L results (most recent first); t.played is
+      // already current-season-only, ordered most-recent-first.
       const form = t.played.slice(0, 5).map(({ m, home }) =>
         outcomeFor(home ? m.fthg : m.ftag, home ? m.ftag : m.fthg),
       );
 
-      // `season` stat = current-season matches only; `lastN` = last 10 across
-      // current + previous season (already sorted most-recent first).
+      // Both `season` and `lastN` are current-season matches only — the app's
+      // "latest N" scan window must never reach back into a prior season,
+      // even early on when only 1-2 matches have been played this season.
       const seasonHist = emptyHistory();
-      const lastNSource = emptyHistory();
-      const currentPlayedSorted = t.played.filter(({ m }) => currentIds.has(m.id));
-      for (const { m, home } of currentPlayedSorted) {
+      for (const { m, home } of t.played) {
         const results = resultsFrom(m, home);
         for (const k of METRIC_KEYS) {
           seasonHist[k].push({
@@ -395,20 +392,9 @@ export async function buildPayloadFromFootballDataCoUk(
           });
         }
       }
-      for (const { m, home } of t.played) {
-        const results = resultsFrom(m, home);
-        for (const k of METRIC_KEYS) {
-          lastNSource[k].push({
-            fixtureId: m.id,
-            date: m.dateIso,
-            opponent: home ? m.away : m.home,
-            hit: results[k],
-          });
-        }
-      }
 
       const lastNHist = emptyHistory();
-      for (const k of METRIC_KEYS) lastNHist[k] = lastNSource[k].slice(0, 10);
+      for (const k of METRIC_KEYS) lastNHist[k] = seasonHist[k].slice(0, 10);
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
@@ -417,7 +403,7 @@ export async function buildPayloadFromFootballDataCoUk(
         teamName: t.name,
         leagueId,
         leagueName: league.name,
-        seasonMatchesPlayed: t.currentPlayedCount,
+        seasonMatchesPlayed: t.played.length,
         form,
         lastN: METRIC_KEYS.reduce(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(lastNHist[k], implied[k]) }),

@@ -39,6 +39,15 @@ export const TSDB_LEAGUE_IDS: Record<number, string> = {
   296: '4743', // Thai League 1 (Thai Premier League)
   307: '4668', // Saudi Pro League
   203: '4339', // Turkish Süper Lig
+  94: '4344', // Portuguese Primeira Liga
+  207: '4675', // Swiss Super League
+  103: '4358', // Norwegian Eliteserien
+  244: '4636', // Finnish Veikkausliiga
+  113: '4347', // Swedish Allsvenskan
+  144: '4338', // Belgian Pro League
+  262: '4350', // Mexican Liga MX
+  71: '4351', // Brazilian Serie A
+  128: '4406', // Argentinian Primera División
   2: '4480', // UEFA Champions League
   3: '4481', // UEFA Europa League
   848: '5071', // UEFA Europa Conference League
@@ -52,6 +61,7 @@ interface TsdbEvent {
   dateEvent: string; // YYYY-MM-DD
   strTimestamp?: string | null; // ISO with time (may be null)
   strStatus?: string | null; // "Match Finished" | "Not Started" | ...
+  strSeason?: string | null; // e.g. "2026-2027" or "2026" — used to exclude stale prior-season events
   idHomeTeam: string;
   idAwayTeam: string;
   strHomeTeam: string;
@@ -279,13 +289,21 @@ function resultsFrom(ev: TsdbEvent, teamIsHome: boolean): Record<MetricKey, bool
   const ha = Number(ev.intAwayScoreHT ?? 0);
   const teamHT = teamIsHome ? hh : ha;
   const oppHT = teamIsHome ? ha : hh;
+  const teamFT = teamIsHome ? gh : ga;
+  const oppFT = teamIsHome ? ga : gh;
   const total = gh + ga;
   const bothScored = gh >= 1 && ga >= 1;
 
   return {
     // 1st-half metrics need HT scores; null (no data) when unavailable.
     score1H: htAvailable ? teamHT >= 1 : null,
+    noScore1H: htAvailable ? teamHT === 0 : null,
+    cleanSheet1H: htAvailable ? oppHT === 0 : null,
     noCleanSheet1H: htAvailable ? oppHT >= 1 : null,
+    scoreFT: teamFT >= 1,
+    noScoreFT: teamFT === 0,
+    cleanSheetFT: oppFT === 0,
+    noCleanSheetFT: oppFT >= 1,
     bttsYes: bothScored,
     bttsNo: !bothScored,
     over25: total > 2.5,
@@ -350,11 +368,21 @@ export async function buildPayloadFromTheSportsDb(
       return t;
     };
 
+    // Events tagged with a prior season's strSeason (e.g. leftover matches
+    // from eventspastleague.php, which isn't season-scoped) must be excluded
+    // from the "played" history — otherwise a league whose new season just
+    // started (1-2 finished matches) can look like it has many more played
+    // matches than it actually does this season.
+    const currentSeasonStrs = new Set(tsdbSeasons(season));
+    const isCurrentSeasonEvent = (ev: TsdbEvent): boolean =>
+      !ev.strSeason || currentSeasonStrs.has(ev.strSeason);
+
     for (const ev of events) {
       const home = ensure(ev.idHomeTeam, ev.strHomeTeam);
       const away = ensure(ev.idAwayTeam, ev.strAwayTeam);
       const iso = eventIso(ev);
       if (isFinished(ev)) {
+        if (!isCurrentSeasonEvent(ev)) continue;
         home.played.push({ ev, home: true });
         away.played.push({ ev, home: false });
       } else if (iso >= fromIso && iso <= toIso) {

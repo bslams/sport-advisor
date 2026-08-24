@@ -1,4 +1,4 @@
-// The 18 top leagues to scan, with API-Football league IDs.
+// The 27 top leagues to scan, with API-Football league IDs.
 // League IDs reference: https://dashboard.api-football.com (Leagues endpoint).
 
 export interface LeagueConfig {
@@ -22,6 +22,15 @@ export const LEAGUES: LeagueConfig[] = [
   { id: 296, name: 'Thai League 1', country: 'Thailand' },
   { id: 307, name: 'Saudi Pro League', country: 'Saudi Arabia' },
   { id: 203, name: 'Süper Lig', country: 'Turkey' },
+  { id: 94, name: 'Primeira Liga', country: 'Portugal' },
+  { id: 207, name: 'Super League', country: 'Switzerland' },
+  { id: 103, name: 'Eliteserien', country: 'Norway' },
+  { id: 244, name: 'Veikkausliiga', country: 'Finland' },
+  { id: 113, name: 'Allsvenskan', country: 'Sweden' },
+  { id: 144, name: 'Jupiler Pro League', country: 'Belgium' },
+  { id: 262, name: 'Liga MX', country: 'Mexico' },
+  { id: 71, name: 'Série A', country: 'Brazil' },
+  { id: 128, name: 'Liga Profesional', country: 'Argentina' },
   { id: 2, name: 'UEFA Champions League', country: 'World' },
   { id: 3, name: 'UEFA Europa League', country: 'World' },
   { id: 848, name: 'UEFA Europa Conference League', country: 'World' },
@@ -33,6 +42,46 @@ export const LEAGUE_IDS = LEAGUES.map((l) => l.id);
 export function leagueById(id: number): LeagueConfig | undefined {
   return LEAGUES.find((l) => l.id === id);
 }
+
+/** ISO 3166-1 alpha-2 codes (or flagcdn.com subdivision codes for nations
+ * without one, e.g. England/Scotland) for each league's `country`, used to
+ * render a flag icon next to the league name. `World` (continental
+ * competitions like the Champions League) intentionally has no entry — those
+ * get no flag. */
+const COUNTRY_CODES: Record<string, string> = {
+  England: 'gb-eng',
+  Spain: 'es',
+  Germany: 'de',
+  France: 'fr',
+  Italy: 'it',
+  Scotland: 'gb-sct',
+  Netherlands: 'nl',
+  Japan: 'jp',
+  USA: 'us',
+  'South Korea': 'kr',
+  Australia: 'au',
+  Thailand: 'th',
+  'Saudi Arabia': 'sa',
+  Turkey: 'tr',
+  Portugal: 'pt',
+  Switzerland: 'ch',
+  Norway: 'no',
+  Finland: 'fi',
+  Sweden: 'se',
+  Belgium: 'be',
+  Mexico: 'mx',
+  Brazil: 'br',
+  Argentina: 'ar',
+};
+
+/** Returns a flagcdn.com ISO/subdivision country code for a league's
+ * `country`, or '' for global/continental competitions (country === 'World')
+ * that have no single associated flag. */
+export function countryFlagCode(country: string): string {
+  if (country === 'World') return '';
+  return COUNTRY_CODES[country] ?? '';
+}
+
 
 /**
  * API-Football encodes a season by its starting year. Most leagues starting

@@ -24,6 +24,8 @@ const COMP_CODES: Record<number, string> = {
   135: 'SA', // Serie A
   61: 'FL1', // Ligue 1
   88: 'DED', // Eredivisie
+  94: 'PPL', // Primeira Liga (Portugal — free tier)
+  71: 'BSA', // Brazilian Série A (free tier)
   2: 'CL', // Champions League
 };
 
@@ -46,11 +48,19 @@ function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean
   const ha = m.score.halfTime.away ?? 0;
   const teamHT = teamIsHome ? hh : ha;
   const oppHT = teamIsHome ? ha : hh;
+  const teamFT = teamIsHome ? gh : ga;
+  const oppFT = teamIsHome ? ga : gh;
   const total = gh + ga;
   const bothScored = gh >= 1 && ga >= 1;
   return {
     score1H: teamHT >= 1,
+    noScore1H: teamHT === 0,
+    cleanSheet1H: oppHT === 0,
     noCleanSheet1H: oppHT >= 1,
+    scoreFT: teamFT >= 1,
+    noScoreFT: teamFT === 0,
+    cleanSheetFT: oppFT === 0,
+    noCleanSheetFT: oppFT >= 1,
     bttsYes: bothScored,
     bttsNo: !bothScored,
     over25: total > 2.5,
