@@ -136,6 +136,9 @@ export function ResultsTable({ rows, criteria }: Props) {
             <th className="max-w-[180px] px-3 py-2 font-semibold whitespace-nowrap">
               <SortHeader col="next" label="Next match" />
             </th>
+            <th className="min-w-[160px] px-3 py-2 font-semibold">
+              <SortHeader col="recommend" label="Recommend" />
+            </th>
             {METRIC_KEYS.map((k) => (
               <th key={k} className="min-w-[100px] px-2 py-2 font-semibold">
                 <SortHeader col={k} label={METRIC_LABELS[k]} />
@@ -143,9 +146,6 @@ export function ResultsTable({ rows, criteria }: Props) {
             ))}
             <th className="px-3 py-2 font-semibold whitespace-nowrap">
               <SortHeader col="form" label="Form" />
-            </th>
-            <th className="min-w-[160px] px-3 py-2 font-semibold">
-              <SortHeader col="recommend" label="Recommend" />
             </th>
           </tr>
           {/* Per-column filter row */}
@@ -170,6 +170,7 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
+            <th className="px-2 py-1" />
             {METRIC_KEYS.map((k) => (
               <th key={k} className="px-1.5 py-1">
                 <input
@@ -186,7 +187,6 @@ export function ResultsTable({ rows, criteria }: Props) {
                 />
               </th>
             ))}
-            <th className="px-2 py-1" />
             <th className="px-2 py-1" />
           </tr>
         </thead>
@@ -235,6 +235,22 @@ export function ResultsTable({ rows, criteria }: Props) {
                   <span className="text-slate-400">—</span>
                 )}
               </td>
+              <td className="min-w-[160px] px-3 py-2 align-top">
+                {(() => {
+                  const recommended = recommendedMetrics(r, criteria).map((k) => METRIC_LABELS[k]);
+                  return recommended.length > 0 ? (
+                    <div className="flex flex-col gap-1">
+                      {recommended.map((label) => (
+                        <span key={label} className="font-semibold text-qualify">
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  );
+                })()}
+              </td>
               {METRIC_KEYS.map((k) => {
                 const stat = getMetricStat(r.lastN, k);
                 // Purely informational: annotate (don't hide/exclude) stats
@@ -281,22 +297,6 @@ export function ResultsTable({ rows, criteria }: Props) {
               })}
               <td className="px-3 py-2 align-top whitespace-nowrap">
                 <FormBadges form={r.form} />
-              </td>
-              <td className="min-w-[160px] px-3 py-2 align-top">
-                {(() => {
-                  const recommended = recommendedMetrics(r, criteria).map((k) => METRIC_LABELS[k]);
-                  return recommended.length > 0 ? (
-                    <div className="flex flex-col gap-1">
-                      {recommended.map((label) => (
-                        <span key={label} className="font-semibold text-qualify">
-                          {label}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="text-slate-400">—</span>
-                  );
-                })()}
               </td>
             </tr>
             );
