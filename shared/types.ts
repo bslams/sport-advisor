@@ -1,11 +1,15 @@
 // Shared domain types used by both the React frontend and the serverless API.
 
-/** The 10 scan conditions (corner-kick and handicap removed — no free data). */
+/** The 16 scan conditions (corner-kick and handicap removed — no free data). */
 export type MetricKey =
   | 'score1H' // scored in 1st half
   | 'noScore1H' // did NOT score in 1st half
   | 'cleanSheet1H' // kept a clean sheet in 1st half (opponent scored 0)
   | 'noCleanSheet1H' // conceded in 1st half (no clean sheet kept in 1H)
+  | 'score2H' // scored in 2nd half
+  | 'noScore2H' // did NOT score in 2nd half
+  | 'cleanSheet2H' // kept a clean sheet in 2nd half (opponent scored 0)
+  | 'noCleanSheet2H' // conceded in 2nd half (no clean sheet kept in 2H)
   | 'scoreFT' // scored in full-time (90 min)
   | 'noScoreFT' // did NOT score in full-time
   | 'cleanSheetFT' // kept a clean sheet in full-time (opponent scored 0)
@@ -20,6 +24,10 @@ export const METRIC_KEYS: MetricKey[] = [
   'noScore1H',
   'cleanSheet1H',
   'noCleanSheet1H',
+  'score2H',
+  'noScore2H',
+  'cleanSheet2H',
+  'noCleanSheet2H',
   'scoreFT',
   'noScoreFT',
   'cleanSheetFT',
@@ -35,6 +43,10 @@ export const METRIC_LABELS: Record<MetricKey, string> = {
   noScore1H: 'No score in 1st-half',
   cleanSheet1H: 'Clean sheet 1st-half',
   noCleanSheet1H: 'No clean sheet 1st-half',
+  score2H: 'Score in 2nd-half',
+  noScore2H: 'No score in 2nd-half',
+  cleanSheet2H: 'Clean sheet 2nd-half',
+  noCleanSheet2H: 'No clean sheet 2nd-half',
   scoreFT: 'Score in full-time',
   noScoreFT: 'No score in full-time',
   cleanSheetFT: 'Clean sheet full-time',

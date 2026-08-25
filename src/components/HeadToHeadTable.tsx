@@ -98,21 +98,21 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
           metric(s).
         </p>
       </div>
-      <table className="min-w-full border-collapse text-sm">
+      <table className="min-w-full border-collapse text-sm border border-slate-100">
         <thead>
           <tr className="bg-slate-100 text-left">
-            <th className="px-4 py-3 font-semibold whitespace-nowrap">League</th>
-            <th className="px-4 py-3 font-semibold whitespace-nowrap">Next match</th>
-            <th className="min-w-[200px] px-4 py-3 font-semibold">Recommend</th>
-            <th className="min-w-[220px] px-4 py-3 font-semibold">Head to head result</th>
+            <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">League</th>
+            <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">Next match</th>
+            <th className="min-w-[200px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Recommend</th>
+            <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Head to head result</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-slate-100">
           {pairs.map((p) => {
             const flagCode = countryFlagCode(leagueById(p.leagueId)?.country ?? '');
             return (
-            <tr key={p.fixtureId} className="border-t border-slate-100 hover:bg-slate-50">
-              <td className="px-4 py-3 align-top text-slate-600 whitespace-nowrap">
+            <tr key={p.fixtureId} className="hover:bg-slate-50">
+              <td className="px-4 py-3 align-top text-slate-600 whitespace-nowrap border-l border-slate-100 first:border-l-0">
                 {p.leagueName}
                 {flagCode && (
                   <img
@@ -122,7 +122,7 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
                   />
                 )}
               </td>
-              <td className="px-4 py-3 align-top whitespace-nowrap">
+               <td className="px-4 py-3 align-top whitespace-nowrap border-l border-slate-100 first:border-l-0">
                 <div className="flex flex-col leading-tight">
                   <span className="text-slate-700">
                     {p.home.teamName} <span className="text-xs text-slate-400">(Home)</span> vs{' '}
@@ -139,7 +139,7 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
                   </span>
                 </div>
               </td>
-              <td className="min-w-[200px] px-4 py-3 align-top">
+               <td className="min-w-[200px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0">
                 <div className="flex flex-col gap-1">
                   {p.matched.map((label) => (
                     <span key={label} className="font-semibold text-qualify">
@@ -148,7 +148,7 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
                   ))}
                 </div>
               </td>
-              <td className="min-w-[220px] px-4 py-3 align-top">
+               <td className="min-w-[220px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0">
                 {p.h2h.length > 0 ? (
                   <div className="flex flex-col gap-0.5 text-xs text-slate-600">
                     {p.h2h.map((m) => (

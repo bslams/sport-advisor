@@ -35,7 +35,6 @@ export const TSDB_LEAGUE_IDS: Record<number, string> = {
   88: '4337', // Dutch Eredivisie
   98: '4633', // Japanese J1 League
   253: '4346', // American Major League Soccer
-  292: '4689', // South Korean K League 1
   188: '4356', // Australian A-League
   296: '4743', // Thai League 1 (Thai Premier League)
   307: '4668', // Saudi Pro League
@@ -52,6 +51,7 @@ export const TSDB_LEAGUE_IDS: Record<number, string> = {
   2: '4480', // UEFA Champions League
   3: '4481', // UEFA Europa League
   848: '5071', // UEFA Europa Conference League
+  // South Korean K League 1 (292): TheSportsDB ID 4689 produces incorrect stats — omitted.
   // AFC Champions League: no reliable TheSportsDB id (stays mock) — omitted.
 };
 
@@ -294,6 +294,8 @@ function resultsFrom(ev: TsdbEvent, teamIsHome: boolean): Record<MetricKey, bool
   const oppFT = teamIsHome ? ga : gh;
   const total = gh + ga;
   const bothScored = gh >= 1 && ga >= 1;
+  const team2H = htAvailable ? teamFT - teamHT : null;
+  const opp2H = htAvailable ? oppFT - oppHT : null;
 
   return {
     // 1st-half metrics need HT scores; null (no data) when unavailable.
@@ -301,6 +303,11 @@ function resultsFrom(ev: TsdbEvent, teamIsHome: boolean): Record<MetricKey, bool
     noScore1H: htAvailable ? teamHT === 0 : null,
     cleanSheet1H: htAvailable ? oppHT === 0 : null,
     noCleanSheet1H: htAvailable ? oppHT >= 1 : null,
+    // 2nd-half metrics also need HT scores; null (no data) when unavailable.
+    score2H: htAvailable ? (team2H as number) >= 1 : null,
+    noScore2H: htAvailable ? (team2H as number) === 0 : null,
+    cleanSheet2H: htAvailable ? (opp2H as number) === 0 : null,
+    noCleanSheet2H: htAvailable ? (opp2H as number) >= 1 : null,
     scoreFT: teamFT >= 1,
     noScoreFT: teamFT === 0,
     cleanSheetFT: oppFT === 0,

@@ -127,30 +127,121 @@ export function ResultsTable({ rows, criteria }: Props) {
 
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-      <table className="min-w-full border-collapse text-sm">
+      <table className="min-w-full border-collapse text-sm border border-slate-100">
         <thead>
+          {/* Top grouping row: show group headings for 1H / 2H / FT and span non-metric columns */}
           <tr className="bg-slate-100 text-left">
-            <th className="sticky left-0 z-10 bg-slate-100 px-3 py-2 font-semibold">
+            <th rowSpan={2} className="sticky left-0 z-10 bg-slate-100 px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0">
               <SortHeader col="team" label="Team" />
             </th>
-            <th className="max-w-[180px] px-3 py-2 font-semibold whitespace-nowrap">
+            <th rowSpan={2} className="max-w-[180px] px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">
               <SortHeader col="next" label="Next match" />
             </th>
-            <th className="min-w-[160px] px-3 py-2 font-semibold">
+            <th rowSpan={2} className="min-w-[160px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0">
               <SortHeader col="recommend" label="Recommend" />
             </th>
-            {METRIC_KEYS.map((k) => (
-              <th key={k} className="min-w-[100px] px-2 py-2 font-semibold">
-                <SortHeader col={k} label={METRIC_LABELS[k]} />
-              </th>
-            ))}
-            <th className="px-3 py-2 font-semibold whitespace-nowrap">
+            {/* compute column spans for groups based on METRIC_KEYS */}
+            {(() => {
+              const firstHalf = [
+                'score1H',
+                'noScore1H',
+                'cleanSheet1H',
+                'noCleanSheet1H',
+              ] as const;
+              const secondHalf = [
+                'score2H',
+                'noScore2H',
+                'cleanSheet2H',
+                'noCleanSheet2H',
+              ] as const;
+              const fullTime = [
+                'scoreFT',
+                'noScoreFT',
+                'cleanSheetFT',
+                'noCleanSheetFT',
+              ] as const;
+
+              const groupFor = (keys: readonly string[]) =>
+                METRIC_KEYS.filter((k) => keys.includes(k)).length;
+
+              const fhCount = groupFor(firstHalf as unknown as string[]);
+              const shCount = groupFor(secondHalf as unknown as string[]);
+              const ftCount = groupFor(fullTime as unknown as string[]);
+
+              const elems: JSX.Element[] = [];
+               if (fhCount > 0) elems.push(
+                <th key="group-1h" colSpan={fhCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
+                  1st-half
+                </th>,
+              );
+              if (shCount > 0) elems.push(
+                <th key="group-2h" colSpan={shCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
+                  2nd-half
+                </th>,
+              );
+              if (ftCount > 0) elems.push(
+                <th key="group-ft" colSpan={ftCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
+                  Full-time
+                </th>,
+              );
+
+              // Any remaining metrics (not part of the three groups) should be
+              // shown as single columns in the top row so they align with the
+              // metric-level headers below. We'll render a th for each of them
+              // with rowSpan=1 (they will be skipped in the sort-header row).
+              const groupedKeys = new Set<string>([
+                ...firstHalf,
+                ...secondHalf,
+                ...fullTime,
+              ] as string[]);
+              METRIC_KEYS.forEach((k) => {
+                if (!groupedKeys.has(k)) {
+                  elems.push(
+                    <th key={`group-${k}`} rowSpan={2} className="px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0">
+                      {METRIC_LABELS[k]}
+                    </th>,
+                  );
+                }
+              });
+
+              return elems;
+            })()}
+            <th rowSpan={2} className="px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">
               <SortHeader col="form" label="Form" />
             </th>
           </tr>
+
+          {/* Metric-level sort header row (only metrics that are part of groups
+              are rendered here; non-grouped metrics were already given a
+              rowSpan=2 above). */}
+           <tr className="bg-slate-100 text-left">
+            {METRIC_KEYS.map((k) => {
+              // Skip metrics that were rendered as standalone headers above
+              const grouped = [
+                'score1H',
+                'noScore1H',
+                'cleanSheet1H',
+                'noCleanSheet1H',
+                'score2H',
+                'noScore2H',
+                'cleanSheet2H',
+                'noCleanSheet2H',
+                'scoreFT',
+                'noScoreFT',
+                'cleanSheetFT',
+                'noCleanSheetFT',
+              ];
+              if (!grouped.includes(k)) return null;
+               return (
+                 <th key={k} className="min-w-[100px] px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0">
+                   <SortHeader col={k} label={METRIC_LABELS[k]} />
+                 </th>
+               );
+            })}
+          </tr>
           {/* Per-column filter row */}
-          <tr className="bg-slate-50">
-            <th className="sticky left-0 z-10 bg-slate-50 px-2 py-1">
+           <tr className="bg-slate-50">
+            <th className="sticky left-0 z-10 bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0">
               <input
                 value={filters.team}
                 onChange={(e) =>
@@ -160,7 +251,7 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
-            <th className="px-2 py-1">
+            <th className="px-2 py-1 border-l border-slate-100 first:border-l-0">
               <input
                 value={filters.next}
                 onChange={(e) =>
@@ -170,9 +261,9 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
-            <th className="px-2 py-1" />
+            <th className="px-2 py-1 border-l border-slate-100 first:border-l-0" />
             {METRIC_KEYS.map((k) => (
-              <th key={k} className="px-1.5 py-1">
+              <th key={k} className="px-1.5 py-1 border-l border-slate-100 first:border-l-0">
                 <input
                   value={filters.metrics[k]}
                   onChange={(e) =>
@@ -187,7 +278,7 @@ export function ResultsTable({ rows, criteria }: Props) {
                 />
               </th>
             ))}
-            <th className="px-2 py-1" />
+            <th className="px-2 py-1 border-l border-slate-100 first:border-l-0" />
           </tr>
         </thead>
         <tbody>

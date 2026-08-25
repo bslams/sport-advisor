@@ -130,6 +130,87 @@ function overlapSection(rows: TeamStatRow[], scope: 'lastN' | 'season'): string 
     </div>`;
 }
 
+/**
+ * Head-to-head section: fixtures in the window where BOTH opposing teams
+ * independently qualify on the same metric(s). This mirrors the web UI's
+ * "Matches where two opposing teams share a recommendation" box.
+ */
+function headToHeadSection(rows: TeamStatRow[]): string {
+  // group rows by fixtureId
+  const byFixture = new Map<number, TeamStatRow[]>();
+  for (const r of rows) {
+    const fid = r.nextFixture?.fixtureId;
+    if (fid === undefined) continue;
+    const list = byFixture.get(fid) ?? [];
+    list.push(r);
+    byFixture.set(fid, list);
+  }
+
+  const pairs: { a: TeamStatRow; b: TeamStatRow; matched: string[] }[] = [];
+  for (const [, list] of byFixture) {
+    if (list.length !== 2) continue;
+    const [a, b] = list;
+    const qa = qualifyingMetrics(a, 'lastN').map((m) => m.key);
+    const qb = qualifyingMetrics(b, 'lastN').map((m) => m.key);
+    const matchedKeys = METRIC_KEYS.filter((k) => qa.includes(k) && qb.includes(k));
+    if (matchedKeys.length === 0) continue;
+    pairs.push({ a, b, matched: matchedKeys.map((k) => METRIC_LABELS[k]) });
+  }
+
+  if (pairs.length === 0) return '';
+
+  const rowsHtml = pairs
+      .map((p, i) => {
+      const bg = i % 2 === 0 ? '#ffffff' : '#f8fafc';
+      // combine match logs from either team and dedupe by fixtureId
+      const combined = [...(p.a.matchLog ?? []), ...(p.b.matchLog ?? [])];
+      const byId = new Map<number, typeof combined[0]>();
+      for (const m of combined) byId.set(m.fixtureId, m);
+      const mutual = Array.from(byId.values()).filter(
+        (m) =>
+          (m.homeTeam === p.a.teamName && m.awayTeam === p.b.teamName) ||
+          (m.homeTeam === p.b.teamName && m.awayTeam === p.a.teamName),
+      );
+      const h2h = mutual
+        .sort((x, y) => y.date.localeCompare(x.date))
+        .slice(0, 5)
+        .map((m) => {
+          const when = new Date(m.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+          return `${when} — ${m.homeTeam} ${m.homeGoals}:${m.awayGoals} ${m.awayTeam}`;
+        });
+      const h2hHtml = h2h.length > 0 ? h2h.map((s) => `<div style="font-size:12px;color:#6b7280">${s}</div>`).join('') : '<span style="color:#9ca3af">—</span>';
+
+      return `
+        <tr style="background:${bg};border-bottom:1px solid #e5e7eb">
+          <td style="padding:8px 10px;font-weight:600">${teamCell(p.a)}</td>
+          <td style="padding:8px 10px;color:#6b7280">${fixtureLabel(p.a)}</td>
+          <td style="padding:8px 10px">${p.matched
+            .map((m) => `<span style="display:inline-block;background:#ecfeff;color:#064e3b;border:1px solid #bbf7d0;border-radius:999px;padding:2px 8px;margin:2px 4px 2px 0;font-size:11px;font-weight:600;white-space:nowrap">${m}</span>`)
+            .join('')}</td>
+          <td style="padding:8px 10px;white-space:nowrap">${h2hHtml}</td>
+        </tr>`;
+    })
+    .join('');
+
+  return `
+    <div style="margin:0 0 20px;padding:12px;background:#ecfeff;border:1px solid #bbf7d0;border-radius:8px">
+      <h3 style="font-size:14px;margin:0 0 8px;color:#065f46;border-left:4px solid #10b981;padding-left:8px">
+        🤝 Matches where two opposing teams share a recommendation
+      </h3>
+      <table style="border-collapse:collapse;width:100%;font-size:13px;border:1px solid #d1fae5;border-radius:6px;overflow:hidden">
+        <thead>
+            <tr style="text-align:left;color:#065f46;background:#ecfeff">
+            <th style="padding:6px 10px;border-bottom:2px solid #d1fae5">Team</th>
+            <th style="padding:6px 10px;border-bottom:2px solid #d1fae5">Next match</th>
+            <th style="padding:6px 10px;border-bottom:2px solid #d1fae5">Conditions matched</th>
+            <th style="padding:6px 10px;border-bottom:2px solid #d1fae5">Head-to-head results</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>`;
+}
+
 /** Team cell: team name, with the league shown below it on its own line. */
 function teamCell(row: TeamStatRow): string {
   return `${row.teamName}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${row.leagueName})</span>`;
@@ -228,6 +309,7 @@ export function buildEmailHtml(payload: ScanPayload, now: Date = new Date()): st
 
     <div style="margin-top:24px;padding:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
       <h2 style="font-size:16px;margin:0 0 4px;color:#0f172a">1) Statistics — latest 10 matches</h2>
+      ${headToHeadSection(rows)}
       ${overlapSection(rows, 'lastN')}
       ${topicGroups(rows, 'lastN')}
     </div>

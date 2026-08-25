@@ -53,11 +53,18 @@ function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean
   const oppFT = teamIsHome ? ga : gh;
   const total = gh + ga;
   const bothScored = gh >= 1 && ga >= 1;
+  const htAvailable = m.score.halfTime.home !== null && m.score.halfTime.away !== null;
+  const team2H = htAvailable ? teamFT - teamHT : null;
+  const opp2H = htAvailable ? oppFT - oppHT : null;
   return {
     score1H: teamHT >= 1,
     noScore1H: teamHT === 0,
     cleanSheet1H: oppHT === 0,
     noCleanSheet1H: oppHT >= 1,
+    score2H: htAvailable ? (team2H as number) >= 1 : null,
+    noScore2H: htAvailable ? (team2H as number) === 0 : null,
+    cleanSheet2H: htAvailable ? (opp2H as number) === 0 : null,
+    noCleanSheet2H: htAvailable ? (opp2H as number) >= 1 : null,
     scoreFT: teamFT >= 1,
     noScoreFT: teamFT === 0,
     cleanSheetFT: oppFT === 0,

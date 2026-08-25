@@ -238,12 +238,18 @@ function resultsFrom(m: Played, teamIsHome: boolean): Record<MetricKey, boolean 
   const oppHT = teamIsHome ? m.htag : m.hthg;
   const teamFT = teamIsHome ? m.fthg : m.ftag;
   const oppFT = teamIsHome ? m.ftag : m.fthg;
+  const team2H = htAvailable ? (teamFT as number) - (teamHT as number) : null;
+  const opp2H = htAvailable ? (oppFT as number) - (oppHT as number) : null;
 
   return {
     score1H: htAvailable ? (teamHT as number) >= 1 : null,
     noScore1H: htAvailable ? (teamHT as number) === 0 : null,
     cleanSheet1H: htAvailable ? (oppHT as number) === 0 : null,
     noCleanSheet1H: htAvailable ? (oppHT as number) >= 1 : null,
+    score2H: htAvailable ? (team2H as number) >= 1 : null,
+    noScore2H: htAvailable ? (team2H as number) === 0 : null,
+    cleanSheet2H: htAvailable ? (opp2H as number) === 0 : null,
+    noCleanSheet2H: htAvailable ? (opp2H as number) >= 1 : null,
     scoreFT: teamFT >= 1,
     noScoreFT: teamFT === 0,
     cleanSheetFT: oppFT === 0,
