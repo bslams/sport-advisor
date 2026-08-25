@@ -1,3 +1,4 @@
+import { matchBelongsToLeaguePhase } from './leagues.js';
 import { METRIC_KEYS, METRIC_LABELS, ScanPayload, TeamStatRow } from './types.js';
 import { getMetricStat } from './stats.js';
 
@@ -172,10 +173,12 @@ function headToHeadSection(rows: TeamStatRow[]): string {
       const combined = [...(p.a.matchLog ?? []), ...(p.b.matchLog ?? [])];
       const byId = new Map<number, typeof combined[0]>();
       for (const m of combined) byId.set(m.fixtureId, m);
+      const phase = p.a.nextFixture?.phase ?? 'main';
       const mutual = Array.from(byId.values()).filter(
         (m) =>
-          (m.homeTeam === p.a.teamName && m.awayTeam === p.b.teamName) ||
-          (m.homeTeam === p.b.teamName && m.awayTeam === p.a.teamName),
+          matchBelongsToLeaguePhase(p.a.leagueId, phase, m.phase) &&
+          ((m.homeTeam === p.a.teamName && m.awayTeam === p.b.teamName) ||
+            (m.homeTeam === p.b.teamName && m.awayTeam === p.a.teamName)),
       );
       const h2h = mutual
         .sort((x, y) => y.date.localeCompare(x.date))

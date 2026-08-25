@@ -286,7 +286,7 @@ export function ResultsTable({ rows, criteria }: Props) {
             const flagCode = countryFlagCode(leagueById(r.leagueId)?.country ?? '');
             return (
             <tr
-              key={`${r.leagueId}-${r.teamId}`}
+              key={`${r.leagueId}-${r.teamId}-${r.nextFixture?.phase ?? 'main'}`}
               className="border-t border-slate-100 hover:bg-slate-50"
             >
               <td className="sticky left-0 z-10 bg-white px-3 py-2 align-top font-medium">
@@ -407,4 +407,3 @@ export function ResultsTable({ rows, criteria }: Props) {
     </div>
   );
 }
-

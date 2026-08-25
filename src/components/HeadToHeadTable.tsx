@@ -1,7 +1,11 @@
 import { useMemo } from 'react';
 import { METRIC_KEYS, METRIC_LABELS, ScanCriteria, TeamStatRow } from '../../shared/types';
 import { recommendedMetrics } from '../../shared/stats';
-import { countryFlagCode, leagueById } from '../../shared/leagues';
+import {
+  countryFlagCode,
+  leagueById,
+  matchBelongsToLeaguePhase,
+} from '../../shared/leagues';
 
 interface Props {
   rows: TeamStatRow[];
@@ -54,13 +58,15 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
       const away = home === a ? b : a;
 
       // Real head-to-head results: matches where these two exact teams met
-      // within this same league/competition (matchLog is scoped per-league),
+      // within this same league/competition phase (matchLog is scoped per-league),
       // across current + previous season, latest 5 first.
+      const phase = home.nextFixture?.phase ?? 'main';
       const h2h = (home.matchLog ?? [])
         .filter(
           (m) =>
-            (m.homeTeam === home.teamName && m.awayTeam === away.teamName) ||
-            (m.homeTeam === away.teamName && m.awayTeam === home.teamName),
+            matchBelongsToLeaguePhase(home.leagueId, phase, m.phase) &&
+            ((m.homeTeam === home.teamName && m.awayTeam === away.teamName) ||
+              (m.homeTeam === away.teamName && m.awayTeam === home.teamName)),
         )
         .sort((x, y) => y.date.localeCompare(x.date))
         .slice(0, 5)

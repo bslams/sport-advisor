@@ -1,3 +1,5 @@
+import type { CompetitionPhase } from './types.js';
+
 // The 27 top leagues to scan, with API-Football league IDs.
 // League IDs reference: https://dashboard.api-football.com (Leagues endpoint).
 
@@ -41,6 +43,58 @@ export const LEAGUE_IDS = LEAGUES.map((l) => l.id);
 
 export function leagueById(id: number): LeagueConfig | undefined {
   return LEAGUES.find((l) => l.id === id);
+}
+
+const UEFA_QUALIFICATION_NAMES: Record<number, string> = {
+  2: 'UCL qualification',
+  3: 'UEFA Europa League qualification',
+  848: 'UEFA Europa Conference League qualification',
+};
+
+export const UEFA_LEAGUE_IDS = [2, 3, 848] as const;
+
+export function isUefaLeague(leagueId: number): boolean {
+  return UEFA_LEAGUE_IDS.includes(leagueId as (typeof UEFA_LEAGUE_IDS)[number]);
+}
+
+/**
+ * Resolves a UEFA fixture phase from provider-specific round/stage values.
+ * TheSportsDB uses round 400 for qualifying; other providers expose text
+ * such as "QUALIFICATION" or "PLAY-OFFS".
+ */
+export function leaguePhaseForRound(
+  leagueId: number,
+  round: string | number | null | undefined,
+): CompetitionPhase {
+  if (!UEFA_QUALIFICATION_NAMES[leagueId]) return 'main';
+
+  const value = String(round ?? '').trim().toLowerCase();
+  return value === '400' ||
+    /qualif|prelim/.test(value) ||
+    /^(?:play[- _]?offs?)(?:\b|$)/.test(value)
+    ? 'qualification'
+    : 'main';
+}
+
+/** Returns the display name for a league row and competition phase. */
+export function leagueNameForPhase(
+  leagueId: number,
+  phase: CompetitionPhase = 'main',
+): string {
+  const league = leagueById(leagueId);
+  if (!league) return '';
+  return phase === 'qualification'
+    ? UEFA_QUALIFICATION_NAMES[leagueId] ?? league.name
+    : league.name;
+}
+
+/** Returns whether a match log entry belongs to the row's UEFA phase. */
+export function matchBelongsToLeaguePhase(
+  leagueId: number,
+  phase: CompetitionPhase,
+  matchPhase?: CompetitionPhase,
+): boolean {
+  return !isUefaLeague(leagueId) || matchPhase === phase;
 }
 
 /** ISO 3166-1 alpha-2 codes (or flagcdn.com subdivision codes for nations
@@ -94,4 +148,3 @@ export function currentSeason(now: Date = new Date()): number {
   if (envSeason) return Number(envSeason);
   return now.getUTCFullYear();
 }
-

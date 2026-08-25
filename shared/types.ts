@@ -60,6 +60,9 @@ export const METRIC_LABELS: Record<MetricKey, string> = {
 /** Overall result of a single match from one team's perspective. */
 export type MatchOutcome = 'W' | 'D' | 'L';
 
+/** Competition phase used to keep UEFA qualifying and main-stage stats apart. */
+export type CompetitionPhase = 'qualification' | 'main';
+
 /** A single past match outcome for one metric. */
 export interface MatchResult {
   fixtureId: number;
@@ -86,11 +89,12 @@ export interface MetricStat {
 }
 
 /** A single past match between two specific teams (for head-to-head display),
- * scoped to one league/competition — never mixed across competitions. */
+ * scoped to one league/competition phase — never mixed across competitions. */
 export interface H2HMatch {
   fixtureId: number;
   date: string; // ISO date
   season: number;
+  phase?: CompetitionPhase;
   homeTeam: string;
   awayTeam: string;
   homeGoals: number;
@@ -121,6 +125,7 @@ export interface TeamStatRow {
     date: string; // ISO
     opponent: string;
     home: boolean;
+    phase?: CompetitionPhase;
   };
 }
 

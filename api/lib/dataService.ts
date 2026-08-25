@@ -7,8 +7,17 @@ import {
 } from './footballDataCoUk.js';
 import { buildPayloadFromTheSportsDb } from './theSportsDb.js';
 import { buildMockPayload } from '../../shared/mockData.js';
-import { currentSeason, LEAGUE_IDS } from '../../shared/leagues.js';
-import type { ScanPayload } from '../../shared/types.js';
+import {
+  currentSeason,
+  isUefaLeague,
+  LEAGUE_IDS,
+  UEFA_LEAGUE_IDS,
+} from '../../shared/leagues.js';
+import type { CompetitionPhase, ScanPayload, TeamStatRow } from '../../shared/types.js';
+
+function rowPhase(row: TeamStatRow): CompetitionPhase {
+  return row.nextFixture?.phase ?? 'main';
+}
 
 /**
  * Builds a fresh payload from the best available live source:
@@ -70,21 +79,37 @@ async function buildLive(now: Date): Promise<ScanPayload> {
   }
 
   // TheSportsDB is always available (defaults to the public "123" key). Use it
-  // to fill leagues the primary source didn't cover, or as the whole route.
-  const coveredLeagues = new Set(primary?.rows.map((r) => r.leagueId) ?? []);
+  // to fill leagues the primary source didn't cover, and also supplement UEFA
+  // qualification rows when a primary source only returned main-stage rows.
+  const primaryRows = primary?.rows ?? [];
+  const coveredLeagues = new Set(primaryRows.map((r) => r.leagueId));
   const missingLeagues = LEAGUE_IDS.filter((id) => !coveredLeagues.has(id));
+  const missingUefaQualification = UEFA_LEAGUE_IDS.filter(
+    (id) =>
+      !primaryRows.some(
+        (row) => row.leagueId === id && rowPhase(row) === 'qualification',
+      ),
+  );
+  const backupLeagueIds = [...new Set([...missingLeagues, ...missingUefaQualification])];
 
-  if (missingLeagues.length > 0) {
+  if (backupLeagueIds.length > 0) {
     try {
-      const backup = await buildPayloadFromTheSportsDb(now, missingLeagues);
+      const backup = await buildPayloadFromTheSportsDb(now, backupLeagueIds);
       if (backup.rows.length > 0) {
         if (!primary) return backup;
         console.warn(
-          `[data] TheSportsDB filled ${backup.rows.length} rows for ${missingLeagues.length} missing league(s)`,
+          `[data] TheSportsDB filled ${backup.rows.length} rows for ${backupLeagueIds.length} missing league/phase target(s)`,
         );
+        const backupRows = backup.rows.filter((row) => {
+          // If the primary source already covers a UEFA league, retain only
+          // TheSportsDB's qualification rows; main-stage rows stay primary.
+          if (!isUefaLeague(row.leagueId)) return true;
+          if (!coveredLeagues.has(row.leagueId)) return true;
+          return rowPhase(row) === 'qualification';
+        });
         return {
           ...primary,
-          rows: [...primary.rows, ...backup.rows],
+          rows: [...primary.rows, ...backupRows],
         };
       }
     } catch (err) {

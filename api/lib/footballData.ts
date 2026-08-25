@@ -2,10 +2,17 @@
 // leagues, used only when API_FOOTBALL_KEY is not set but FOOTBALL_DATA_KEY is.
 // Free tier covers a limited set of competitions. Requires FOOTBALL_DATA_KEY.
 
-import { currentSeason, leagueById } from '../../shared/leagues.js';
+import {
+  currentSeason,
+  leagueById,
+  leagueNameForPhase,
+  leaguePhaseForRound,
+  matchBelongsToLeaguePhase,
+} from '../../shared/leagues.js';
 import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 import {
   H2HMatch,
+  CompetitionPhase,
   MatchResult,
   MetricKey,
   METRIC_KEYS,
@@ -34,6 +41,7 @@ interface FdMatch {
   id: number;
   utcDate: string;
   status: string; // FINISHED | TIMED | SCHEDULED | ...
+  stage?: string | null;
   homeTeam: { id: number; name: string };
   awayTeam: { id: number; name: string };
   score: {
@@ -133,7 +141,8 @@ export async function buildPayloadFromFootballData(
     if (!first) await new Promise((r) => setTimeout(r, 7000));
     first = false;
     const leagueId = Number(leagueIdStr);
-    const league = leagueById(leagueId)!;
+    const league = leagueById(leagueId);
+    if (!league) continue;
 
     let matches: FdMatch[] = [];
     try {
@@ -159,9 +168,15 @@ export async function buildPayloadFromFootballData(
     interface TeamAgg {
       id: number;
       name: string;
-      played: { m: FdMatch; home: boolean }[];
+      played: { m: FdMatch; home: boolean; phase: CompetitionPhase }[];
       matchLog: H2HMatch[];
-      next?: { fixtureId: number; date: string; opponent: string; home: boolean };
+      next?: {
+        fixtureId: number;
+        date: string;
+        opponent: string;
+        home: boolean;
+        phase: CompetitionPhase;
+      };
     }
     const teams = new Map<number, TeamAgg>();
     const ensure = (id: number, name: string): TeamAgg => {
@@ -176,13 +191,15 @@ export async function buildPayloadFromFootballData(
     for (const m of matches) {
       const home = ensure(m.homeTeam.id, m.homeTeam.name);
       const away = ensure(m.awayTeam.id, m.awayTeam.name);
+      const phase = leaguePhaseForRound(leagueId, m.stage);
       if (m.status === 'FINISHED') {
-        home.played.push({ m, home: true });
-        away.played.push({ m, home: false });
+        home.played.push({ m, home: true, phase });
+        away.played.push({ m, home: false, phase });
         const entry: H2HMatch = {
           fixtureId: m.id,
           date: m.utcDate,
           season,
+          phase,
           homeTeam: m.homeTeam.name,
           awayTeam: m.awayTeam.name,
           homeGoals: m.score.fullTime.home ?? 0,
@@ -191,10 +208,22 @@ export async function buildPayloadFromFootballData(
         home.matchLog.push(entry);
         away.matchLog.push(entry);
       } else if (m.utcDate >= fromIso && m.utcDate <= toIso) {
-        if (!home.next)
-          home.next = { fixtureId: m.id, date: m.utcDate, opponent: m.awayTeam.name, home: true };
-        if (!away.next)
-          away.next = { fixtureId: m.id, date: m.utcDate, opponent: m.homeTeam.name, home: false };
+        const homeNext = {
+          fixtureId: m.id,
+          date: m.utcDate,
+          opponent: m.awayTeam.name,
+          home: true,
+          phase,
+        };
+        const awayNext = {
+          fixtureId: m.id,
+          date: m.utcDate,
+          opponent: m.homeTeam.name,
+          home: false,
+          phase,
+        };
+        if (!home.next || m.utcDate < home.next.date) home.next = homeNext;
+        if (!away.next || m.utcDate < away.next.date) away.next = awayNext;
       }
     }
 
@@ -207,6 +236,7 @@ export async function buildPayloadFromFootballData(
         fixtureId: m.id,
         date: m.utcDate,
         season: season - 1,
+        phase: leaguePhaseForRound(leagueId, m.stage),
         homeTeam: m.homeTeam.name,
         awayTeam: m.awayTeam.name,
         homeGoals: m.score.fullTime.home ?? 0,
@@ -218,7 +248,10 @@ export async function buildPayloadFromFootballData(
 
     for (const t of teams.values()) {
       if (!t.next) continue;
-      const played = [...t.played].sort((a, b) => b.m.utcDate.localeCompare(a.m.utcDate));
+      const phase = t.next.phase ?? 'main';
+      const played = [...t.played]
+        .filter((match) => match.phase === phase)
+        .sort((a, b) => b.m.utcDate.localeCompare(a.m.utcDate));
 
       // Latest-5 overall W/D/L results (most recent first).
       const form = played.slice(0, 5).map(({ m, home }) => {
@@ -245,13 +278,15 @@ export async function buildPayloadFromFootballData(
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
-      const matchLog = [...t.matchLog].sort((a, b) => b.date.localeCompare(a.date));
+      const matchLog = [...t.matchLog]
+        .filter((match) => matchBelongsToLeaguePhase(leagueId, phase, match.phase))
+        .sort((a, b) => b.date.localeCompare(a.date));
 
       rows.push({
         teamId: t.id,
         teamName: t.name,
         leagueId,
-        leagueName: league.name,
+        leagueName: leagueNameForPhase(leagueId, phase),
         seasonMatchesPlayed: played.length,
         form,
         lastN: METRIC_KEYS.reduce(
@@ -275,4 +310,3 @@ export async function buildPayloadFromFootballData(
     rows,
   };
 }
-

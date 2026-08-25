@@ -1,7 +1,14 @@
-import { LEAGUES, currentSeason } from '../../shared/leagues.js';
+import {
+  LEAGUES,
+  currentSeason,
+  leagueNameForPhase,
+  leaguePhaseForRound,
+  matchBelongsToLeaguePhase,
+} from '../../shared/leagues.js';
 import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 import {
   H2HMatch,
+  CompetitionPhase,
   MatchResult,
   MetricKey,
   METRIC_KEYS,
@@ -36,6 +43,7 @@ const BASE = 'https://v3.football.api-sports.io';
 
 interface ApiFixture {
   fixture: { id: number; date: string; status: { short: string } };
+  league?: { round?: string | null };
   teams: { home: { id: number; name: string }; away: { id: number; name: string } };
   goals: { home: number | null; away: number | null };
   score: { halftime: { home: number | null; away: number | null } };
@@ -152,9 +160,15 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
     interface TeamAgg {
       id: number;
       name: string;
-      played: { fx: ApiFixture; home: boolean }[];
+      played: { fx: ApiFixture; home: boolean; phase: CompetitionPhase }[];
       matchLog: H2HMatch[];
-      next?: { fixtureId: number; date: string; opponent: string; home: boolean };
+      next?: {
+        fixtureId: number;
+        date: string;
+        opponent: string;
+        home: boolean;
+        phase: CompetitionPhase;
+      };
     }
     const teams = new Map<number, TeamAgg>();
 
@@ -172,14 +186,16 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       const away = ensure(fx.teams.away.id, fx.teams.away.name);
       const status = fx.fixture.status.short;
       const date = fx.fixture.date;
+      const phase = leaguePhaseForRound(league.id, fx.league?.round);
 
       if (FINISHED.has(status)) {
-        home.played.push({ fx, home: true });
-        away.played.push({ fx, home: false });
+        home.played.push({ fx, home: true, phase });
+        away.played.push({ fx, home: false, phase });
         const entry: H2HMatch = {
           fixtureId: fx.fixture.id,
           date,
           season,
+          phase,
           homeTeam: fx.teams.home.name,
           awayTeam: fx.teams.away.name,
           homeGoals: fx.goals.home ?? 0,
@@ -188,22 +204,22 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
         home.matchLog.push(entry);
         away.matchLog.push(entry);
       } else if (date >= `${from}` && date <= `${to}T23:59:59Z`) {
-        if (!home.next) {
-          home.next = {
-            fixtureId: fx.fixture.id,
-            date,
-            opponent: fx.teams.away.name,
-            home: true,
-          };
-        }
-        if (!away.next) {
-          away.next = {
-            fixtureId: fx.fixture.id,
-            date,
-            opponent: fx.teams.home.name,
-            home: false,
-          };
-        }
+        const homeNext = {
+          fixtureId: fx.fixture.id,
+          date,
+          opponent: fx.teams.away.name,
+          home: true,
+          phase,
+        };
+        const awayNext = {
+          fixtureId: fx.fixture.id,
+          date,
+          opponent: fx.teams.home.name,
+          home: false,
+          phase,
+        };
+        if (!home.next || date < home.next.date) home.next = homeNext;
+        if (!away.next || date < away.next.date) away.next = awayNext;
       }
     }
 
@@ -220,6 +236,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
         fixtureId: fx.fixture.id,
         date: fx.fixture.date,
         season: season - 1,
+        phase: leaguePhaseForRound(league.id, fx.league?.round),
         homeTeam: fx.teams.home.name,
         awayTeam: fx.teams.away.name,
         homeGoals: fx.goals.home ?? 0,
@@ -234,9 +251,10 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       if (!t.next) continue;
 
       // Sort played most-recent first.
-      const played = [...t.played].sort((a, b) =>
-        b.fx.fixture.date.localeCompare(a.fx.fixture.date),
-      );
+      const phase = t.next.phase ?? 'main';
+      const played = [...t.played]
+        .filter((match) => match.phase === phase)
+        .sort((a, b) => b.fx.fixture.date.localeCompare(a.fx.fixture.date));
 
       // Latest-5 overall W/D/L results (most recent first).
       const form = played.slice(0, 5).map(({ fx, home }) => {
@@ -263,13 +281,15 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
-      const matchLog = [...t.matchLog].sort((a, b) => b.date.localeCompare(a.date));
+      const matchLog = [...t.matchLog]
+        .filter((match) => matchBelongsToLeaguePhase(league.id, phase, match.phase))
+        .sort((a, b) => b.date.localeCompare(a.date));
 
       const row: TeamStatRow = {
         teamId: t.id,
         teamName: t.name,
         leagueId: league.id,
-        leagueName: league.name,
+        leagueName: leagueNameForPhase(league.id, phase),
         seasonMatchesPlayed: played.length,
         form,
         lastN: METRIC_KEYS.reduce(
@@ -294,5 +314,3 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
     rows,
   };
 }
-
-
