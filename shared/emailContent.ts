@@ -157,6 +157,12 @@ function headToHeadSection(rows: TeamStatRow[]): string {
     pairs.push({ a, b, matched: matchedKeys.map((k) => METRIC_LABELS[k]) });
   }
 
+  pairs.sort(
+    (x, y) =>
+      new Date(x.a.nextFixture!.date).getTime() -
+      new Date(y.a.nextFixture!.date).getTime(),
+  );
+
   if (pairs.length === 0) return '';
 
   const rowsHtml = pairs
@@ -336,4 +342,3 @@ export function buildEmailSubject(payload: ScanPayload, now: Date = new Date()):
   const dateStr = now.toLocaleDateString('en-GB', { timeZone: 'Asia/Bangkok' });
   return `⚽ Sport Advisor — ${n} highlight${n === 1 ? '' : 's'} for ${dateStr}`;
 }
-
