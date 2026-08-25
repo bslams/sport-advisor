@@ -1,6 +1,6 @@
 import type { CompetitionPhase } from './types.js';
 
-// The 27 top leagues to scan, with API-Football league IDs.
+// The 28 top leagues to scan, with API-Football league IDs.
 // League IDs reference: https://dashboard.api-football.com (Leagues endpoint).
 
 export interface LeagueConfig {
@@ -20,6 +20,7 @@ export const LEAGUES: LeagueConfig[] = [
   { id: 98, name: 'J1 League', country: 'Japan' },
   { id: 253, name: 'Major League Soccer', country: 'USA' },
   { id: 292, name: 'K League 1', country: 'South Korea' },
+  { id: 169, name: 'Chinese Super League', country: 'China' },
   { id: 188, name: 'A-League', country: 'Australia' },
   { id: 296, name: 'Thai League 1', country: 'Thailand' },
   { id: 307, name: 'Saudi Pro League', country: 'Saudi Arabia' },
@@ -113,6 +114,7 @@ const COUNTRY_CODES: Record<string, string> = {
   Japan: 'jp',
   USA: 'us',
   'South Korea': 'kr',
+  China: 'cn',
   Australia: 'au',
   Thailand: 'th',
   'Saudi Arabia': 'sa',

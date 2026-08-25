@@ -43,6 +43,7 @@ export const TSDB_LEAGUE_IDS: Record<number, string> = {
   98: '4633', // Japanese J1 League
   253: '4346', // American Major League Soccer
   188: '4356', // Australian A-League
+  169: '4359', // Chinese Super League
   296: '4743', // Thai League 1 (Thai Premier League)
   307: '4668', // Saudi Pro League
   203: '4339', // Turkish Süper Lig
@@ -90,9 +91,6 @@ function tsdbSeasons(season: number): string[] {
 // Hard ceiling on rounds fetched per league — a full season is well under this
 // for every league we scan, so it only bounds worst-case request count.
 const MAX_ROUNDS = 40;
-// Minimum number of already-finished matches per team we want before we stop
-// paging through rounds (covers the "last 10 matches" window with margin).
-const TARGET_PLAYED_PER_TEAM = 12;
 const STANDARD_ROUNDS = Array.from({ length: MAX_ROUNDS }, (_, i) => i + 1);
 
 // TheSportsDB stores UEFA qualifying fixtures in round 400, while the main
@@ -125,10 +123,10 @@ const UEFA_SCHEDULE_SLUGS: Record<string, string> = {
  * events for MLS). We page through the provider's round identifiers (most
  * leagues use 1, 2, 3...; UEFA qualifying uses 400 before the main phase)
  * merging results, until either a round's fixtures are all still in the future
- * (nothing more to backfill) or most teams already have enough playedmatches,
- * or we hit MAX_ROUNDS as a safety cap. This naturally costs few extra
- * requests early in a season (rounds run out fast) and more for leagues deep
- * into their season (where it matters most).
+ * (nothing more to backfill) or we hit MAX_ROUNDS as a safety cap. When a
+ * cached backfill already exists this normally means only the latest completed
+ * round plus the next scheduled round are rechecked, while an incomplete cache
+ * resumes from its last successful round.
  */
 async function fetchSeasonEvents(
   tsdbLeagueId: string,
@@ -324,16 +322,6 @@ async function fetchSeasonEvents(
   // with almost no real history. If we already have a cached backfill, only
   // resume from the last round we fetched (re-checking it in case more
   // fixtures were added since) instead of starting over from round 1.
-  const finishedCount = () => [...byId.values()].filter(isFinished).length;
-  const teamCount = () => {
-    const ids = new Set<string>();
-    for (const e of byId.values()) {
-      ids.add(e.idHomeTeam);
-      ids.add(e.idAwayTeam);
-    }
-    return ids.size || 1;
-  };
-
   const roundValues = ROUND_VALUES_BY_LEAGUE[tsdbLeagueId] ?? STANDARD_ROUNDS;
   const cachedRoundIndex = cacheMatchesSeason
     ? roundValues.indexOf(cached!.lastRoundFetched)
@@ -359,9 +347,6 @@ async function fetchSeasonEvents(
     consecutiveEmpty < 2 &&
     consecutiveLimited < MAX_CONSECUTIVE_LIMITED
   ) {
-    // Stop once we already have a comfortable amount of history per team.
-    if (finishedCount() >= TARGET_PLAYED_PER_TEAM * teamCount()) break;
-
     await new Promise((r) => setTimeout(r, 1200));
     const round = roundValues[roundIndex];
     const { events, limited } = await getEvents(

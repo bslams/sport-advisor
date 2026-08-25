@@ -2,10 +2,12 @@ import { Redis } from '@upstash/redis';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { ScanPayload } from '../../shared/types.js';
 
 const CACHE_KEY = 'sport-advisor:scan-payload';
 const TSDB_EVENTS_CACHE_KEY = 'sport-advisor:tsdb-events-cache';
+const COMPRESSED_PAYLOAD_PREFIX = 'gzip:';
 
 // In-memory fallback so the app works locally without Upstash configured.
 let memoryCache: ScanPayload | null = null;
@@ -133,12 +135,24 @@ function getRedis(): Redis | null {
   return new Redis({ url, token });
 }
 
+function decodeRedisPayload(data: ScanPayload | string | null): ScanPayload | null {
+  if (!data) return null;
+  if (typeof data !== 'string') return data;
+  if (!data.startsWith(COMPRESSED_PAYLOAD_PREFIX)) return null;
+
+  const compressed = Buffer.from(
+    data.slice(COMPRESSED_PAYLOAD_PREFIX.length),
+    'base64',
+  );
+  return JSON.parse(gunzipSync(compressed).toString('utf8')) as ScanPayload;
+}
+
 export async function readPayload(): Promise<ScanPayload | null> {
   const redis = getRedis();
   if (!redis) return memoryCache ?? readFileCache();
   try {
-    const data = await redis.get<ScanPayload>(CACHE_KEY);
-    return data ?? null;
+    const data = await redis.get<ScanPayload | string>(CACHE_KEY);
+    return decodeRedisPayload(data);
   } catch (err) {
     console.error('[cache] read failed, using file/memory fallback', err);
     return memoryCache ?? readFileCache();
@@ -154,9 +168,11 @@ export async function writePayload(payload: ScanPayload): Promise<void> {
   }
   try {
     // Keep for 3 days; the daily cron refreshes it every morning.
-    await redis.set(CACHE_KEY, payload, { ex: 60 * 60 * 24 * 3 });
+    const compressed = gzipSync(JSON.stringify(payload)).toString('base64');
+    await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
+      ex: 60 * 60 * 24 * 3,
+    });
   } catch (err) {
     console.error('[cache] write failed (kept in memory)', err);
   }
 }
-

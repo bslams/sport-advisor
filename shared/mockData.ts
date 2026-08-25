@@ -21,6 +21,7 @@ const TEAMS: Record<number, string[]> = {
   98: ['Vissel Kobe', 'Kawasaki Frontale', 'Urawa Reds', 'Yokohama F Marinos'],
   253: ['Inter Miami', 'LA Galaxy', 'LAFC', 'Seattle Sounders'],
   292: ['Ulsan Hyundai', 'Jeonbuk Motors', 'Pohang Steelers', 'FC Seoul'],
+  169: ['Wuhan Three Towns', 'Tianjin Jinmen Tiger', 'Chengdu Rongcheng', 'Shanghai Shenhua'],
   188: ['Melbourne City', 'Sydney FC', 'Melbourne Victory', 'Central Coast'],
   296: ['Buriram United', 'BG Pathum United', 'Bangkok United', 'Port FC'],
   307: ['Al Hilal', 'Al Nassr', 'Al Ittihad', 'Al Ahli'],
@@ -151,4 +152,3 @@ export function buildMockPayload(season: number): ScanPayload {
     rows,
   };
 }
-
