@@ -32,6 +32,7 @@ interface Props {
 type ColumnFilters = {
   team: string;
   next: string;
+  recommend: string;
   metrics: Record<DisplayMetricKey, string>; // min % as string
 };
 
@@ -116,6 +117,7 @@ function emptyFilters(): ColumnFilters {
   return {
     team: '',
     next: '',
+    recommend: '',
     metrics: DISPLAY_METRIC_KEYS.reduce(
       (acc, k) => ({ ...acc, [k]: '' }),
       {} as Record<DisplayMetricKey, string>,
@@ -168,6 +170,15 @@ export function ResultsTable({ rows, criteria }: Props) {
         const opp = r.nextFixture?.opponent?.toLowerCase() ?? '';
         if (!opp.includes(filters.next.toLowerCase())) return false;
       }
+      if (
+        filters.recommend &&
+        !recommendedDisplayMetrics(r, criteria).some((k) =>
+          displayMetricLabel(k)
+            .toLowerCase()
+            .includes(filters.recommend.toLowerCase()),
+        )
+      )
+        return false;
       for (const k of DISPLAY_METRIC_KEYS) {
         const min = filters.metrics[k];
         if (min !== '') {
@@ -350,7 +361,16 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
-            <th className="px-2 py-1 border-l border-slate-100 first:border-l-0" />
+            <th className="px-2 py-1 border-l border-slate-100 first:border-l-0">
+              <input
+                value={filters.recommend}
+                onChange={(e) =>
+                  setFilters({ ...filters, recommend: e.target.value })
+                }
+                placeholder="search metric…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
             {DISPLAY_METRIC_KEYS.map((k) => (
               <th key={k} className="px-1.5 py-1 border-l border-slate-100 first:border-l-0">
                 <input
