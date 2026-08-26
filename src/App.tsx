@@ -34,7 +34,7 @@ export default function App() {
     setCriteria({ ...criteria, threshold: NaN, lastN: NaN, minMatchesPlayed: NaN });
 
   return (
-    <div className="mx-auto max-w-[2400px] px-3 py-6 sm:px-6">
+    <div className="mx-auto max-w-[2640px] px-3 py-6 sm:px-6">
       <header className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
