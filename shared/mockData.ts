@@ -12,6 +12,9 @@ import { aggregateMetric } from './stats.js';
 // A small roster of well-known teams per league for realistic-looking demo data.
 const TEAMS: Record<number, string[]> = {
   39: ['Arsenal', 'Manchester City', 'Liverpool', 'Chelsea', 'Tottenham'],
+  40: ['Burnley', 'West Bromwich Albion', 'Blackburn Rovers', 'Middlesbrough', 'Derby County'],
+  48: ['Arsenal', 'Manchester City', 'Liverpool', 'Chelsea', 'Tottenham'],
+  45: ['Arsenal', 'Manchester City', 'Liverpool', 'Chelsea', 'Tottenham'],
   140: ['Real Madrid', 'Barcelona', 'Atletico Madrid', 'Sevilla', 'Real Sociedad'],
   78: ['Bayern Munich', 'Bayer Leverkusen', 'Borussia Dortmund', 'RB Leipzig', 'VfB Stuttgart'],
   61: ['Paris Saint Germain', 'Marseille', 'Monaco', 'Lyon', 'Lille'],
@@ -20,6 +23,7 @@ const TEAMS: Record<number, string[]> = {
   88: ['PSV', 'Ajax', 'Feyenoord', 'AZ Alkmaar'],
   98: ['Vissel Kobe', 'Kawasaki Frontale', 'Urawa Reds', 'Yokohama F Marinos'],
   253: ['Inter Miami', 'LA Galaxy', 'LAFC', 'Seattle Sounders'],
+  772: ['Club America', 'Inter Miami', 'Monterrey', 'Chicago Fire'],
   292: ['Ulsan Hyundai', 'Jeonbuk Motors', 'Pohang Steelers', 'FC Seoul'],
   169: ['Wuhan Three Towns', 'Tianjin Jinmen Tiger', 'Chengdu Rongcheng', 'Shanghai Shenhua'],
   188: ['Melbourne City', 'Sydney FC', 'Melbourne Victory', 'Central Coast'],

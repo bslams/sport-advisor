@@ -1,6 +1,6 @@
 import type { CompetitionPhase } from './types.js';
 
-// The 28 top leagues to scan, with API-Football league IDs.
+// The 32 top leagues and competitions to scan, with API-Football league IDs.
 // League IDs reference: https://dashboard.api-football.com (Leagues endpoint).
 
 export interface LeagueConfig {
@@ -11,6 +11,9 @@ export interface LeagueConfig {
 
 export const LEAGUES: LeagueConfig[] = [
   { id: 39, name: 'Premier League', country: 'England' },
+  { id: 40, name: 'EFL Championship', country: 'England' },
+  { id: 48, name: 'EFL Cup', country: 'England' },
+  { id: 45, name: 'FA Cup', country: 'England' },
   { id: 140, name: 'La Liga', country: 'Spain' },
   { id: 78, name: 'Bundesliga', country: 'Germany' },
   { id: 61, name: 'Ligue 1', country: 'France' },
@@ -19,6 +22,7 @@ export const LEAGUES: LeagueConfig[] = [
   { id: 88, name: 'Eredivisie', country: 'Netherlands' },
   { id: 98, name: 'J1 League', country: 'Japan' },
   { id: 253, name: 'Major League Soccer', country: 'USA' },
+  { id: 772, name: 'North America Leagues Cup', country: 'North America' },
   { id: 292, name: 'K League 1', country: 'South Korea' },
   { id: 169, name: 'Chinese Super League', country: 'China' },
   { id: 188, name: 'A-League', country: 'Australia' },
@@ -96,6 +100,86 @@ export function matchBelongsToLeaguePhase(
   matchPhase?: CompetitionPhase,
 ): boolean {
   return !isUefaLeague(leagueId) || matchPhase === phase;
+}
+
+/** Competitions whose fixtures do not have a league table to rank against. */
+const KNOCKOUT_LEAGUE_IDS = new Set([45, 48]); // FA Cup, EFL Cup
+
+/**
+ * Returns true for provider round/stage values that represent an elimination
+ * phase rather than a league/group table.
+ */
+export function isKnockoutRound(
+  round: string | number | null | undefined,
+): boolean {
+  const value = String(round ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+  if (!value) return false;
+
+  return /\b(?:round\s+of\s+\d+|last\s+\d+|quarter\s+finals?|semi\s+finals?|finals?|knockout|play\s*offs?|preliminary(?:\s+round)?|qualif(?:ication|ying)?|third\s+place)\b/.test(
+    value,
+  );
+}
+
+/** Whether a fixture can be decorated with a current league-table rank. */
+export function canUseLeagueRanking(
+  leagueId: number,
+  round: string | number | null | undefined,
+  phase: CompetitionPhase = 'main',
+): boolean {
+  return (
+    phase === 'main' &&
+    !KNOCKOUT_LEAGUE_IDS.has(leagueId) &&
+    !isKnockoutRound(round)
+  );
+}
+
+/**
+ * Normalizes common provider round formats for the compact `round: ...`
+ * display. Elimination-stage names are retained in a readable form.
+ */
+export function formatRound(
+  round: string | number | null | undefined,
+): string | null {
+  if (round === null || round === undefined) return null;
+  const value = String(round).trim();
+  if (!value) return null;
+
+  const matchday = value.match(
+    /^(?:regular\s+season|league\s+stage|group\s+stage|round|matchday)\s*[-:]?\s*(\d+)$/i,
+  );
+  if (matchday) return matchday[1];
+
+  const normalized = value
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const labels: Record<string, string> = {
+    'last 16': 'Round of 16',
+    'round of 16': 'Round of 16',
+    'quarter final': 'Quarter-finals',
+    'quarter finals': 'Quarter-finals',
+    'semi final': 'Semi-finals',
+    'semi finals': 'Semi-finals',
+    final: 'Final',
+    finals: 'Final',
+    'third place': 'Third place',
+    'group stage': 'Group stage',
+    'league stage': 'League stage',
+    'regular season': 'Regular season',
+  };
+  return labels[normalized] ?? value;
+}
+
+/** Appends a table rank using the requested `Team (rank)` format. */
+export function formatTeamWithRank(teamName: string, rank?: number): string {
+  return typeof rank === 'number' && Number.isInteger(rank) && rank > 0
+    ? `${teamName} (${rank})`
+    : teamName;
 }
 
 /** ISO 3166-1 alpha-2 codes (or flagcdn.com subdivision codes for nations

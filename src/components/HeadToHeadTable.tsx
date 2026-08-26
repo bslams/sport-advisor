@@ -1,8 +1,15 @@
 import { useMemo } from 'react';
 import { METRIC_KEYS, METRIC_LABELS, ScanCriteria, TeamStatRow } from '../../shared/types';
-import { recommendedMetrics } from '../../shared/stats';
+import {
+  getMetricStat,
+  isFixtureUpcomingWithinCalendarDays,
+  metricQualifies,
+  recommendedMetrics,
+} from '../../shared/stats';
 import {
   countryFlagCode,
+  formatRound,
+  formatTeamWithRank,
   leagueById,
   matchBelongsToLeaguePhase,
 } from '../../shared/leagues';
@@ -10,6 +17,9 @@ import {
 interface Props {
   rows: TeamStatRow[];
   criteria: ScanCriteria;
+  allRows?: TeamStatRow[];
+  daysAhead?: number;
+  scope?: 'latest' | 'season';
 }
 
 interface HeadToHeadRow {
@@ -31,10 +41,25 @@ interface HeadToHeadRow {
  * grouped by nextFixture.fixtureId (exact match id) rather than opponent
  * name, so it can't be fooled by two different fixtures sharing a name.
  */
-export function HeadToHeadTable({ rows, criteria }: Props) {
+export function HeadToHeadTable({
+  rows,
+  criteria,
+  allRows,
+  daysAhead = 7,
+  scope = 'latest',
+}: Props) {
   const pairs = useMemo(() => {
+    const sourceRows =
+      scope === 'season' && allRows
+        ? allRows.filter(
+            (r) =>
+              isFixtureUpcomingWithinCalendarDays(r.nextFixture?.date, daysAhead) &&
+              (!Number.isFinite(criteria.minMatchesPlayed) ||
+                r.seasonMatchesPlayed >= criteria.minMatchesPlayed),
+          )
+        : rows;
     const byFixture = new Map<number, TeamStatRow[]>();
-    for (const r of rows) {
+    for (const r of sourceRows) {
       const fixtureId = r.nextFixture?.fixtureId;
       if (fixtureId === undefined) continue;
       const list = byFixture.get(fixtureId) ?? [];
@@ -49,8 +74,20 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
       if (teamRows.length !== 2) continue;
       const [a, b] = teamRows;
 
-      const recA = recommendedMetrics(a, criteria);
-      const recB = recommendedMetrics(b, criteria);
+      const recommendationMetrics = (row: TeamStatRow) =>
+        scope === 'season'
+          ? METRIC_KEYS.filter(
+              (k) =>
+                criteria.enabledMetrics[k] &&
+                metricQualifies(
+                  getMetricStat(row.season, k),
+                  criteria.threshold,
+                ),
+            )
+          : recommendedMetrics(row, criteria);
+
+      const recA = recommendationMetrics(a);
+      const recB = recommendationMetrics(b);
       const matched = METRIC_KEYS.filter((k) => recA.includes(k) && recB.includes(k));
       if (matched.length === 0) continue;
 
@@ -91,17 +128,21 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
     }
 
     return result.sort((x, y) => new Date(x.date).getTime() - new Date(y.date).getTime());
-  }, [rows, criteria]);
+  }, [rows, allRows, criteria, daysAhead, scope]);
 
   if (pairs.length === 0) return null;
 
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
       <div className="border-b border-slate-100 px-4 py-3">
-        <h2 className="font-semibold text-slate-800">Matches where two opposing teams share a recommendation</h2>
+        <h2 className="font-semibold text-slate-800">
+          Matches where two opposing teams share a recommendation
+          {scope === 'season' ? ' (full current season)' : ''}
+        </h2>
         <p className="text-xs text-slate-400">
           Fixtures where both opposing teams independently qualify for the same
-          metric(s).
+          metric(s)
+          {scope === 'season' ? ' using all current-season matches.' : '.'}
         </p>
       </div>
       <table className="min-w-full border-collapse text-sm border border-slate-100">
@@ -116,6 +157,7 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
         <tbody className="divide-y divide-slate-100">
           {pairs.map((p) => {
             const flagCode = countryFlagCode(leagueById(p.leagueId)?.country ?? '');
+            const nextRound = formatRound(p.home.nextFixture?.round);
             return (
             <tr key={p.fixtureId} className="hover:bg-slate-50">
               <td className="px-4 py-3 align-top text-slate-600 whitespace-nowrap border-l border-slate-100 first:border-l-0">
@@ -131,8 +173,10 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
                <td className="px-4 py-3 align-top whitespace-nowrap border-l border-slate-100 first:border-l-0">
                 <div className="flex flex-col leading-tight">
                   <span className="text-slate-700">
-                    {p.home.teamName} <span className="text-xs text-slate-400">(Home)</span> vs{' '}
-                    {p.away.teamName} <span className="text-xs text-slate-400">(Away)</span>
+                    {formatTeamWithRank(p.home.teamName, p.home.teamRank)}{' '}
+                    <span className="text-xs text-slate-400">(Home)</span> vs{' '}
+                    {formatTeamWithRank(p.away.teamName, p.away.teamRank)}{' '}
+                    <span className="text-xs text-slate-400">(Away)</span>
                   </span>
                   <span className="text-xs text-slate-400">
                     {new Date(p.date).toLocaleString('en-GB', {
@@ -143,6 +187,11 @@ export function HeadToHeadTable({ rows, criteria }: Props) {
                       minute: '2-digit',
                     })}
                   </span>
+                  {nextRound && (
+                    <span className="text-xs text-slate-400">
+                      round: {nextRound}
+                    </span>
+                  )}
                 </div>
               </td>
                <td className="min-w-[200px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0">

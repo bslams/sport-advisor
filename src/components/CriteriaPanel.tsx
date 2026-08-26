@@ -41,7 +41,7 @@ export function CriteriaPanel({
 
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-slate-700">
-            Latest matches (N)
+            Stat Latest matches (N)
           </span>
           <input
             type="number"
@@ -54,6 +54,30 @@ export function CriteriaPanel({
             placeholder="e.g. 10"
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
           />
+          <span className="text-xs text-slate-400">
+            Leave blank to use all current-season matches.
+          </span>
+        </label>
+
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-slate-700">
+            Minimum completed matches
+          </span>
+          <input
+            type="number"
+            min={0}
+            value={
+              Number.isNaN(criteria.minMatchesPlayed) ? '' : criteria.minMatchesPlayed
+            }
+            onChange={(e) =>
+              onChange({ ...criteria, minMatchesPlayed: e.target.valueAsNumber })
+            }
+            placeholder="e.g. 3"
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+          />
+          <span className="text-xs text-slate-400">
+            Only teams with at least this many completed current-season matches.
+          </span>
         </label>
 
         <label className="flex flex-col gap-1">
@@ -136,4 +160,3 @@ export function CriteriaPanel({
     </div>
   );
 }
-

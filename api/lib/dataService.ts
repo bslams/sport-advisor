@@ -21,7 +21,7 @@ function rowPhase(row: TeamStatRow): CompetitionPhase {
 
 /**
  * Builds a fresh payload from the best available live source:
- * 1. API-Football (all 28 leagues) if API_FOOTBALL_KEY is set — but its FREE
+ * 1. API-Football (all 32 leagues/competitions) if API_FOOTBALL_KEY is set — but its FREE
  *    plan only allows seasons 2022–2024, so the current season yields a
  *    PlanRestrictedError; we then fall through to:
  * 2. football-data.org (major EU leagues, current season on the free tier) if
@@ -30,7 +30,7 @@ function rowPhase(row: TeamStatRow): CompetitionPhase {
  *    Scotland + Turkey — the two fallback leagues TheSportsDB can't give
  *    first-half data for (so "Score in 1st-half" / "No clean sheet 1st-half"
  *    stop being blank there), then
- * 4. TheSportsDB (free backup) fills any of the 28 leagues still missing —
+ * 4. TheSportsDB (free backup) fills any of the 32 leagues/competitions still missing —
  *    and acts as the whole route if the above produced nothing.
  * 5. deterministic mock data as the final fallback.
  * The Odds API enriches market-implied % when ODDS_API_KEY is set.

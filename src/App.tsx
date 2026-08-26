@@ -31,10 +31,10 @@ export default function App() {
   }, [payload, criteria, active, days]);
 
   const clearInputs = () =>
-    setCriteria({ ...criteria, threshold: NaN, lastN: NaN });
+    setCriteria({ ...criteria, threshold: NaN, lastN: NaN, minMatchesPlayed: NaN });
 
   return (
-    <div className="mx-auto max-w-[1920px] px-3 py-6 sm:px-6">
+    <div className="mx-auto max-w-[2400px] px-3 py-6 sm:px-6">
       <header className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -82,6 +82,13 @@ export default function App() {
           <>
             <ResultsTable rows={rows} criteria={criteria} />
             <HeadToHeadTable rows={rows} criteria={criteria} />
+            <HeadToHeadTable
+              rows={rows}
+              allRows={payload?.rows}
+              criteria={criteria}
+              daysAhead={days}
+              scope="season"
+            />
           </>
         )}
 

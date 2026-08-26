@@ -107,6 +107,8 @@ export interface TeamStatRow {
   teamName: string;
   leagueId: number;
   leagueName: string;
+  /** Current tournament/league-table position when the provider supplies one. */
+  teamRank?: number;
   /** Number of matches played so far in the current season. */
   seasonMatchesPlayed: number;
   /** Latest-5 overall Win/Draw/Loss results (most recent first), up to 5. */
@@ -124,8 +126,12 @@ export interface TeamStatRow {
     fixtureId: number;
     date: string; // ISO
     opponent: string;
+    /** Opponent's current table position when available for this fixture. */
+    opponentRank?: number;
     home: boolean;
     phase?: CompetitionPhase;
+    /** Provider-specific round or matchday, when supplied. */
+    round?: string | number;
   };
 }
 
@@ -143,6 +149,8 @@ export interface ScanCriteria {
   threshold: number;
   /** Number of latest matches to analyse (default 10). */
   lastN: number;
+  /** Minimum number of completed current-season matches required on screen (default 3). */
+  minMatchesPlayed: number;
   /** Which metrics participate in the OR match. */
   enabledMetrics: Record<MetricKey, boolean>;
 }

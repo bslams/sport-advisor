@@ -3,6 +3,7 @@
 // Free tier covers a limited set of competitions. Requires FOOTBALL_DATA_KEY.
 
 import {
+  canUseLeagueRanking,
   currentSeason,
   leagueById,
   leagueNameForPhase,
@@ -42,12 +43,22 @@ interface FdMatch {
   utcDate: string;
   status: string; // FINISHED | TIMED | SCHEDULED | ...
   stage?: string | null;
+  matchday?: number | null;
   homeTeam: { id: number; name: string };
   awayTeam: { id: number; name: string };
   score: {
     fullTime: { home: number | null; away: number | null };
     halfTime: { home: number | null; away: number | null };
   };
+}
+
+interface FdStandingRow {
+  position?: number | string | null;
+  team?: { id?: number | null };
+}
+
+interface FdStandingsGroup {
+  table?: FdStandingRow[];
 }
 
 function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean | null> {
@@ -117,6 +128,55 @@ async function fetchMatches(code: string, season: number): Promise<FdMatch[]> {
   return [];
 }
 
+async function fetchStandings(
+  code: string,
+  season: number,
+): Promise<Map<number, number>> {
+  const key = process.env.FOOTBALL_DATA_KEY!;
+  const urls = [
+    `${BASE}/competitions/${code}/standings?season=${season}`,
+    `${BASE}/competitions/${code}/standings`,
+  ];
+
+  for (const url of urls) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const res = await fetch(url, { headers: { 'X-Auth-Token': key } });
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get('Retry-After')) || 6;
+        console.warn(`[football-data] ${code} standings rate-limited, waiting ${retryAfter}s`);
+        await new Promise((r) => setTimeout(r, retryAfter * 1000));
+        continue;
+      }
+      if (res.status === 404) {
+        console.warn(
+          `[football-data] ${code} standings → 404 (${url.includes('season') ? 'season unavailable, retrying current' : 'not on free tier, skipping'})`,
+        );
+        break;
+      }
+      if (!res.ok) throw new Error(`football-data ${code} standings → ${res.status}`);
+
+      const json = (await res.json()) as { standings?: FdStandingsGroup[] };
+      const ranks = new Map<number, number>();
+      for (const group of json.standings ?? []) {
+        for (const row of group.table ?? []) {
+          const teamId = Number(row.team?.id);
+          const position = Number(row.position);
+          if (
+            Number.isInteger(teamId) &&
+            Number.isInteger(position) &&
+            position > 0
+          ) {
+            ranks.set(teamId, position);
+          }
+        }
+      }
+      return ranks;
+    }
+  }
+
+  return new Map();
+}
+
 function emptyHistory(): Record<MetricKey, MatchResult[]> {
   return METRIC_KEYS.reduce(
     (acc, k) => ({ ...acc, [k]: [] as MatchResult[] }),
@@ -174,8 +234,11 @@ export async function buildPayloadFromFootballData(
         fixtureId: number;
         date: string;
         opponent: string;
+        opponentId: number;
         home: boolean;
         phase: CompetitionPhase;
+        round?: string | number;
+        stage?: string | null;
       };
     }
     const teams = new Map<number, TeamAgg>();
@@ -212,18 +275,42 @@ export async function buildPayloadFromFootballData(
           fixtureId: m.id,
           date: m.utcDate,
           opponent: m.awayTeam.name,
+          opponentId: m.awayTeam.id,
           home: true,
           phase,
+          round: m.matchday ?? m.stage ?? undefined,
+          stage: m.stage,
         };
         const awayNext = {
           fixtureId: m.id,
           date: m.utcDate,
           opponent: m.homeTeam.name,
+          opponentId: m.homeTeam.id,
           home: false,
           phase,
+          round: m.matchday ?? m.stage ?? undefined,
+          stage: m.stage,
         };
         if (!home.next || m.utcDate < home.next.date) home.next = homeNext;
         if (!away.next || m.utcDate < away.next.date) away.next = awayNext;
+      }
+    }
+
+    const rankingNeeded = [...teams.values()].some(
+      (team) =>
+        team.next &&
+        canUseLeagueRanking(
+          leagueId,
+          team.next.stage ?? team.next.round,
+          team.next.phase,
+        ),
+    );
+    let standings = new Map<number, number>();
+    if (rankingNeeded) {
+      try {
+        standings = await fetchStandings(code, season);
+      } catch (err) {
+        console.warn(`[football-data] ${code} standings unavailable`, err);
       }
     }
 
@@ -282,11 +369,22 @@ export async function buildPayloadFromFootballData(
         .filter((match) => matchBelongsToLeaguePhase(leagueId, phase, match.phase))
         .sort((a, b) => b.date.localeCompare(a.date));
 
+      const rankingAllowed = canUseLeagueRanking(
+        leagueId,
+        t.next.stage ?? t.next.round,
+        phase,
+      );
+      const teamRank = rankingAllowed ? standings.get(t.id) : undefined;
+      const opponentRank = rankingAllowed
+        ? standings.get(t.next.opponentId)
+        : undefined;
+
       rows.push({
         teamId: t.id,
         teamName: t.name,
         leagueId,
         leagueName: leagueNameForPhase(leagueId, phase),
+        teamRank,
         seasonMatchesPlayed: played.length,
         form,
         lastN: METRIC_KEYS.reduce(
@@ -298,7 +396,15 @@ export async function buildPayloadFromFootballData(
           {} as TeamStatRow['season'],
         ),
         matchLog,
-        nextFixture: t.next,
+        nextFixture: {
+          fixtureId: t.next.fixtureId,
+          date: t.next.date,
+          opponent: t.next.opponent,
+          opponentRank,
+          home: t.next.home,
+          phase: t.next.phase,
+          round: t.next.round,
+        },
       });
     }
   }

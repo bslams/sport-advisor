@@ -5,6 +5,7 @@
 // Docs: https://www.thesportsdb.com/api.php
 
 import {
+  canUseLeagueRanking,
   currentSeason,
   leagueById,
   leagueNameForPhase,
@@ -34,6 +35,9 @@ const base = () => `https://www.thesportsdb.com/api/v1/json/${apiKey()}`;
 // IDs verified live against the API (Aug 2026).
 export const TSDB_LEAGUE_IDS: Record<number, string> = {
   39: '4328', // English Premier League
+  40: '4329', // English League Championship
+  48: '4570', // English EFL Cup
+  45: '4482', // English FA Cup
   140: '4335', // Spanish La Liga
   78: '4331', // German Bundesliga
   61: '4334', // French Ligue 1
@@ -42,6 +46,7 @@ export const TSDB_LEAGUE_IDS: Record<number, string> = {
   88: '4337', // Dutch Eredivisie
   98: '4633', // Japanese J1 League
   253: '4346', // American Major League Soccer
+  772: '5281', // North America Leagues Cup
   188: '4356', // Australian A-League
   169: '4359', // Chinese Super League
   296: '4743', // Thai League 1 (Thai Premier League)
@@ -88,6 +93,88 @@ function tsdbSeasons(season: number): string[] {
   return [`${season}-${season + 1}`, `${season}`];
 }
 
+interface TsdbTableRow {
+  idTeam?: string | null;
+  strTeam?: string | null;
+  intRank?: string | number | null;
+}
+
+/** Fetches the provider's current league table, when that competition has one. */
+async function fetchLeagueTable(
+  tsdbLeagueId: string,
+  season: number,
+): Promise<Map<string, number>> {
+  for (const seasonValue of tsdbSeasons(season)) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetch(
+          `${base()}/lookuptable.php?l=${tsdbLeagueId}&s=${seasonValue}`,
+        );
+        if (res.status === 429 || res.status === 403) {
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+            continue;
+          }
+          console.warn(
+            `[thesportsdb] league table rate-limited for ${tsdbLeagueId}`,
+          );
+          break;
+        }
+        if (!res.ok) {
+          console.warn(
+            `[thesportsdb] league table ${tsdbLeagueId} → ${res.status}`,
+          );
+          break;
+        }
+
+        const body = await res.text();
+        if (!body.trim()) {
+          console.warn(
+            `[thesportsdb] league table ${tsdbLeagueId} (${seasonValue}) returned an empty response`,
+          );
+          break;
+        }
+
+        let json: { table?: TsdbTableRow[] | null };
+        try {
+          json = JSON.parse(body) as { table?: TsdbTableRow[] | null };
+        } catch (err) {
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+            continue;
+          }
+          console.warn(
+            `[thesportsdb] league table ${tsdbLeagueId} returned invalid JSON`,
+            err,
+          );
+          break;
+        }
+
+        const ranks = new Map<string, number>();
+        for (const row of json.table ?? []) {
+          const rank = Number(row.intRank);
+          if (!Number.isInteger(rank) || rank <= 0) continue;
+          if (row.idTeam) ranks.set(row.idTeam, rank);
+          if (row.strTeam) ranks.set(normalizedTeamName(row.strTeam), rank);
+        }
+        if (ranks.size > 0) return ranks;
+        break;
+      } catch (err) {
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+          continue;
+        }
+        console.warn(
+          `[thesportsdb] league table fetch failed for ${tsdbLeagueId}`,
+          err,
+        );
+      }
+    }
+  }
+
+  return new Map();
+}
+
 // Hard ceiling on rounds fetched per league — a full season is well under this
 // for every league we scan, so it only bounds worst-case request count.
 const MAX_ROUNDS = 40;
@@ -99,6 +186,7 @@ const ROUND_VALUES_BY_LEAGUE: Record<string, number[]> = {
   4480: [400, ...STANDARD_ROUNDS], // UEFA Champions League
   4481: [400, ...STANDARD_ROUNDS], // UEFA Europa League
   5071: [400, ...STANDARD_ROUNDS], // UEFA Europa Conference League
+  5281: [0, ...STANDARD_ROUNDS], // North America Leagues Cup
 };
 const DAILY_SUPPLEMENT_DAYS_BY_LEAGUE: Record<string, number> = {
   4480: 7, // UEFA Champions League
@@ -751,8 +839,10 @@ export async function buildPayloadFromTheSportsDb(
         fixtureId: number;
         date: string;
         opponent: string;
+        opponentId: string;
         home: boolean;
         phase: CompetitionPhase;
+        round?: string | number;
       };
     }
     const teams = new Map<string, TeamAgg>();
@@ -809,20 +899,35 @@ export async function buildPayloadFromTheSportsDb(
           fixtureId: Number(ev.idEvent),
           date: iso,
           opponent: ev.strAwayTeam,
+          opponentId: ev.idAwayTeam,
           home: true,
           phase,
+          round: ev.intRound ?? undefined,
         };
         const awayNext = {
           fixtureId: Number(ev.idEvent),
           date: iso,
           opponent: ev.strHomeTeam,
+          opponentId: ev.idHomeTeam,
           home: false,
           phase,
+          round: ev.intRound ?? undefined,
         };
         if (!home.next || iso < home.next.date) home.next = homeNext;
         if (!away.next || iso < away.next.date) away.next = awayNext;
       }
     }
+
+    const rankingNeeded = events.some((ev) => {
+      if (isFinished(ev)) return false;
+      const iso = eventIso(ev);
+      if (iso < fromIso || iso > toIso) return false;
+      const phase = leaguePhaseForRound(leagueId, ev.intRound);
+      return canUseLeagueRanking(leagueId, ev.intRound, phase);
+    });
+    const standings = rankingNeeded
+      ? await fetchLeagueTable(tsdbId, season)
+      : new Map<string, number>();
 
     const oddsMap = await fetchLeagueOdds(leagueId);
 
@@ -862,11 +967,26 @@ export async function buildPayloadFromTheSportsDb(
         .filter((match) => matchBelongsToLeaguePhase(leagueId, phase, match.phase))
         .sort((a, b) => b.date.localeCompare(a.date));
 
+      const rankingAllowed = canUseLeagueRanking(
+        leagueId,
+        t.next.round,
+        phase,
+      );
+      const teamRank =
+        rankingAllowed
+          ? standings.get(t.id) ?? standings.get(normalizedTeamName(t.name))
+          : undefined;
+      const opponentRank = rankingAllowed
+        ? standings.get(t.next.opponentId) ??
+          standings.get(normalizedTeamName(t.next.opponent))
+        : undefined;
+
       rows.push({
         teamId: Number(t.id),
         teamName: t.name,
         leagueId,
         leagueName: leagueNameForPhase(leagueId, phase),
+        teamRank,
         seasonMatchesPlayed: played.length,
         form,
         lastN: METRIC_KEYS.reduce(
@@ -878,7 +998,15 @@ export async function buildPayloadFromTheSportsDb(
           {} as TeamStatRow['season'],
         ),
         matchLog,
-        nextFixture: t.next,
+        nextFixture: {
+          fixtureId: t.next.fixtureId,
+          date: t.next.date,
+          opponent: t.next.opponent,
+          opponentRank,
+          home: t.next.home,
+          phase: t.next.phase,
+          round: t.next.round,
+        },
       });
     }
   }

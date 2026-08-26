@@ -1,4 +1,5 @@
 import {
+  canUseLeagueRanking,
   LEAGUES,
   currentSeason,
   leagueNameForPhase,
@@ -49,6 +50,11 @@ interface ApiFixture {
   score: { halftime: { home: number | null; away: number | null } };
 }
 
+interface ApiStanding {
+  rank?: number | string | null;
+  team?: { id?: number | null };
+}
+
 const FINISHED = new Set(['FT', 'AET', 'PEN']);
 
 /** Thrown when the API-Football plan cannot access the requested season. */
@@ -68,6 +74,42 @@ async function apiGet(path: string): Promise<any> {
     console.warn('[api-football] errors', msg);
   }
   return json.response ?? [];
+}
+
+async function fetchLeagueStandings(
+  leagueId: number,
+  season: number,
+): Promise<Map<number, number>> {
+  try {
+    const response = await apiGet(`/standings?league=${leagueId}&season=${season}`);
+    const ranks = new Map<number, number>();
+    if (!Array.isArray(response)) return ranks;
+
+    for (const item of response as Array<{
+      league?: { standings?: unknown };
+    }>) {
+      const groups = item.league?.standings;
+      if (!Array.isArray(groups)) continue;
+      for (const group of groups) {
+        if (!Array.isArray(group)) continue;
+        for (const standing of group as ApiStanding[]) {
+          const teamId = Number(standing.team?.id);
+          const rank = Number(standing.rank);
+          if (
+            Number.isInteger(teamId) &&
+            Number.isInteger(rank) &&
+            rank > 0
+          ) {
+            ranks.set(teamId, rank);
+          }
+        }
+      }
+    }
+    return ranks;
+  } catch (err) {
+    console.warn(`[api-football] league ${leagueId} standings unavailable`, err);
+    return new Map();
+  }
 }
 
 function ymd(d: Date): string {
@@ -166,8 +208,10 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
         fixtureId: number;
         date: string;
         opponent: string;
+        opponentId: number;
         home: boolean;
         phase: CompetitionPhase;
+        round?: string | number;
       };
     }
     const teams = new Map<number, TeamAgg>();
@@ -208,15 +252,19 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
           fixtureId: fx.fixture.id,
           date,
           opponent: fx.teams.away.name,
+          opponentId: fx.teams.away.id,
           home: true,
           phase,
+          round: fx.league?.round ?? undefined,
         };
         const awayNext = {
           fixtureId: fx.fixture.id,
           date,
           opponent: fx.teams.home.name,
+          opponentId: fx.teams.home.id,
           home: false,
           phase,
+          round: fx.league?.round ?? undefined,
         };
         if (!home.next || date < home.next.date) home.next = homeNext;
         if (!away.next || date < away.next.date) away.next = awayNext;
@@ -245,6 +293,15 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       home?.matchLog.push(entry);
       away?.matchLog.push(entry);
     }
+
+    const rankingNeeded = [...teams.values()].some(
+      (team) =>
+        team.next &&
+        canUseLeagueRanking(league.id, team.next.round, team.next.phase),
+    );
+    const standings = rankingNeeded
+      ? await fetchLeagueStandings(league.id, season)
+      : new Map<number, number>();
 
     for (const t of teams.values()) {
       // Only include teams that have an upcoming fixture within the 7-day window.
@@ -285,11 +342,22 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
         .filter((match) => matchBelongsToLeaguePhase(league.id, phase, match.phase))
         .sort((a, b) => b.date.localeCompare(a.date));
 
+      const rankingAllowed = canUseLeagueRanking(
+        league.id,
+        t.next.round,
+        phase,
+      );
+      const teamRank = rankingAllowed ? standings.get(t.id) : undefined;
+      const opponentRank = rankingAllowed
+        ? standings.get(t.next.opponentId)
+        : undefined;
+
       const row: TeamStatRow = {
         teamId: t.id,
         teamName: t.name,
         leagueId: league.id,
         leagueName: leagueNameForPhase(league.id, phase),
+        teamRank,
         seasonMatchesPlayed: played.length,
         form,
         lastN: METRIC_KEYS.reduce(
@@ -301,7 +369,15 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
           {} as TeamStatRow['season'],
         ),
         matchLog,
-        nextFixture: t.next,
+        nextFixture: {
+          fixtureId: t.next.fixtureId,
+          date: t.next.date,
+          opponent: t.next.opponent,
+          opponentRank,
+          home: t.next.home,
+          phase: t.next.phase,
+          round: t.next.round,
+        },
       };
       rows.push(row);
     }

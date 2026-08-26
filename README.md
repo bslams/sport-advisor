@@ -20,12 +20,13 @@ report via Gmail.
 
 ## Leagues scanned
 
-England PL, Spain La Liga, Germany Bundesliga, France Ligue 1, Italy Serie A,
+England PL, England EFL Championship, England EFL Cup, England FA Cup, Spain La Liga, Germany
+Bundesliga, France Ligue 1, Italy Serie A,
 Scotland Premiership, Netherlands Eredivisie, Portugal Primeira Liga,
 Switzerland Super League, Norway Eliteserien, Finland Veikkausliiga, Sweden
 Allsvenskan, Belgium Jupiler Pro League, Mexico Liga MX, Brazil Série A,
-Argentina Liga Profesional, Japan J1, USA MLS, Korea K1, China Super League,
-Australia A-League, Thai League 1,
+Argentina Liga Profesional, Japan J1, USA MLS, North America Leagues Cup, Korea
+K1, China Super League, Australia A-League, Thai League 1,
 Saudi Pro League, Turkey Süper Lig, UEFA Champions/Europa/Conference League, AFC
 Champions League. Only the latest season is analysed.
 
@@ -130,7 +131,7 @@ Copy `.env.example` → `.env` and fill in:
 3. **Gmail App Password** — Google Account → Security → enable 2-Step
    Verification → **App passwords** → generate a 16-character password.
 4. **football-data.org** — *optional fixtures fallback* for major EU leagues (incl. Portugal Primeira Liga) plus Brazil Série A. Free tier, 10 req/min. Signup: register → get token via email → store as `FOOTBALL_DATA_KEY`.
-5. **TheSportsDB** — *free backup that fills leagues the above don't cover* (Scotland, Portugal, Switzerland, Norway, Finland, Sweden, Belgium, Mexico, Brazil, Argentina, J1, MLS, K-League, Chinese Super League, A-League, Thai, Saudi, Süper Lig, Champions League, Europa, Conference). Public test key `123` works with no signup; a low-cost Patreon key lifts the free-tier caps and returns full-season history. Store as `THESPORTSDB_KEY` (defaults to `123`). For all three UEFA competitions, the app supplements the free league schedule with daily event queries and the round-400 season schedule page: daily queries recover nearby fixtures, while the schedule page recovers completed qualifying matches omitted by the public API cap, even when a primary provider already supplies main-stage rows.
+5. **TheSportsDB** — *free backup that fills leagues the above don't cover* (EFL Championship, EFL Cup, FA Cup, Scotland, Portugal, Switzerland, Norway, Finland, Sweden, Belgium, Mexico, Brazil, Argentina, J1, MLS, North America Leagues Cup, K-League, Chinese Super League, A-League, Thai, Saudi, Süper Lig, Champions League, Europa, Conference). Public test key `123` works with no signup; a low-cost Patreon key lifts the free-tier caps and returns full-season history. Store as `THESPORTSDB_KEY` (defaults to `123`). EFL Championship and North America Leagues Cup passed the latest-five official-source verification. EFL Cup and FA Cup are enabled with their current-season competition mappings; if no 2026-27 fixtures have started, no rows are emitted and stale prior-season matches are excluded. For all three UEFA competitions, the app supplements the free league schedule with daily event queries and the round-400 season schedule page: daily queries recover nearby fixtures, while the schedule page recovers completed qualifying matches omitted by the public API cap, even when a primary provider already supplies main-stage rows.
 6. **football-data.co.uk** — *free, no key or signup required.* Supplies real half-time goals (`HTHG`/`HTAG`) for **Scotland (Premiership)** and **Turkey (Süper Lig)** — the two fallback leagues TheSportsDB doesn't provide first-half scores for, so their **Score in 1st-half** / **No clean sheet 1st-half** metrics are no longer blank. It's fully self-contained: historical results come from its current-season file (`mmz4281/<season>/{SC0,T1}.csv`, current season only — no prior-season matches are blended in, so early in a new season the sample size is simply however many matches have been played so far) and the upcoming fixture from the shared `fixtures.csv`, both using identical team names. `fixtures.csv` only lists near-term fixtures, so a league is covered here only when its next match is already posted there; otherwise that league gracefully falls back to TheSportsDB (fixture present, but 1st-half metrics show "no data"). Note: its *other* "extra leagues" files (Japan, MLS, etc.) contain full-time goals only — no half-time — which is why coverage here is limited to Scotland + Turkey.
 
 UEFA qualifying fixtures are tracked separately from the main competition, so rows
@@ -204,6 +205,10 @@ rate-limited.
 
 Sent once per day, containing matches kicking off from the trigger time until
 the end of tomorrow, grouped by topic (metric), where a team's hit-rate ≥ 90%.
+When the provider supplies a current league table, team and opponent names
+include their positions as `Team (rank)`; positions are omitted for knockout
+rounds or competitions without a league table. A provider-supplied round or
+matchday is shown below the next-match date when available.
 Two sections:
 
 1. Statistics over the latest 10 matches.

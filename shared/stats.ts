@@ -45,6 +45,25 @@ export function getMetricStat(
   return statsByMetric?.[key] ?? EMPTY_METRIC_STAT;
 }
 
+/** Returns the stat window selected by the screen criteria. Blank N means the
+ * complete current-season history; a numeric N uses the latest N matches. */
+export function getCriteriaMetricStat(
+  row: TeamStatRow,
+  key: MetricKey,
+  criteria: Pick<ScanCriteria, 'lastN'>,
+): MetricStat {
+  const seasonStat = getMetricStat(row.season, key);
+  const cachedLastNStat = getMetricStat(row.lastN, key);
+  const seasonHasData = seasonStat.history.some((match) => match.hit !== null);
+  const sourceStat = seasonHasData ? seasonStat : cachedLastNStat;
+  if (!Number.isFinite(criteria.lastN)) return sourceStat;
+
+  return aggregateMetric(
+    sourceStat.history.slice(0, criteria.lastN),
+    sourceStat.impliedPercent,
+  );
+}
+
 /** Build a MetricStat from a list of per-match results (most recent first). */
 export function aggregateMetric(
   history: MatchResult[],
@@ -93,6 +112,7 @@ export function defaultEnabledMetrics(): Record<MetricKey, boolean> {
 export const DEFAULT_CRITERIA: ScanCriteria = {
   threshold: 90,
   lastN: 10,
+  minMatchesPlayed: 3,
   enabledMetrics: defaultEnabledMetrics(),
 };
 
@@ -123,10 +143,17 @@ export function metricQualifies(
  * caller should treat the result as "don't display".
  */
 export function rowQualifies(row: TeamStatRow, criteria: ScanCriteria): boolean {
+  if (
+    Number.isFinite(criteria.minMatchesPlayed) &&
+    row.seasonMatchesPlayed < criteria.minMatchesPlayed
+  ) {
+    return false;
+  }
+
   return METRIC_KEYS.some(
     (k) =>
       criteria.enabledMetrics[k] &&
-      metricQualifies(getMetricStat(row.lastN, k), criteria.threshold),
+      metricQualifies(getCriteriaMetricStat(row, k, criteria), criteria.threshold),
   );
 }
 
@@ -137,7 +164,7 @@ export function recommendedMetrics(row: TeamStatRow, criteria: ScanCriteria): Me
   return METRIC_KEYS.filter(
     (k) =>
       criteria.enabledMetrics[k] &&
-      metricQualifies(getMetricStat(row.lastN, k), criteria.threshold),
+      metricQualifies(getCriteriaMetricStat(row, k, criteria), criteria.threshold),
   );
 }
 
@@ -200,9 +227,14 @@ export function criteriaAreActive(criteria: Partial<ScanCriteria> | null): boole
   if (!criteria) return false;
   const { threshold, lastN } = criteria;
   if (threshold === undefined || threshold === null || Number.isNaN(threshold)) return false;
-  if (lastN === undefined || lastN === null || Number.isNaN(lastN)) return false;
   if (threshold < 0 || threshold > 100) return false;
-  if (lastN < 1) return false;
+  if (
+    lastN !== undefined &&
+    lastN !== null &&
+    !Number.isNaN(lastN) &&
+    lastN < 1
+  ) {
+    return false;
+  }
   return true;
 }
-

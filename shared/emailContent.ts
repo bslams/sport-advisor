@@ -1,4 +1,8 @@
-import { matchBelongsToLeaguePhase } from './leagues.js';
+import {
+  formatRound,
+  formatTeamWithRank,
+  matchBelongsToLeaguePhase,
+} from './leagues.js';
 import { METRIC_KEYS, METRIC_LABELS, ScanPayload, TeamStatRow } from './types.js';
 import { getMetricStat } from './stats.js';
 
@@ -222,7 +226,7 @@ function headToHeadSection(rows: TeamStatRow[]): string {
 
 /** Team cell: team name, with the league shown below it on its own line. */
 function teamCell(row: TeamStatRow): string {
-  return `${row.teamName}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${row.leagueName})</span>`;
+  return `${formatTeamWithRank(row.teamName, row.teamRank)}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${row.leagueName})</span>`;
 }
 
 function fixtureLabel(row: TeamStatRow): string {
@@ -235,7 +239,11 @@ function fixtureLabel(row: TeamStatRow): string {
     minute: '2-digit',
   });
   const venue = f.home ? '(Home)' : '(Away)';
-  return `vs ${f.opponent} ${venue} · ${when}`;
+  const round = formatRound(f.round);
+  const roundHtml = round
+    ? `<br /><span style="color:#9ca3af">round: ${round}</span>`
+    : '';
+  return `vs ${formatTeamWithRank(f.opponent, f.opponentRank)} ${venue} · ${when}${roundHtml}`;
 }
 
 /**

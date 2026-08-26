@@ -1,5 +1,10 @@
 import { useMemo, useState } from 'react';
-import { countryFlagCode, leagueById } from '../../shared/leagues';
+import {
+  countryFlagCode,
+  formatRound,
+  formatTeamWithRank,
+  leagueById,
+} from '../../shared/leagues';
 import {
   MetricKey,
   METRIC_KEYS,
@@ -12,7 +17,9 @@ import {
   MIN_RELIABLE_SAMPLE,
   formPoints,
   recommendedMetrics,
+  getCriteriaMetricStat,
   getMetricStat,
+  aggregateMetric,
 } from '../../shared/stats';
 import { StreakDots } from './StreakDots';
 import { FormBadges } from './FormBadges';
@@ -25,21 +32,98 @@ interface Props {
 type ColumnFilters = {
   team: string;
   next: string;
-  metrics: Record<MetricKey, string>; // min % as string
+  metrics: Record<DisplayMetricKey, string>; // min % as string
 };
+
+type CombinedMetricKey =
+  | 'scoreBothH'
+  | 'noScoreBothH'
+  | 'cleanSheetBothH'
+  | 'noCleanSheetBothH';
+type DisplayMetricKey = MetricKey | CombinedMetricKey;
+
+const COMBINED_METRIC_KEYS: CombinedMetricKey[] = [
+  'scoreBothH',
+  'noScoreBothH',
+  'cleanSheetBothH',
+  'noCleanSheetBothH',
+];
+
+const COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
+  scoreBothH: 'Score both halves',
+  noScoreBothH: 'No score both halves',
+  cleanSheetBothH: 'Clean sheet both halves',
+  noCleanSheetBothH: 'No clean sheet both halves',
+};
+
+const DISPLAY_METRIC_KEYS: DisplayMetricKey[] = [
+  ...METRIC_KEYS.slice(0, METRIC_KEYS.indexOf('bttsYes')),
+  ...COMBINED_METRIC_KEYS,
+  ...METRIC_KEYS.slice(METRIC_KEYS.indexOf('bttsYes')),
+];
+
+function displayMetricLabel(key: DisplayMetricKey): string {
+  return key in COMBINED_METRIC_LABELS
+    ? COMBINED_METRIC_LABELS[key as CombinedMetricKey]
+    : METRIC_LABELS[key as MetricKey];
+}
+
+function displayMetricStat(
+  row: TeamStatRow,
+  key: DisplayMetricKey,
+  criteria: ScanCriteria,
+) {
+  if (!(key in COMBINED_METRIC_LABELS)) {
+    return getCriteriaMetricStat(row, key as MetricKey, criteria);
+  }
+
+  const sourceKeys: Record<CombinedMetricKey, [MetricKey, MetricKey]> = {
+    scoreBothH: ['score1H', 'score2H'],
+    noScoreBothH: ['noScore1H', 'noScore2H'],
+    cleanSheetBothH: ['cleanSheet1H', 'cleanSheet2H'],
+    noCleanSheetBothH: ['noCleanSheet1H', 'noCleanSheet2H'],
+  };
+  const [firstKey, secondKey] = sourceKeys[key as CombinedMetricKey];
+  const first = getCriteriaMetricStat(row, firstKey, criteria);
+  const second = getCriteriaMetricStat(row, secondKey, criteria);
+  const secondByFixture = new Map(second.history.map((match) => [match.fixtureId, match]));
+  const history = first.history.map((match) => {
+    const counterpart = secondByFixture.get(match.fixtureId);
+    return {
+      ...match,
+      hit:
+        match.hit === null || counterpart?.hit === null || counterpart === undefined
+          ? null
+          : match.hit && counterpart.hit,
+    };
+  });
+  return aggregateMetric(history, first.impliedPercent);
+}
+
+function recommendedDisplayMetrics(
+  row: TeamStatRow,
+  criteria: ScanCriteria,
+): DisplayMetricKey[] {
+  return [
+    ...recommendedMetrics(row, criteria),
+    ...COMBINED_METRIC_KEYS.filter((key) =>
+      metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold),
+    ),
+  ];
+}
 
 function emptyFilters(): ColumnFilters {
   return {
     team: '',
     next: '',
-    metrics: METRIC_KEYS.reduce(
+    metrics: DISPLAY_METRIC_KEYS.reduce(
       (acc, k) => ({ ...acc, [k]: '' }),
-      {} as Record<MetricKey, string>,
+      {} as Record<DisplayMetricKey, string>,
     ),
   };
 }
 
-type SortColumn = 'team' | 'next' | 'form' | 'recommend' | MetricKey;
+type SortColumn = 'team' | 'next' | 'form' | 'recommend' | DisplayMetricKey;
 
 export function ResultsTable({ rows, criteria }: Props) {
   const [filters, setFilters] = useState<ColumnFilters>(emptyFilters);
@@ -56,7 +140,8 @@ export function ResultsTable({ rows, criteria }: Props) {
     }
   };
 
-  const recommendedCount = (r: TeamStatRow) => recommendedMetrics(r, criteria).length;
+  const recommendedCount = (r: TeamStatRow) =>
+    recommendedDisplayMetrics(r, criteria).length;
 
   /** Returns a comparable value for a column, or null if the row has no data
    * for it (nulls always sort to the end, regardless of direction). */
@@ -68,7 +153,7 @@ export function ResultsTable({ rows, criteria }: Props) {
       return f.length > 0 ? formPoints(f) : null;
     }
     if (col === 'recommend') return recommendedCount(r);
-    return getMetricStat(r.lastN, col).percent;
+    return displayMetricStat(r, col, criteria).percent;
   };
 
   const filtered = useMemo(() => {
@@ -83,10 +168,10 @@ export function ResultsTable({ rows, criteria }: Props) {
         const opp = r.nextFixture?.opponent?.toLowerCase() ?? '';
         if (!opp.includes(filters.next.toLowerCase())) return false;
       }
-      for (const k of METRIC_KEYS) {
+      for (const k of DISPLAY_METRIC_KEYS) {
         const min = filters.metrics[k];
         if (min !== '') {
-          const p = getMetricStat(r.lastN, k).percent;
+          const p = displayMetricStat(r, k, criteria).percent;
           if (p === null || p < Number(min)) return false;
         }
       }
@@ -137,8 +222,8 @@ export function ResultsTable({ rows, criteria }: Props) {
             <th rowSpan={2} className="max-w-[180px] px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">
               <SortHeader col="next" label="Next match" />
             </th>
-            <th rowSpan={2} className="min-w-[160px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0">
-              <SortHeader col="recommend" label="Recommend" />
+            <th rowSpan={2} className="min-w-[240px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0">
+              <SortHeader col="recommend" label="Recommend (Latest/Season)" />
             </th>
             {/* compute column spans for groups based on METRIC_KEYS */}
             {(() => {
@@ -162,7 +247,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               ] as const;
 
               const groupFor = (keys: readonly string[]) =>
-                METRIC_KEYS.filter((k) => keys.includes(k)).length;
+                DISPLAY_METRIC_KEYS.filter((k) => keys.includes(k)).length;
 
               const fhCount = groupFor(firstHalf as unknown as string[]);
               const shCount = groupFor(secondHalf as unknown as string[]);
@@ -194,11 +279,15 @@ export function ResultsTable({ rows, criteria }: Props) {
                 ...secondHalf,
                 ...fullTime,
               ] as string[]);
-              METRIC_KEYS.forEach((k) => {
+              DISPLAY_METRIC_KEYS.forEach((k) => {
                 if (!groupedKeys.has(k)) {
                   elems.push(
                     <th key={`group-${k}`} rowSpan={2} className="px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0">
-                      {METRIC_LABELS[k]}
+                      {COMBINED_METRIC_KEYS.includes(k as CombinedMetricKey) ? (
+                        <SortHeader col={k} label={displayMetricLabel(k)} />
+                      ) : (
+                        displayMetricLabel(k)
+                      )}
                     </th>,
                   );
                 }
@@ -215,7 +304,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               are rendered here; non-grouped metrics were already given a
               rowSpan=2 above). */}
            <tr className="bg-slate-100 text-left">
-            {METRIC_KEYS.map((k) => {
+            {DISPLAY_METRIC_KEYS.map((k) => {
               // Skip metrics that were rendered as standalone headers above
               const grouped = [
                 'score1H',
@@ -234,7 +323,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               if (!grouped.includes(k)) return null;
                return (
                  <th key={k} className="min-w-[100px] px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0">
-                   <SortHeader col={k} label={METRIC_LABELS[k]} />
+                   <SortHeader col={k} label={displayMetricLabel(k)} />
                  </th>
                );
             })}
@@ -262,7 +351,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               />
             </th>
             <th className="px-2 py-1 border-l border-slate-100 first:border-l-0" />
-            {METRIC_KEYS.map((k) => (
+            {DISPLAY_METRIC_KEYS.map((k) => (
               <th key={k} className="px-1.5 py-1 border-l border-slate-100 first:border-l-0">
                 <input
                   value={filters.metrics[k]}
@@ -284,13 +373,14 @@ export function ResultsTable({ rows, criteria }: Props) {
         <tbody>
           {filtered.map((r) => {
             const flagCode = countryFlagCode(leagueById(r.leagueId)?.country ?? '');
+            const nextRound = formatRound(r.nextFixture?.round);
             return (
             <tr
               key={`${r.leagueId}-${r.teamId}-${r.nextFixture?.phase ?? 'main'}`}
               className="border-t border-slate-100 hover:bg-slate-50"
             >
               <td className="sticky left-0 z-10 bg-white px-3 py-2 align-top font-medium">
-                {r.teamName}{' '}
+                {formatTeamWithRank(r.teamName, r.teamRank)}{' '}
                 <span className="text-xs font-normal text-slate-400">
                   ({r.leagueName}
                   {flagCode && (
@@ -307,7 +397,10 @@ export function ResultsTable({ rows, criteria }: Props) {
                 {r.nextFixture ? (
                   <div className="flex flex-col leading-tight">
                     <span className="text-slate-700">
-                      vs {r.nextFixture.opponent}{' '}
+                      vs {formatTeamWithRank(
+                        r.nextFixture.opponent,
+                        r.nextFixture.opponentRank,
+                      )}{' '}
                       <span className="text-xs whitespace-nowrap text-slate-400">
                         ({r.nextFixture.home ? 'Home' : 'Away'})
                       </span>
@@ -321,19 +414,42 @@ export function ResultsTable({ rows, criteria }: Props) {
                         minute: '2-digit',
                       })}
                     </span>
+                    {nextRound && (
+                      <span className="text-xs whitespace-nowrap text-slate-400">
+                        round: {nextRound}
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <span className="text-slate-400">—</span>
                 )}
               </td>
-              <td className="min-w-[160px] px-3 py-2 align-top">
+              <td className="min-w-[240px] px-3 py-2 align-top">
                 {(() => {
-                  const recommended = recommendedMetrics(r, criteria).map((k) => METRIC_LABELS[k]);
+                  const recommended = recommendedDisplayMetrics(r, criteria).map((k) => {
+                    const latestStat = displayMetricStat(r, k, criteria);
+                    const seasonStat = COMBINED_METRIC_KEYS.includes(k as CombinedMetricKey)
+                      ? displayMetricStat(r, k, { ...criteria, lastN: NaN })
+                      : getMetricStat(r.season, k as MetricKey);
+                    return {
+                      key: k,
+                      metricLabel: displayMetricLabel(k),
+                      percentages:
+                        latestStat.percent !== null && seasonStat.percent !== null
+                          ? `(${latestStat.percent}%:${seasonStat.percent}%)`
+                          : null,
+                    };
+                  });
                   return recommended.length > 0 ? (
                     <div className="flex flex-col gap-1">
-                      {recommended.map((label) => (
-                        <span key={label} className="font-semibold text-qualify">
-                          {label}
+                      {recommended.map(({ key, metricLabel, percentages }) => (
+                        <span key={key} className="whitespace-nowrap font-semibold text-qualify">
+                          {metricLabel}
+                          {percentages && (
+                            <span className="block font-normal text-slate-500">
+                              {percentages}
+                            </span>
+                          )}
                         </span>
                       ))}
                     </div>
@@ -342,8 +458,13 @@ export function ResultsTable({ rows, criteria }: Props) {
                   );
                 })()}
               </td>
-              {METRIC_KEYS.map((k) => {
-                const stat = getMetricStat(r.lastN, k);
+              {DISPLAY_METRIC_KEYS.map((k) => {
+                const stat = displayMetricStat(r, k, criteria);
+                const seasonStat = getMetricStat(r.season, k as MetricKey);
+                const calculatedSeasonStat = aggregateMetric(
+                  seasonStat.history,
+                  seasonStat.impliedPercent,
+                );
                 // Purely informational: annotate (don't hide/exclude) stats
                 // built from few real matches, so users can judge confidence
                 // themselves — e.g. early in a new season, or on data sources
@@ -352,6 +473,10 @@ export function ResultsTable({ rows, criteria }: Props) {
                 const thinData =
                   stat.percent !== null && stat.sampleSize < MIN_RELIABLE_SAMPLE;
                 const qualifies = metricQualifies(stat, criteria.threshold);
+                const showSeasonStat =
+                  stat.percent !== null &&
+                  calculatedSeasonStat.percent !== null &&
+                  Number.isFinite(criteria.lastN);
                 return (
                   <td key={k} className="px-2 py-2 align-top">
                     <div className="flex flex-col gap-1">
@@ -381,6 +506,11 @@ export function ResultsTable({ rows, criteria }: Props) {
                           </span>
                         )}
                       </span>
+                      {showSeasonStat && (
+                        <span className="text-xs text-slate-500">
+                          Season: {calculatedSeasonStat.percent}%
+                        </span>
+                      )}
                       <StreakDots latest5={stat.latest5} />
                     </div>
                   </td>
@@ -395,7 +525,7 @@ export function ResultsTable({ rows, criteria }: Props) {
           {filtered.length === 0 && (
             <tr>
               <td
-                colSpan={5 + METRIC_KEYS.length}
+                colSpan={5 + DISPLAY_METRIC_KEYS.length}
                 className="px-4 py-8 text-center text-slate-400"
               >
                 No teams match the current filters.
