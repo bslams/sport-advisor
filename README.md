@@ -203,13 +203,18 @@ rate-limited.
 
 ## Daily email
 
-Sent once per day, containing matches kicking off from the trigger time until
-the end of tomorrow, grouped by topic (metric), where a team's hit-rate ≥ 90%.
+Sent once per day, using the same default screen criteria: quality threshold
+90%, latest matches 10, minimum completed matches 3, and upcoming within 2
+calendar days.
 When the provider supplies a current league table, team and opponent names
 include their positions as `Team (rank)`; positions are omitted for knockout
 rounds or competitions without a league table. A provider-supplied round or
 matchday is shown below the next-match date when available.
-Two sections:
+The email contains four sections:
 
-1. Statistics over the latest 10 matches.
-2. Statistics since the current season started (with the actual match count,
+1. Matches where two opposing teams share a recommendation.
+2. Matches where two opposing teams share a recommendation (full current season).
+3. Teams and recommendations meeting the criteria over the latest 10 matches.
+4. Teams and recommendations meeting the criteria over all current-season matches.
+Section 3 shows recommendation percentages as `Metric (latest%:season%)`;
+section 4 shows the full-season percentage.

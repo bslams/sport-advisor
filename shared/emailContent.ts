@@ -1,355 +1,573 @@
 import {
+  countryFlagCode,
   formatRound,
   formatTeamWithRank,
+  leagueById,
   matchBelongsToLeaguePhase,
 } from './leagues.js';
-import { METRIC_KEYS, METRIC_LABELS, ScanPayload, TeamStatRow } from './types.js';
-import { getMetricStat } from './stats.js';
+import {
+  aggregateMetric,
+  defaultEnabledMetrics,
+  getCriteriaMetricStat,
+  getMetricStat,
+  isFixtureUpcomingWithinCalendarDays,
+  metricQualifies,
+  recommendedMetrics,
+  rowQualifies,
+} from './stats.js';
+import {
+  MetricKey,
+  METRIC_KEYS,
+  METRIC_LABELS,
+  ScanCriteria,
+  ScanPayload,
+  TeamStatRow,
+} from './types.js';
 
-const THRESHOLD = 90;
+const EMAIL_DAYS_AHEAD = 2;
+const EMAIL_CRITERIA: ScanCriteria = {
+  threshold: 90,
+  lastN: 10,
+  minMatchesPlayed: 3,
+  enabledMetrics: defaultEnabledMetrics(),
+};
 
-/**
- * Match window for the email: from the exact trigger time (`now`) until the end
- * of tomorrow. Only fixtures kicking off between now and 23:59 tomorrow count.
- */
-function inWindow(iso: string, now: Date): boolean {
-  const d = new Date(iso);
-  const endOfTomorrow = new Date(now);
-  endOfTomorrow.setHours(0, 0, 0, 0);
-  endOfTomorrow.setDate(endOfTomorrow.getDate() + 2); // start of day-after-tomorrow
-  return d >= now && d < endOfTomorrow;
+type EmailScope = 'latest' | 'season';
+
+interface MetricRecommendation {
+  key: DisplayMetricKey;
+  percent: number;
+  sampleSize: number;
+  comparison?: {
+    latestPercent: number | null;
+    seasonPercent: number | null;
+  };
 }
 
-/** Rows whose next fixture is inside the window (from now → end of tomorrow). */
-function rowsInWindow(payload: ScanPayload, now: Date): TeamStatRow[] {
-  return payload.rows.filter((r) => r.nextFixture && inWindow(r.nextFixture.date, now));
+type CombinedMetricKey =
+  | 'scoreBothH'
+  | 'noScoreBothH'
+  | 'cleanSheetBothH'
+  | 'noCleanSheetBothH';
+type DisplayMetricKey = MetricKey | CombinedMetricKey;
+
+const COMBINED_METRIC_KEYS: CombinedMetricKey[] = [
+  'scoreBothH',
+  'noScoreBothH',
+  'cleanSheetBothH',
+  'noCleanSheetBothH',
+];
+
+const COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
+  scoreBothH: 'Score both halves',
+  noScoreBothH: 'No score both halves',
+  cleanSheetBothH: 'Clean sheet both halves',
+  noCleanSheetBothH: 'No clean sheet both halves',
+};
+
+interface HeadToHeadPair {
+  home: TeamStatRow;
+  away: TeamStatRow;
+  matched: MetricKey[];
+  h2h: {
+    date: string;
+    homeTeam: string;
+    awayTeam: string;
+    homeGoals: number;
+    awayGoals: number;
+  }[];
 }
 
-/** Distinct matches that qualify on ANY metric (last-10) — used for the count. */
-export function selectHighlights(payload: ScanPayload, now: Date = new Date()): TeamStatRow[] {
-  return rowsInWindow(payload, now).filter((r) =>
-    METRIC_KEYS.some((k) => {
-      const p = getMetricStat(r.lastN, k).percent;
-      return p !== null && p >= THRESHOLD;
-    }),
+function seasonCriteria(): ScanCriteria {
+  return { ...EMAIL_CRITERIA, lastN: NaN };
+}
+
+function rowsForCriteria(
+  payload: ScanPayload,
+  criteria: ScanCriteria,
+  now: Date,
+): TeamStatRow[] {
+  return payload.rows.filter(
+    (row) =>
+      isFixtureUpcomingWithinCalendarDays(
+        row.nextFixture?.date,
+        EMAIL_DAYS_AHEAD,
+        now,
+      ) && rowQualifies(row, criteria),
   );
 }
 
-/** Latest-5 circles: oldest → left, newest → right (same logic as the web UI). */
-function renderCircles(latest5: (boolean | null)[]): string {
-  const ordered = [...latest5].reverse();
-  const dots = ordered
-    .map((v) => {
-      const color = v === null ? '#cbd5e1' : v ? '#16a34a' : '#dc2626';
-      return `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${color};margin-right:2px;vertical-align:middle"></span>`;
-    })
-    .join('');
-  return dots || '<span style="color:#9ca3af">—</span>';
+/** Source rows used by the screen's full-season head-to-head table. */
+function rowsForSeasonHeadToHead(
+  payload: ScanPayload,
+  criteria: ScanCriteria,
+  now: Date,
+): TeamStatRow[] {
+  return payload.rows.filter(
+    (row) =>
+      isFixtureUpcomingWithinCalendarDays(
+        row.nextFixture?.date,
+        EMAIL_DAYS_AHEAD,
+        now,
+      ) &&
+      (!Number.isFinite(criteria.minMatchesPlayed) ||
+        row.seasonMatchesPlayed >= criteria.minMatchesPlayed),
+  );
 }
 
-/** Metrics (with their stat) that qualify (≥90%) for one row in the given scope. */
+/** Rows matching the same latest-10 criteria as the screen. */
+export function selectHighlights(
+  payload: ScanPayload,
+  now: Date = new Date(),
+): TeamStatRow[] {
+  return rowsForCriteria(payload, EMAIL_CRITERIA, now);
+}
+
+function statForScope(
+  row: TeamStatRow,
+  key: MetricKey,
+  criteria: ScanCriteria,
+  scope: EmailScope,
+) {
+  return scope === 'season'
+    ? getMetricStat(row.season, key)
+    : getCriteriaMetricStat(row, key, criteria);
+}
+
 function qualifyingMetrics(
   row: TeamStatRow,
-  scope: 'lastN' | 'season',
-): { key: (typeof METRIC_KEYS)[number]; percent: number; sampleSize: number }[] {
-  return METRIC_KEYS.filter((k) => {
-    const p = getMetricStat(row[scope], k).percent;
-    return p !== null && p >= THRESHOLD;
-  }).map((k) => {
-    const stat = getMetricStat(row[scope], k);
+  criteria: ScanCriteria,
+  scope: EmailScope,
+): MetricRecommendation[] {
+  return METRIC_KEYS.filter((key) => {
+    if (!criteria.enabledMetrics[key]) return false;
+    return metricQualifies(
+      statForScope(row, key, criteria, scope),
+      criteria.threshold,
+    );
+  }).map((key) => {
+    const stat = statForScope(row, key, criteria, scope);
     return {
-      key: k,
+      key,
       percent: stat.percent as number,
       sampleSize: stat.sampleSize,
     };
   });
 }
 
-/**
- * Rows that qualify on 2+ metrics at once in the given scope — i.e. their
- * result "overlaps" across multiple topic groups above, which is a stronger
- * recommendation signal than qualifying on a single metric. Sorted by fixture
- * date/time ascending (nearest match first, farthest last) — same ordering
- * convention as the per-topic tables.
- */
-function overlapRows(
-  rows: TeamStatRow[],
-  scope: 'lastN' | 'season',
-): { row: TeamStatRow; metrics: ReturnType<typeof qualifyingMetrics> }[] {
-  return rows
-    .map((row) => ({ row, metrics: qualifyingMetrics(row, scope) }))
-    .filter((r) => r.metrics.length >= 2)
-    .sort(
-      (a, b) =>
-        new Date(a.row.nextFixture!.date).getTime() -
-        new Date(b.row.nextFixture!.date).getTime(),
-    );
+function displayMetricStat(
+  row: TeamStatRow,
+  key: DisplayMetricKey,
+  criteria: ScanCriteria,
+) {
+  if (!COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)) {
+    return getCriteriaMetricStat(row, key as MetricKey, criteria);
+  }
+
+  const sourceKeys: Record<CombinedMetricKey, [MetricKey, MetricKey]> = {
+    scoreBothH: ['score1H', 'score2H'],
+    noScoreBothH: ['noScore1H', 'noScore2H'],
+    cleanSheetBothH: ['cleanSheet1H', 'cleanSheet2H'],
+    noCleanSheetBothH: ['noCleanSheet1H', 'noCleanSheet2H'],
+  };
+  const [firstKey, secondKey] = sourceKeys[key as CombinedMetricKey];
+  const first = getCriteriaMetricStat(row, firstKey, criteria);
+  const second = getCriteriaMetricStat(row, secondKey, criteria);
+  const secondByFixture = new Map(
+    second.history.map((match) => [match.fixtureId, match]),
+  );
+  const history = first.history.map((match) => {
+    const counterpart = secondByFixture.get(match.fixtureId);
+    return {
+      ...match,
+      hit:
+        match.hit === null || counterpart?.hit === null || counterpart === undefined
+          ? null
+          : match.hit && counterpart.hit,
+    };
+  });
+  return aggregateMetric(history, first.impliedPercent);
 }
 
-/** Small pill badges for each overlapping metric, e.g. "BTTS = Yes 92%". */
-function renderMetricBadges(metrics: ReturnType<typeof qualifyingMetrics>): string {
+function displayMetricLabel(key: DisplayMetricKey): string {
+  return COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)
+    ? COMBINED_METRIC_LABELS[key as CombinedMetricKey]
+    : METRIC_LABELS[key as MetricKey];
+}
+
+/** Mirrors the screen's Recommend column, including combined-half metrics. */
+function displayRecommendations(
+  row: TeamStatRow,
+  criteria: ScanCriteria,
+): MetricRecommendation[] {
+  const base = recommendedMetrics(row, criteria).map((key) => {
+    const stat = getCriteriaMetricStat(row, key, criteria);
+    return {
+      key,
+      percent: stat.percent as number,
+      sampleSize: stat.sampleSize,
+    };
+  });
+  const combined = COMBINED_METRIC_KEYS.filter((key) =>
+    metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold),
+  ).map((key) => {
+    const stat = displayMetricStat(row, key, criteria);
+    return {
+      key,
+      percent: stat.percent as number,
+      sampleSize: stat.sampleSize,
+    };
+  });
+  return [...base, ...combined];
+}
+
+function metricComparison(
+  row: TeamStatRow,
+  key: DisplayMetricKey,
+  criteria: ScanCriteria,
+): MetricRecommendation['comparison'] {
+  const latestStat = displayMetricStat(row, key, criteria);
+  const seasonStat = COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)
+    ? displayMetricStat(row, key, { ...criteria, lastN: NaN })
+    : getMetricStat(row.season, key as MetricKey);
+  return {
+    latestPercent: latestStat.percent,
+    seasonPercent: seasonStat.percent,
+  };
+}
+
+function renderMetricBadges(metrics: MetricRecommendation[]): string {
   return metrics
     .map(
-      (m) =>
-        `<span style="display:inline-block;background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:999px;padding:2px 8px;margin:2px 4px 2px 0;font-size:11px;font-weight:600;white-space:nowrap">${METRIC_LABELS[m.key]} · ${m.percent}%</span>`,
+      (metric) => {
+        const value = metric.comparison
+          ? metric.comparison.latestPercent !== null &&
+            metric.comparison.seasonPercent !== null
+            ? ` (${metric.comparison.latestPercent}%:${metric.comparison.seasonPercent}%)`
+            : ''
+          : ` · ${metric.percent}%`;
+        return `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ecfeff;color:#065f46;border:1px solid #bbf7d0;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${displayMetricLabel(metric.key)}${value}</span>`;
+      },
     )
     .join('');
 }
 
-/**
- * Highlighted "overlap" section for a scope: matches whose stats qualify on
- * 2+ metric conditions at once. Rendered before the per-topic tables since
- * it's the strongest recommendation signal. Returns '' when there are none.
- */
-function overlapSection(rows: TeamStatRow[], scope: 'lastN' | 'season'): string {
-  const overlaps = overlapRows(rows, scope);
-  if (overlaps.length === 0) return '';
-
-  const rowsHtml = overlaps
-    .map(({ row, metrics }, i) => {
-      const bg = i % 2 === 0 ? '#fffbeb' : '#fef9e7';
-      return `
-        <tr style="background:${bg};border-bottom:1px solid #fde68a">
-          <td style="padding:8px 10px;font-weight:600">${teamCell(row)}</td>
-          <td style="padding:8px 10px;color:#6b7280">${fixtureLabel(row)}</td>
-          <td style="padding:8px 10px">${renderMetricBadges(metrics)}</td>
-        </tr>`;
-    })
-    .join('');
-
-  return `
-    <div style="margin:0 0 20px;padding:12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px">
-      <h3 style="font-size:14px;margin:0 0 8px;color:#92400e;border-left:4px solid #f59e0b;padding-left:8px">
-        🔥 Recommended — multiple conditions met
-      </h3>
-      <table style="border-collapse:collapse;width:100%;font-size:13px;border:1px solid #fde68a;border-radius:6px;overflow:hidden">
-        <thead>
-          <tr style="text-align:left;color:#92400e;background:#fef3c7">
-            <th style="padding:6px 10px;border-bottom:2px solid #fde68a">Team</th>
-            <th style="padding:6px 10px;border-bottom:2px solid #fde68a">Next match</th>
-            <th style="padding:6px 10px;border-bottom:2px solid #fde68a">Conditions matched</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
-    </div>`;
-}
-
-/**
- * Head-to-head section: fixtures in the window where BOTH opposing teams
- * independently qualify on the same metric(s). This mirrors the web UI's
- * "Matches where two opposing teams share a recommendation" box.
- */
-function headToHeadSection(rows: TeamStatRow[]): string {
-  // group rows by fixtureId
-  const byFixture = new Map<number, TeamStatRow[]>();
-  for (const r of rows) {
-    const fid = r.nextFixture?.fixtureId;
-    if (fid === undefined) continue;
-    const list = byFixture.get(fid) ?? [];
-    list.push(r);
-    byFixture.set(fid, list);
-  }
-
-  const pairs: { a: TeamStatRow; b: TeamStatRow; matched: string[] }[] = [];
-  for (const [, list] of byFixture) {
-    if (list.length !== 2) continue;
-    const [a, b] = list;
-    const qa = qualifyingMetrics(a, 'lastN').map((m) => m.key);
-    const qb = qualifyingMetrics(b, 'lastN').map((m) => m.key);
-    const matchedKeys = METRIC_KEYS.filter((k) => qa.includes(k) && qb.includes(k));
-    if (matchedKeys.length === 0) continue;
-    pairs.push({ a, b, matched: matchedKeys.map((k) => METRIC_LABELS[k]) });
-  }
-
-  pairs.sort(
-    (x, y) =>
-      new Date(x.a.nextFixture!.date).getTime() -
-      new Date(y.a.nextFixture!.date).getTime(),
-  );
-
-  if (pairs.length === 0) return '';
-
-  const rowsHtml = pairs
-      .map((p, i) => {
-      const bg = i % 2 === 0 ? '#ffffff' : '#f8fafc';
-      // combine match logs from either team and dedupe by fixtureId
-      const combined = [...(p.a.matchLog ?? []), ...(p.b.matchLog ?? [])];
-      const byId = new Map<number, typeof combined[0]>();
-      for (const m of combined) byId.set(m.fixtureId, m);
-      const phase = p.a.nextFixture?.phase ?? 'main';
-      const mutual = Array.from(byId.values()).filter(
-        (m) =>
-          matchBelongsToLeaguePhase(p.a.leagueId, phase, m.phase) &&
-          ((m.homeTeam === p.a.teamName && m.awayTeam === p.b.teamName) ||
-            (m.homeTeam === p.b.teamName && m.awayTeam === p.a.teamName)),
-      );
-      const h2h = mutual
-        .sort((x, y) => y.date.localeCompare(x.date))
-        .slice(0, 5)
-        .map((m) => {
-          const when = new Date(m.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-          return `${when} — ${m.homeTeam} ${m.homeGoals}:${m.awayGoals} ${m.awayTeam}`;
-        });
-      const h2hHtml = h2h.length > 0 ? h2h.map((s) => `<div style="font-size:12px;color:#6b7280">${s}</div>`).join('') : '<span style="color:#9ca3af">—</span>';
-
-      return `
-        <tr style="background:${bg};border-bottom:1px solid #e5e7eb">
-          <td style="padding:8px 10px;font-weight:600">${teamCell(p.a)}</td>
-          <td style="padding:8px 10px;color:#6b7280">${fixtureLabel(p.a)}</td>
-          <td style="padding:8px 10px">${p.matched
-            .map((m) => `<span style="display:inline-block;background:#ecfeff;color:#064e3b;border:1px solid #bbf7d0;border-radius:999px;padding:2px 8px;margin:2px 4px 2px 0;font-size:11px;font-weight:600;white-space:nowrap">${m}</span>`)
-            .join('')}</td>
-          <td style="padding:8px 10px;white-space:nowrap">${h2hHtml}</td>
-        </tr>`;
-    })
-    .join('');
-
-  return `
-    <div style="margin:0 0 20px;padding:12px;background:#ecfeff;border:1px solid #bbf7d0;border-radius:8px">
-      <h3 style="font-size:14px;margin:0 0 8px;color:#065f46;border-left:4px solid #10b981;padding-left:8px">
-        🤝 Matches where two opposing teams share a recommendation
-      </h3>
-      <table style="border-collapse:collapse;width:100%;font-size:13px;border:1px solid #d1fae5;border-radius:6px;overflow:hidden">
-        <thead>
-            <tr style="text-align:left;color:#065f46;background:#ecfeff">
-            <th style="padding:6px 10px;border-bottom:2px solid #d1fae5">Team</th>
-            <th style="padding:6px 10px;border-bottom:2px solid #d1fae5">Next match</th>
-            <th style="padding:6px 10px;border-bottom:2px solid #d1fae5">Conditions matched</th>
-            <th style="padding:6px 10px;border-bottom:2px solid #d1fae5">Head-to-head results</th>
-          </tr>
-        </thead>
-        <tbody>${rowsHtml}</tbody>
-      </table>
-    </div>`;
-}
-
-/** Team cell: team name, with the league shown below it on its own line. */
 function teamCell(row: TeamStatRow): string {
   return `${formatTeamWithRank(row.teamName, row.teamRank)}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${row.leagueName})</span>`;
 }
 
+function leagueCell(row: TeamStatRow): string {
+  const flagCode = countryFlagCode(leagueById(row.leagueId)?.country ?? '');
+  return `${row.leagueName}${
+    flagCode
+      ? ` <img src="https://flagcdn.com/16x12/${flagCode}.png" alt="" style="width:12px;height:9px;vertical-align:middle" />`
+      : ''
+  }`;
+}
+
 function fixtureLabel(row: TeamStatRow): string {
-  const f = row.nextFixture!;
-  const when = new Date(f.date).toLocaleString('en-GB', {
+  const fixture = row.nextFixture!;
+  const when = new Date(fixture.date).toLocaleString('en-GB', {
     timeZone: 'Asia/Bangkok',
     day: '2-digit',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
   });
-  const venue = f.home ? '(Home)' : '(Away)';
-  const round = formatRound(f.round);
+  const round = formatRound(fixture.round);
   const roundHtml = round
     ? `<br /><span style="color:#9ca3af">round: ${round}</span>`
     : '';
-  return `vs ${formatTeamWithRank(f.opponent, f.opponentRank)} ${venue} · ${when}${roundHtml}`;
+  return `vs ${formatTeamWithRank(fixture.opponent, fixture.opponentRank)} ${
+    fixture.home ? '(Home)' : '(Away)'
+  } · ${when}${roundHtml}`;
 }
 
-/**
- * Builds the topic-grouped body for one scope. For each metric (topic) it lists
- * the qualifying matches (≥90%, only when that metric has data). Topics with no
- * data / no qualifying matches are omitted entirely. The match count is always
- * shown alongside the percent so a thin sample (e.g. early season, or leagues
- * with sparser source data like MLS on TheSportsDB's free tier) is visible
- * without hiding the result outright.
- */
-function topicGroups(rows: TeamStatRow[], scope: 'lastN' | 'season'): string {
-  let html = '';
+function headToHeadFixtureLabel(pair: HeadToHeadPair): string {
+  const fixture = pair.home.nextFixture!;
+  const when = new Date(fixture.date).toLocaleString('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const round = formatRound(fixture.round);
+  const roundHtml = round
+    ? `<br /><span style="color:#9ca3af">round: ${round}</span>`
+    : '';
+  return `${formatTeamWithRank(pair.home.teamName, pair.home.teamRank)} (Home) vs ${formatTeamWithRank(
+    pair.away.teamName,
+    pair.away.teamRank,
+  )} (Away)<br /><span style="color:#6b7280">${when}</span>${roundHtml}`;
+}
 
-  for (const k of METRIC_KEYS) {
-    const qualifying = rows
-      .filter((r) => {
-        const s = getMetricStat(r[scope], k);
-        return s.percent !== null && s.percent >= THRESHOLD;
-      })
-      // Sort by fixture date/time ascending: nearest match first, farthest last.
-      .sort(
-        (a, b) =>
-          new Date(a.nextFixture!.date).getTime() - new Date(b.nextFixture!.date).getTime(),
-      );
-    if (qualifying.length === 0) continue; // skip topics with no data / no hits
-
-    const rowsHtml = qualifying
-      .map((r, i) => {
-        const s = getMetricStat(r[scope], k);
-        const sample =
-          scope === 'season'
-            ? ` <span style="color:#9ca3af;font-weight:400">(${r.seasonMatchesPlayed} matches)</span>`
-            : ` <span style="color:#9ca3af;font-weight:400">(${s.sampleSize} matches)</span>`;
-        const bg = i % 2 === 0 ? '#ffffff' : '#f8fafc';
-        return `
-          <tr style="background:${bg};border-bottom:1px solid #e5e7eb">
-            <td style="padding:8px 10px;font-weight:600">${teamCell(r)}</td>
-            <td style="padding:8px 10px;color:#6b7280">${fixtureLabel(r)}</td>
-            <td style="padding:8px 10px;color:#16a34a;font-weight:700;text-align:right">${s.percent}%${sample}</td>
-            <td style="padding:8px 10px;white-space:nowrap">${renderCircles(s.latest5)}</td>
-          </tr>`;
-      })
-      .join('');
-
-    html += `
-      <div style="margin:20px 0">
-        <h3 style="font-size:14px;margin:0 0 8px;color:#111;border-left:4px solid #16a34a;padding-left:8px">${METRIC_LABELS[k]}</h3>
-        <table style="border-collapse:collapse;width:100%;font-size:13px;border:1px solid #e5e7eb;border-radius:6px;overflow:hidden">
-          <thead>
-            <tr style="text-align:left;color:#6b7280;background:#f1f5f9">
-              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb">Team</th>
-              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb">Next match</th>
-              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb;text-align:right">Hit&nbsp;%</th>
-              <th style="padding:6px 10px;border-bottom:2px solid #e5e7eb">Last 5</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-      </div>
-      <hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0" />`;
+function headToHeadPairs(
+  sourceRows: TeamStatRow[],
+  criteria: ScanCriteria,
+  scope: EmailScope,
+): HeadToHeadPair[] {
+  const byFixture = new Map<number, TeamStatRow[]>();
+  for (const row of sourceRows) {
+    const fixtureId = row.nextFixture?.fixtureId;
+    if (fixtureId === undefined) continue;
+    const list = byFixture.get(fixtureId) ?? [];
+    list.push(row);
+    byFixture.set(fixtureId, list);
   }
 
-  return html || '<p style="color:#9ca3af">No qualifying matches.</p>';
+  const pairs: HeadToHeadPair[] = [];
+  for (const teamRows of byFixture.values()) {
+    // Match the screen: only a fixture represented by exactly both teams.
+    if (teamRows.length !== 2) continue;
+    const [a, b] = teamRows;
+    const recA =
+      scope === 'season'
+        ? qualifyingMetrics(a, criteria, 'season').map((metric) => metric.key)
+        : recommendedMetrics(a, criteria);
+    const recB =
+      scope === 'season'
+        ? qualifyingMetrics(b, criteria, 'season').map((metric) => metric.key)
+        : recommendedMetrics(b, criteria);
+    const matched = METRIC_KEYS.filter(
+      (key) => recA.includes(key) && recB.includes(key),
+    );
+    if (matched.length === 0) continue;
+
+    const home = a.nextFixture?.home ? a : b;
+    const away = home === a ? b : a;
+    const phase = home.nextFixture?.phase ?? 'main';
+    const h2h = (home.matchLog ?? [])
+      .filter(
+        (match) =>
+          matchBelongsToLeaguePhase(home.leagueId, phase, match.phase) &&
+          ((match.homeTeam === home.teamName &&
+            match.awayTeam === away.teamName) ||
+            (match.homeTeam === away.teamName &&
+              match.awayTeam === home.teamName)),
+      )
+      .sort((x, y) => y.date.localeCompare(x.date))
+      .slice(0, 5)
+      .map((match) => ({
+        date: match.date,
+        homeTeam: match.homeTeam,
+        awayTeam: match.awayTeam,
+        homeGoals: match.homeGoals,
+        awayGoals: match.awayGoals,
+      }));
+
+    pairs.push({ home, away, matched, h2h });
+  }
+
+  return pairs.sort(
+    (a, b) =>
+      new Date(a.home.nextFixture!.date).getTime() -
+      new Date(b.home.nextFixture!.date).getTime(),
+  );
 }
 
-/** Build the full HTML email body: two scope sections, each grouped by topic. */
-export function buildEmailHtml(payload: ScanPayload, now: Date = new Date()): string {
-  const rows = rowsInWindow(payload, now);
-  const count = selectHighlights(payload, now).length;
+function headToHeadSection(
+  title: string,
+  sourceRows: TeamStatRow[],
+  criteria: ScanCriteria,
+  scope: EmailScope,
+): string {
+  const pairs = headToHeadPairs(sourceRows, criteria, scope);
+  const rowsHtml = pairs
+    .map((pair, index) => {
+      const bg = index % 2 === 0 ? '#ffffff' : '#f8fafc';
+      const h2hHtml =
+        pair.h2h.length > 0
+          ? pair.h2h
+              .map((match) => {
+                const when = new Date(match.date).toLocaleDateString('en-GB', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                });
+                return `<div style="font-size:12px;color:#6b7280">${when} — ${match.homeTeam} ${match.homeGoals}:${match.awayGoals} ${match.awayTeam}</div>`;
+              })
+              .join('')
+          : '<span style="color:#9ca3af">—</span>';
+
+      return `
+        <tr style="background:${bg};border-bottom:1px solid #e5e7eb">
+          <td style="padding:6px;font-weight:600;color:#4b5563;overflow-wrap:anywhere;word-break:break-word">${leagueCell(
+            pair.home,
+          )}</td>
+          <td style="padding:6px;color:#6b7280;overflow-wrap:anywhere;word-break:break-word">${headToHeadFixtureLabel(
+            pair,
+          )}</td>
+          <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${pair.matched
+            .map(
+              (key) =>
+                `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ecfeff;color:#065f46;border:1px solid #bbf7d0;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${METRIC_LABELS[key]}</span>`,
+            )
+            .join('')}</td>
+          <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${h2hHtml}</td>
+        </tr>`;
+    })
+    .join('');
+
+  return `
+    <section style="margin:0 0 20px;padding:12px;background:#ecfeff;border:1px solid #bbf7d0;border-radius:8px">
+      <h2 style="font-size:16px;margin:0 0 8px;color:#065f46">${title}</h2>
+      ${
+        pairs.length > 0
+          ? `<table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #d1fae5;border-radius:6px;overflow:hidden">
+        <colgroup>
+          <col style="width:18%" />
+          <col style="width:37%" />
+          <col style="width:20%" />
+          <col style="width:25%" />
+        </colgroup>
+        <thead>
+          <tr style="text-align:left;color:#065f46;background:#f0fdf4">
+            <th style="padding:6px;border-bottom:2px solid #d1fae5;overflow-wrap:anywhere;word-break:break-word">League</th>
+            <th style="padding:6px;border-bottom:2px solid #d1fae5;overflow-wrap:anywhere;word-break:break-word">Next match</th>
+            <th style="padding:6px;border-bottom:2px solid #d1fae5;overflow-wrap:anywhere;word-break:break-word">Recommend</th>
+            <th style="padding:6px;border-bottom:2px solid #d1fae5;overflow-wrap:anywhere;word-break:break-word">Head to head result</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>`
+          : '<p style="color:#9ca3af;margin:0">No matching fixtures.</p>'
+      }
+    </section>`;
+}
+
+function recommendationSection(
+  title: string,
+  rows: TeamStatRow[],
+  criteria: ScanCriteria,
+  showLatestSeason = false,
+): string {
+  const entries = rows
+    .map((row) => {
+      const recommendations = displayRecommendations(row, criteria);
+      return {
+        row,
+        metrics: showLatestSeason
+          ? recommendations.map((metric) => ({
+              ...metric,
+              comparison: metricComparison(row, metric.key, criteria),
+            }))
+          : recommendations,
+      };
+    })
+    .filter((entry) => entry.metrics.length > 0)
+    .sort(
+      (a, b) =>
+        new Date(a.row.nextFixture!.date).getTime() -
+        new Date(b.row.nextFixture!.date).getTime(),
+    );
+
+  const rowsHtml = entries
+    .map(
+      ({ row, metrics }, index) => `
+        <tr style="background:${index % 2 === 0 ? '#ffffff' : '#f8fafc'};border-bottom:1px solid #e5e7eb">
+          <td style="padding:6px;font-weight:600;overflow-wrap:anywhere;word-break:break-word">${teamCell(row)}</td>
+          <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${renderMetricBadges(metrics)}</td>
+          <td style="padding:6px;color:#6b7280;overflow-wrap:anywhere;word-break:break-word">${fixtureLabel(row)}</td>
+        </tr>`,
+    )
+    .join('');
+
+  return `
+    <section style="margin:0 0 20px;padding:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
+      <h2 style="font-size:16px;margin:0 0 8px;color:#0f172a">${title}</h2>
+      ${
+        entries.length > 0
+          ? `<table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #e5e7eb;border-radius:6px;overflow:hidden">
+        <colgroup>
+          <col style="width:24%" />
+          <col style="width:44%" />
+          <col style="width:32%" />
+        </colgroup>
+        <thead>
+          <tr style="text-align:left;color:#6b7280;background:#f1f5f9">
+            <th style="padding:6px;border-bottom:2px solid #e5e7eb;overflow-wrap:anywhere;word-break:break-word">Team</th>
+            <th style="padding:6px;border-bottom:2px solid #e5e7eb;overflow-wrap:anywhere;word-break:break-word">${
+              showLatestSeason ? 'Recommend (latest/Season)' : 'Recommend'
+            }</th>
+            <th style="padding:6px;border-bottom:2px solid #e5e7eb;overflow-wrap:anywhere;word-break:break-word">Next match</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>`
+          : '<p style="color:#9ca3af;margin:0">No qualifying teams.</p>'
+      }
+    </section>`;
+}
+
+/** Builds the email with the same fixed criteria used for the daily view. */
+export function buildEmailHtml(
+  payload: ScanPayload,
+  now: Date = new Date(),
+): string {
+  const latestRows = selectHighlights(payload, now);
+  const fullSeasonCriteria = seasonCriteria();
+  const fullSeasonRows = rowsForCriteria(payload, fullSeasonCriteria, now);
+  const seasonHeadToHeadRows = rowsForSeasonHeadToHead(
+    payload,
+    EMAIL_CRITERIA,
+    now,
+  );
   const dateStr = now.toLocaleDateString('en-GB', {
     timeZone: 'Asia/Bangkok',
     dateStyle: 'full',
   });
 
   return `
-  <div style="font-family:Arial,Helvetica,sans-serif;color:#111;max-width:760px;margin:0 auto">
+  <div style="width:100%;max-width:760px;box-sizing:border-box;padding:0 8px;font-family:Arial,Helvetica,sans-serif;color:#111;margin:0 auto;overflow-wrap:anywhere;word-break:break-word">
     <p style="color:#6b7280;margin:0">
-      ${dateStr} · Matches from now until end of tomorrow · ${count} highlighted (≥ ${THRESHOLD}%)
+      ${dateStr} · Upcoming within ${EMAIL_DAYS_AHEAD} calendar days ·
+      Quality threshold ${EMAIL_CRITERIA.threshold}% · Latest matches
+      ${EMAIL_CRITERIA.lastN} · Minimum completed matches
+      ${EMAIL_CRITERIA.minMatchesPlayed} · ${latestRows.length} qualifying team row(s)
     </p>
 
-    <div style="margin-top:24px;padding:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
-      <h2 style="font-size:16px;margin:0 0 4px;color:#0f172a">1) Statistics — latest 10 matches</h2>
-      ${headToHeadSection(rows)}
-      ${overlapSection(rows, 'lastN')}
-      ${topicGroups(rows, 'lastN')}
-    </div>
-
-    <div style="height:2px;background:#0f172a;margin:32px 0;opacity:0.08"></div>
-
-    <div style="margin-top:8px;padding:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px">
-      <h2 style="font-size:16px;margin:0 0 4px;color:#0f172a">2) Statistics — since current season started</h2>
-      ${overlapSection(rows, 'season')}
-      ${topicGroups(rows, 'season')}
-    </div>
+    ${headToHeadSection(
+      '1) Matches where two opposing teams share a recommendation',
+      latestRows,
+      EMAIL_CRITERIA,
+      'latest',
+    )}
+    ${headToHeadSection(
+      '2) Matches where two opposing teams share a recommendation (full current season)',
+      seasonHeadToHeadRows,
+      EMAIL_CRITERIA,
+      'season',
+    )}
+    ${recommendationSection(
+      '3) Team and Recommend — latest 10 matches',
+      latestRows,
+      EMAIL_CRITERIA,
+      true,
+    )}
+    ${recommendationSection(
+      '4) Team and Recommend — full current season',
+      fullSeasonRows,
+      fullSeasonCriteria,
+    )}
 
     <p style="color:#9ca3af;font-size:12px;margin-top:24px">
-      Grouped by topic; topics with no data are omitted. The 🔥 section highlights
-      matches whose result overlaps 2+ topic groups at once. Circles = latest 5
-      matches (oldest left → newest right): green = qualify, red = not, grey = no
-      data. Source: ${payload.source}. Generated ${new Date(payload.generatedAt).toISOString()}.
+      Section 3 uses the latest 10 current-season matches. Section 4 leaves
+      Stat Latest matches blank and scans all current-season matches. Source:
+      ${payload.source}. Generated ${new Date(payload.generatedAt).toISOString()}.
     </p>
   </div>`;
 }
 
-export function buildEmailSubject(payload: ScanPayload, now: Date = new Date()): string {
-  const n = selectHighlights(payload, now).length;
-  const dateStr = now.toLocaleDateString('en-GB', { timeZone: 'Asia/Bangkok' });
-  return `⚽ Sport Advisor — ${n} highlight${n === 1 ? '' : 's'} for ${dateStr}`;
+export function buildEmailSubject(
+  payload: ScanPayload,
+  now: Date = new Date(),
+): string {
+  const count = selectHighlights(payload, now).length;
+  const dateStr = now.toLocaleDateString('en-GB', {
+    timeZone: 'Asia/Bangkok',
+  });
+  return `⚽ Sport Advisor — ${count} highlight${
+    count === 1 ? '' : 's'
+  } for ${dateStr}`;
 }
