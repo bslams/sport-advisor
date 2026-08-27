@@ -208,6 +208,15 @@ export function HeadToHeadTable({
                   <div className="flex flex-col gap-0.5 text-xs text-slate-600">
                     {p.h2h.map((m) => (
                       <span key={`${m.date}-${m.homeTeam}`}>
+                        <span className="mr-1 text-slate-400">
+                          {new Date(m.date).toLocaleString('en-GB', {
+                            timeZone: 'Asia/Bangkok',
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
                         {m.homeTeam} (Home) {m.homeGoals}:{m.awayGoals} {m.awayTeam} (Away)
                       </span>
                     ))}
