@@ -6,11 +6,12 @@ import { getPayload } from './lib/dataService.js';
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const payload = await getPayload();
-    res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=600');
+    // The cron writes fresh data to Redis; serving an edge-cached response can
+    // hide that update for minutes after a successful refresh.
+    res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(payload);
   } catch (err) {
     console.error('[api/scan] failed', err);
     res.status(500).json({ error: 'Failed to load scan data' });
   }
 }
-

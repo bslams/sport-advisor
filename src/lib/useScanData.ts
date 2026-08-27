@@ -20,7 +20,7 @@ export function useScanData(): UseScanData {
 
   const load = async () => {
     try {
-      const res = await fetch('/api/scan');
+      const res = await fetch('/api/scan', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const payload = (await res.json()) as ScanPayload;
       setState({ payload, loading: false, error: null });
