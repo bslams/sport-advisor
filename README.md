@@ -81,6 +81,14 @@ Force a one-off daily-style refresh (fetch latest + store cache) without startin
 npm run fetch:latest
 ```
 
+`npm run dev` by itself uses mock data and a browser reload only reads the
+existing cache. Use `npm run dev:all` (or `npm run dev:api`) and call
+`http://localhost:3001/api/refresh` to refresh through the local API. The full
+refresh can take several minutes because the free providers are rate-limited.
+If `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set in `.env`,
+the refresh writes to that Redis instance; leave them empty for a local file
+cache.
+
 Test the daily email/refresh job directly:
 
 ```powershell

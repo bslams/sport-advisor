@@ -341,7 +341,16 @@ async function fetchSeasonEvents(
 
     for (const day = new Date(firstDay); day <= lastDay; day.setUTCDate(day.getUTCDate() + 1)) {
       const date = day.toISOString().slice(0, 10);
-      add((await getEvents(`${base()}/eventsday.php?d=${date}&l=${tsdbLeagueId}`)).events);
+      const result = await getEvents(
+        `${base()}/eventsday.php?d=${date}&l=${tsdbLeagueId}`,
+      );
+      add(result.events);
+      if (result.limited) {
+        console.warn(
+          `[thesportsdb] stopping daily supplementation for ${tsdbLeagueId} after rate limiting`,
+        );
+        break;
+      }
     }
   }
 
