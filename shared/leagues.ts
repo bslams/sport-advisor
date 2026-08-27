@@ -230,7 +230,11 @@ export function countryFlagCode(country: string): string {
  * year and allow override via the SEASON env var.
  */
 export function currentSeason(now: Date = new Date()): number {
-  const envSeason = typeof process !== 'undefined' ? process.env?.SEASON : undefined;
-  if (envSeason) return Number(envSeason);
+  const envSeason =
+    typeof process !== 'undefined' ? process.env?.SEASON?.trim() : undefined;
+  if (envSeason) {
+    if (/^\d{4}$/.test(envSeason)) return Number(envSeason);
+    console.warn('[season] invalid SEASON; using the current calendar year');
+  }
   return now.getUTCFullYear();
 }

@@ -27,7 +27,7 @@ import { impliedForTeam } from './apiFootball.js';
 import { readTsdbLeagueEvents, writeTsdbLeagueEvents } from './cache.js';
 
 function apiKey(): string {
-  return process.env.THESPORTSDB_KEY || '123';
+  return process.env.THESPORTSDB_KEY?.trim() || '123';
 }
 const base = () => `https://www.thesportsdb.com/api/v1/json/${apiKey()}`;
 
@@ -345,13 +345,14 @@ async function fetchSeasonEvents(
     }
   }
 
-  // The public API key truncates round 400 before some completed UEFA
-  // qualifiers (for example Sabah Baku vs AGF Aarhus). The corresponding
-  // season webpage still exposes the complete round-400 table, so use it as
-  // a bounded recovery source for finished qualifier scores. We deliberately
-  // keep the detailed API/day results when the same event is already present.
+  // The JSON API can omit UEFA round-400 qualifiers (including upcoming
+  // fixtures such as Ajax vs Sion), while the corresponding public season
+  // webpage still exposes the complete table. Use that page as a bounded
+  // recovery source for both finished scores and upcoming fixtures, regardless
+  // of which API key is configured. We deliberately keep detailed API/day
+  // results when the same event is already present.
   const scheduleSlug = UEFA_SCHEDULE_SLUGS[tsdbLeagueId];
-  if (apiKey() === '123' && scheduleSlug) {
+  if (scheduleSlug) {
     const scheduleUrl =
       `https://www.thesportsdb.com/season/${tsdbLeagueId}-${scheduleSlug}/` +
       `${season}-${season + 1}&r=400`;

@@ -61,6 +61,30 @@ interface FdStandingsGroup {
   table?: FdStandingRow[];
 }
 
+function errorMessage(body: string): string {
+  if (!body) return '';
+
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (parsed && typeof parsed === 'object') {
+      const message = (parsed as { message?: unknown }).message;
+      if (typeof message === 'string' && message) return `: ${message}`;
+    }
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+  }
+
+  return '';
+}
+
+async function throwProviderError(
+  res: Response,
+  label: string,
+): Promise<never> {
+  const body = await res.text();
+  throw new Error(`${label} → ${res.status}${errorMessage(body)}`);
+}
+
 function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean | null> {
   const gh = m.score.fullTime.home ?? 0;
   const ga = m.score.fullTime.away ?? 0;
@@ -95,14 +119,21 @@ function resultsFrom(m: FdMatch, teamIsHome: boolean): Record<MetricKey, boolean
   };
 }
 
-async function fetchMatches(code: string, season: number): Promise<FdMatch[]> {
-  const key = process.env.FOOTBALL_DATA_KEY!;
-  // Try the explicit season first; if that season isn't available (404), retry
-  // without the param so football-data returns the competition's CURRENT season.
-  const urls = [
-    `${BASE}/competitions/${code}/matches?season=${season}`,
-    `${BASE}/competitions/${code}/matches`,
-  ];
+async function fetchMatches(
+  code: string,
+  season: number,
+  useCurrentEndpoint = false,
+): Promise<FdMatch[]> {
+  const key = process.env.FOOTBALL_DATA_KEY?.trim() ?? '';
+  // The unfiltered endpoint is the provider's current-season endpoint. The
+  // season filter is intended for former seasons and can reject a newly
+  // starting season before it appears in the season catalogue.
+  const urls = useCurrentEndpoint
+    ? [
+        `${BASE}/competitions/${code}/matches`,
+        `${BASE}/competitions/${code}/matches?season=${season}`,
+      ]
+    : [`${BASE}/competitions/${code}/matches?season=${season}`];
 
   for (const url of urls) {
     // Free tier allows ~10 requests/minute. Retry on 429 with backoff.
@@ -115,11 +146,19 @@ async function fetchMatches(code: string, season: number): Promise<FdMatch[]> {
         continue;
       }
       if (res.status === 404) {
-        // Season/competition not available on this plan → try next URL.
-        console.warn(`[football-data] ${code} → 404 (${url.includes('season') ? 'season unavailable, retrying current' : 'not on free tier, skipping'})`);
+        // Season/competition not available on this plan → try the next URL.
+        console.warn(
+          `[football-data] ${code} → 404 (${
+            url.includes('season')
+              ? 'season unavailable'
+              : 'current season unavailable'
+          })`,
+        );
         break;
       }
-      if (!res.ok) throw new Error(`football-data ${code} → ${res.status}`);
+      if (!res.ok) {
+        await throwProviderError(res, `football-data ${code}`);
+      }
       const json = (await res.json()) as { matches?: FdMatch[] };
       return json.matches ?? [];
     }
@@ -130,13 +169,9 @@ async function fetchMatches(code: string, season: number): Promise<FdMatch[]> {
 
 async function fetchStandings(
   code: string,
-  season: number,
 ): Promise<Map<number, number>> {
-  const key = process.env.FOOTBALL_DATA_KEY!;
-  const urls = [
-    `${BASE}/competitions/${code}/standings?season=${season}`,
-    `${BASE}/competitions/${code}/standings`,
-  ];
+  const key = process.env.FOOTBALL_DATA_KEY?.trim() ?? '';
+  const urls = [`${BASE}/competitions/${code}/standings`];
 
   for (const url of urls) {
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -149,11 +184,13 @@ async function fetchStandings(
       }
       if (res.status === 404) {
         console.warn(
-          `[football-data] ${code} standings → 404 (${url.includes('season') ? 'season unavailable, retrying current' : 'not on free tier, skipping'})`,
+          `[football-data] ${code} standings → 404 (current standings unavailable)`,
         );
         break;
       }
-      if (!res.ok) throw new Error(`football-data ${code} standings → ${res.status}`);
+      if (!res.ok) {
+        await throwProviderError(res, `football-data ${code} standings`);
+      }
 
       const json = (await res.json()) as { standings?: FdStandingsGroup[] };
       const ranks = new Map<number, number>();
@@ -206,7 +243,7 @@ export async function buildPayloadFromFootballData(
 
     let matches: FdMatch[] = [];
     try {
-      matches = await fetchMatches(code, season);
+      matches = await fetchMatches(code, season, true);
     } catch (err) {
       console.error(`[football-data] ${code} failed`, err);
       continue;
@@ -308,7 +345,7 @@ export async function buildPayloadFromFootballData(
     let standings = new Map<number, number>();
     if (rankingNeeded) {
       try {
-        standings = await fetchStandings(code, season);
+        standings = await fetchStandings(code);
       } catch (err) {
         console.warn(`[football-data] ${code} standings unavailable`, err);
       }

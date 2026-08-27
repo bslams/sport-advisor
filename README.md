@@ -105,7 +105,7 @@ Copy `.env.example` → `.env` and fill in:
 | Variable | Purpose |
 | --- | --- |
 | `API_FOOTBALL_KEY` | API-Football key (fixtures/stats). App uses mock data if empty. |
-| `SEASON` | Optional season start-year override. |
+| `SEASON` | Optional four-digit season start-year override (for example, `2026`). |
 | `FOOTBALL_DATA_KEY` | football-data.org token (current-season EU fallback). |
 | `THESPORTSDB_KEY` | TheSportsDB key for the free backup provider (defaults to `123`). |
 | `ODDS_API_KEY` | The Odds API key for market-implied Over/Under 2.5 (optional). |
@@ -131,7 +131,7 @@ Copy `.env.example` → `.env` and fill in:
 3. **Gmail App Password** — Google Account → Security → enable 2-Step
    Verification → **App passwords** → generate a 16-character password.
 4. **football-data.org** — *optional fixtures fallback* for major EU leagues (incl. Portugal Primeira Liga) plus Brazil Série A. Free tier, 10 req/min. Signup: register → get token via email → store as `FOOTBALL_DATA_KEY`.
-5. **TheSportsDB** — *free backup that fills leagues the above don't cover* (EFL Championship, EFL Cup, FA Cup, Scotland, Portugal, Switzerland, Norway, Finland, Sweden, Belgium, Mexico, Brazil, Argentina, J1, MLS, North America Leagues Cup, K-League, Chinese Super League, A-League, Thai, Saudi, Süper Lig, Champions League, Europa, Conference). Public test key `123` works with no signup; a low-cost Patreon key lifts the free-tier caps and returns full-season history. Store as `THESPORTSDB_KEY` (defaults to `123`). EFL Championship and North America Leagues Cup passed the latest-five official-source verification. EFL Cup and FA Cup are enabled with their current-season competition mappings; if no 2026-27 fixtures have started, no rows are emitted and stale prior-season matches are excluded. For all three UEFA competitions, the app supplements the free league schedule with daily event queries and the round-400 season schedule page: daily queries recover nearby fixtures, while the schedule page recovers completed qualifying matches omitted by the public API cap, even when a primary provider already supplies main-stage rows.
+5. **TheSportsDB** — *free backup that fills leagues the above don't cover* (EFL Championship, EFL Cup, FA Cup, Scotland, Portugal, Switzerland, Norway, Finland, Sweden, Belgium, Mexico, Brazil, Argentina, J1, MLS, North America Leagues Cup, K-League, Chinese Super League, A-League, Thai, Saudi, Süper Lig, Champions League, Europa, Conference). Public test key `123` works with no signup; a low-cost Patreon key lifts the free-tier caps and returns full-season history. Store as `THESPORTSDB_KEY` (defaults to `123`). EFL Championship and North America Leagues Cup passed the latest-five official-source verification. EFL Cup and FA Cup are enabled with their current-season competition mappings; if no 2026-27 fixtures have started, no rows are emitted and stale prior-season matches are excluded. For all three UEFA competitions, the app supplements the league APIs with daily event queries and the public round-400 season schedule page: daily queries recover nearby fixtures, while the schedule page recovers qualifying fixtures omitted by the JSON API, including upcoming matches and regardless of which API key is configured.
 6. **football-data.co.uk** — *free, no key or signup required.* Supplies real half-time goals (`HTHG`/`HTAG`) for **Scotland (Premiership)** and **Turkey (Süper Lig)** — the two fallback leagues TheSportsDB doesn't provide first-half scores for, so their **Score in 1st-half** / **No clean sheet 1st-half** metrics are no longer blank. It's fully self-contained: historical results come from its current-season file (`mmz4281/<season>/{SC0,T1}.csv`, current season only — no prior-season matches are blended in, so early in a new season the sample size is simply however many matches have been played so far) and the upcoming fixture from the shared `fixtures.csv`, both using identical team names. `fixtures.csv` only lists near-term fixtures, so a league is covered here only when its next match is already posted there; otherwise that league gracefully falls back to TheSportsDB (fixture present, but 1st-half metrics show "no data"). Note: its *other* "extra leagues" files (Japan, MLS, etc.) contain full-time goals only — no half-time — which is why coverage here is limited to Scotland + Turkey.
 
 UEFA qualifying fixtures are tracked separately from the main competition, so rows
@@ -178,7 +178,7 @@ Gmail ones needed to actually send mail:
 | `FOOTBALL_DATA_KEY` | football-data.org token (current-season EU data). |
 | `THESPORTSDB_KEY` | TheSportsDB key (defaults to `123` if unset). |
 | `ODDS_API_KEY` | The Odds API key (optional). |
-| `SEASON` | Optional season start-year override. |
+| `SEASON` | Optional four-digit season start-year override (for example, `2026`). |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional. If set, the run also updates the cache the website reads from (`/api/scan`), keeping the site in sync with the emailed data. |
 
 If Upstash isn't configured, the workflow persists the provider cache (notably
