@@ -213,8 +213,6 @@ export function HeadToHeadTable({
                             timeZone: 'Asia/Bangkok',
                             day: '2-digit',
                             month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
                           })}
                         </span>
                         {m.homeTeam} (Home) {m.homeGoals}:{m.awayGoals} {m.awayTeam} (Away)
