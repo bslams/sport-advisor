@@ -479,7 +479,7 @@ async function fetchSeasonEvents(
     );
   }
 
-  const allEvents = [...byId.values()];
+  const allEvents = canonicalizeTeamIds([...byId.values()]);
   // Persist whatever we gathered (even partial, if we got rate-limited) so
   // the next refresh resumes from here instead of starting over.
   await writeTsdbLeagueEvents(tsdbLeagueId, {
@@ -667,6 +667,41 @@ function syntheticTeamId(leagueId: string, name: string): string {
     hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   }
   return `-${(hash >>> 0) + 1}`;
+}
+
+function isSyntheticTeamId(id: string): boolean {
+  return /^-\d+$/.test(id);
+}
+
+/**
+ * Schedule-page recovery may only know team names, so it assigns synthetic
+ * IDs to completed qualifiers. Prefer a real provider ID whenever another
+ * event supplies one, then apply that canonical ID to every matching event.
+ */
+function canonicalizeTeamIds(events: TsdbEvent[]): TsdbEvent[] {
+  const ids = new Map<string, string>();
+  const remember = (name: string, id: string) => {
+    if (!id) return;
+    const key = normalizedTeamName(name);
+    if (!key) return;
+    const existing = ids.get(key);
+    if (!existing || (isSyntheticTeamId(existing) && !isSyntheticTeamId(id))) {
+      ids.set(key, id);
+    }
+  };
+
+  for (const event of events) {
+    remember(event.strHomeTeam, event.idHomeTeam);
+    remember(event.strAwayTeam, event.idAwayTeam);
+  }
+
+  return events.map((event) => ({
+    ...event,
+    idHomeTeam:
+      ids.get(normalizedTeamName(event.strHomeTeam)) ?? event.idHomeTeam,
+    idAwayTeam:
+      ids.get(normalizedTeamName(event.strAwayTeam)) ?? event.idAwayTeam,
+  }));
 }
 
 function resolveScheduleTeamIds(
