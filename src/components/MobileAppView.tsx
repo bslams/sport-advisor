@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ScanCriteria, ScanPayload, TeamStatRow } from '../../shared/types';
 import { MobileCriteriaPanel } from './MobileCriteriaPanel';
 import { MobileHeadToHeadCards } from './MobileHeadToHeadCards';
@@ -32,6 +33,8 @@ export function MobileAppView({
   rows,
   allRows,
 }: Props) {
+  const [showSearchResults, setShowSearchResults] = useState(true);
+
   return (
     <div className="mx-auto max-w-xl sm:max-w-2xl">
       <header>
@@ -89,7 +92,46 @@ export function MobileAppView({
 
         {!loading && active && (
           <div className="space-y-5">
-            <MobileResultsCards rows={rows} criteria={criteria} />
+            <section
+              aria-labelledby="mobile-search-results-group"
+              className="overflow-hidden rounded-2xl border border-sky-200 bg-white shadow-sm"
+            >
+              <button
+                type="button"
+                onClick={() => setShowSearchResults((visible) => !visible)}
+                aria-controls="mobile-results-content"
+                aria-expanded={showSearchResults}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-sky-200 bg-sky-50/70 p-4 text-left hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-300"
+              >
+                <span className="min-w-0">
+                  <span
+                    id="mobile-search-results-group"
+                    role="heading"
+                    aria-level={2}
+                    className="block font-semibold text-sky-950"
+                  >
+                    Search Results
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-500">
+                    {showSearchResults
+                      ? 'Hide qualifying team cards to jump to shared recommendations.'
+                      : 'Qualifying team cards are hidden.'}
+                  </span>
+                </span>
+                <span className="min-h-11 shrink-0 rounded-xl border border-sky-300 px-3 py-2 text-xs font-semibold text-sky-800">
+                  {showSearchResults ? 'Hide' : 'Show'}
+                </span>
+              </button>
+
+              <div
+                id="mobile-results-content"
+                className="p-4"
+                hidden={!showSearchResults}
+              >
+                <MobileResultsCards rows={rows} criteria={criteria} />
+              </div>
+            </section>
+
             <MobileHeadToHeadCards rows={rows} criteria={criteria} />
             <MobileHeadToHeadCards
               rows={rows}

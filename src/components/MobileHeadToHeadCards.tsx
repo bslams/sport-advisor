@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   countryFlagCode,
   formatRound,
@@ -145,6 +145,8 @@ export function MobileHeadToHeadCards({
   daysAhead = 7,
   scope = 'latest',
 }: Props) {
+  const [showCards, setShowCards] = useState(true);
+
   const pairs = useMemo(
     () =>
       buildHeadToHeadRows({
@@ -161,21 +163,59 @@ export function MobileHeadToHeadCards({
 
   const headingId =
     scope === 'season' ? 'mobile-head-to-head-season' : 'mobile-head-to-head-latest';
+  const cardsId = `${headingId}-cards`;
+  const headerClasses =
+    scope === 'season'
+      ? {
+          container: 'border-violet-200 bg-violet-50/70',
+          divider: 'border-violet-200',
+          title: 'text-violet-950',
+          button:
+            'border-violet-300 text-violet-800 hover:bg-violet-100',
+        }
+      : {
+          container: 'border-emerald-200 bg-emerald-50/70',
+          divider: 'border-emerald-200',
+          title: 'text-emerald-950',
+          button:
+            'border-emerald-300 text-emerald-800 hover:bg-emerald-100',
+        };
 
   return (
-    <section aria-labelledby={headingId}>
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 id={headingId} className="font-semibold text-slate-800">
-          Shared recommendations
-          {scope === 'season' ? ' (full current season)' : ''}
-        </h2>
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          {scope === 'season'
-            ? 'Fixtures where both teams qualify for the same metric using all current-season matches.'
-            : 'Fixtures where both opposing teams independently qualify for the same metric.'}
-        </p>
-      </div>
-      <div className="mt-3 space-y-3">
+    <section
+      aria-labelledby={headingId}
+      className={`overflow-hidden rounded-2xl border bg-white shadow-sm ${headerClasses.container}`}
+    >
+      <button
+        type="button"
+        onClick={() => setShowCards((visible) => !visible)}
+        aria-controls={cardsId}
+        aria-expanded={showCards}
+        className={`flex w-full cursor-pointer items-center justify-between gap-3 border-b p-4 text-left hover:bg-white/30 focus:outline-none focus:ring-2 focus:ring-inset ${headerClasses.divider}`}
+      >
+        <span className="min-w-0">
+          <span
+            id={headingId}
+            role="heading"
+            aria-level={2}
+            className={`block break-words font-semibold ${headerClasses.title}`}
+          >
+            Shared recommendations
+            {scope === 'season' ? ' (full current season)' : ''}
+          </span>
+          <span className="mt-1 block text-xs leading-5 text-slate-600">
+            {scope === 'season'
+              ? 'Fixtures where both teams qualify for the same metric using all current-season matches.'
+              : 'Fixtures where both opposing teams independently qualify for the same metric.'}
+          </span>
+        </span>
+        <span
+          className={`min-h-11 shrink-0 rounded-xl border px-3 py-2 text-xs font-semibold ${headerClasses.button}`}
+        >
+          {showCards ? 'Hide' : 'Show'}
+        </span>
+      </button>
+      <div id={cardsId} className="space-y-3 bg-white p-4" hidden={!showCards}>
         {pairs.map((pair) => (
           <HeadToHeadCard key={pair.fixtureId} pair={pair} />
         ))}

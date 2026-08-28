@@ -253,7 +253,9 @@ function renderMetricBadges(metrics: MetricRecommendation[]): string {
 }
 
 function teamCell(row: TeamStatRow): string {
-  return `${formatTeamWithRank(row.teamName, row.teamRank)}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${row.leagueName})</span>`;
+  return `${formatTeamWithRank(row.teamName, row.teamRank)}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${leagueCell(
+    row,
+  )})</span>`;
 }
 
 function leagueCell(row: TeamStatRow): string {

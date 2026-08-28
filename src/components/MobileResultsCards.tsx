@@ -283,7 +283,10 @@ function ResultsCard({
   );
 }
 
-export function MobileResultsCards({ rows, criteria }: Props) {
+export function MobileResultsCards({
+  rows,
+  criteria,
+}: Props) {
   const [filters, setFilters] = useState<ResultsFilters>(emptyResultsFilters);
   const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -300,11 +303,14 @@ export function MobileResultsCards({ rows, criteria }: Props) {
     });
 
   return (
-    <section aria-labelledby="mobile-results">
+    <section id="mobile-results" aria-labelledby="mobile-results-heading">
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 id="mobile-results" className="font-semibold text-slate-800">
+            <h2
+              id="mobile-results-heading"
+              className="font-semibold text-slate-800"
+            >
               Qualifying teams
             </h2>
             <p className="mt-1 text-xs text-slate-500">
