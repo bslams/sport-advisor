@@ -12,3 +12,19 @@ body {
   @apply bg-slate-50 text-slate-900 antialiased;
 }
 
+.mobile-app-shell {
+  min-width: 0;
+  min-height: 100%;
+  overflow-x: hidden;
+  padding-top: max(1rem, env(safe-area-inset-top));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  padding-left: max(1rem, env(safe-area-inset-left));
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .mobile-app-shell {
+    padding-right: max(1.5rem, env(safe-area-inset-right));
+    padding-left: max(1.5rem, env(safe-area-inset-left));
+  }
+}

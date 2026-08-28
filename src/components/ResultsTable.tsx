@@ -7,20 +7,26 @@ import {
 } from '../../shared/leagues';
 import {
   MetricKey,
-  METRIC_KEYS,
-  METRIC_LABELS,
   ScanCriteria,
   TeamStatRow,
 } from '../../shared/types';
 import {
   metricQualifies,
   MIN_RELIABLE_SAMPLE,
-  formPoints,
-  recommendedMetrics,
-  getCriteriaMetricStat,
   getMetricStat,
   aggregateMetric,
 } from '../../shared/stats';
+import {
+  COMBINED_METRIC_KEYS,
+  DISPLAY_METRIC_KEYS,
+  displayMetricLabel,
+  displayMetricStat,
+  emptyResultsFilters,
+  filterAndSortResults,
+  recommendedDisplayMetrics,
+  ResultsSortColumn,
+} from '../lib/resultsView';
+import type { CombinedMetricKey } from '../lib/resultsView';
 import { StreakDots } from './StreakDots';
 import { FormBadges } from './FormBadges';
 
@@ -29,111 +35,13 @@ interface Props {
   criteria: ScanCriteria;
 }
 
-type ColumnFilters = {
-  team: string;
-  next: string;
-  recommend: string;
-  metrics: Record<DisplayMetricKey, string>; // min % as string
-};
-
-type CombinedMetricKey =
-  | 'scoreBothH'
-  | 'noScoreBothH'
-  | 'cleanSheetBothH'
-  | 'noCleanSheetBothH';
-type DisplayMetricKey = MetricKey | CombinedMetricKey;
-
-const COMBINED_METRIC_KEYS: CombinedMetricKey[] = [
-  'scoreBothH',
-  'noScoreBothH',
-  'cleanSheetBothH',
-  'noCleanSheetBothH',
-];
-
-const COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
-  scoreBothH: 'Score both halves',
-  noScoreBothH: 'No score both halves',
-  cleanSheetBothH: 'Clean sheet both halves',
-  noCleanSheetBothH: 'No clean sheet both halves',
-};
-
-const DISPLAY_METRIC_KEYS: DisplayMetricKey[] = [
-  ...METRIC_KEYS.slice(0, METRIC_KEYS.indexOf('bttsYes')),
-  ...COMBINED_METRIC_KEYS,
-  ...METRIC_KEYS.slice(METRIC_KEYS.indexOf('bttsYes')),
-];
-
-function displayMetricLabel(key: DisplayMetricKey): string {
-  return key in COMBINED_METRIC_LABELS
-    ? COMBINED_METRIC_LABELS[key as CombinedMetricKey]
-    : METRIC_LABELS[key as MetricKey];
-}
-
-function displayMetricStat(
-  row: TeamStatRow,
-  key: DisplayMetricKey,
-  criteria: ScanCriteria,
-) {
-  if (!(key in COMBINED_METRIC_LABELS)) {
-    return getCriteriaMetricStat(row, key as MetricKey, criteria);
-  }
-
-  const sourceKeys: Record<CombinedMetricKey, [MetricKey, MetricKey]> = {
-    scoreBothH: ['score1H', 'score2H'],
-    noScoreBothH: ['noScore1H', 'noScore2H'],
-    cleanSheetBothH: ['cleanSheet1H', 'cleanSheet2H'],
-    noCleanSheetBothH: ['noCleanSheet1H', 'noCleanSheet2H'],
-  };
-  const [firstKey, secondKey] = sourceKeys[key as CombinedMetricKey];
-  const first = getCriteriaMetricStat(row, firstKey, criteria);
-  const second = getCriteriaMetricStat(row, secondKey, criteria);
-  const secondByFixture = new Map(second.history.map((match) => [match.fixtureId, match]));
-  const history = first.history.map((match) => {
-    const counterpart = secondByFixture.get(match.fixtureId);
-    return {
-      ...match,
-      hit:
-        match.hit === null || counterpart?.hit === null || counterpart === undefined
-          ? null
-          : match.hit && counterpart.hit,
-    };
-  });
-  return aggregateMetric(history, first.impliedPercent);
-}
-
-function recommendedDisplayMetrics(
-  row: TeamStatRow,
-  criteria: ScanCriteria,
-): DisplayMetricKey[] {
-  return [
-    ...recommendedMetrics(row, criteria),
-    ...COMBINED_METRIC_KEYS.filter((key) =>
-      metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold),
-    ),
-  ];
-}
-
-function emptyFilters(): ColumnFilters {
-  return {
-    team: '',
-    next: '',
-    recommend: '',
-    metrics: DISPLAY_METRIC_KEYS.reduce(
-      (acc, k) => ({ ...acc, [k]: '' }),
-      {} as Record<DisplayMetricKey, string>,
-    ),
-  };
-}
-
-type SortColumn = 'team' | 'next' | 'form' | 'recommend' | DisplayMetricKey;
-
 export function ResultsTable({ rows, criteria }: Props) {
-  const [filters, setFilters] = useState<ColumnFilters>(emptyFilters);
+  const [filters, setFilters] = useState(emptyResultsFilters);
   // Default sort stays "Next match" ascending (earliest first), same as before.
-  const [sortColumn, setSortColumn] = useState<SortColumn>('next');
+  const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
-  const toggleSort = (col: SortColumn) => {
+  const toggleSort = (col: ResultsSortColumn) => {
     if (col === sortColumn) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
@@ -142,72 +50,11 @@ export function ResultsTable({ rows, criteria }: Props) {
     }
   };
 
-  const recommendedCount = (r: TeamStatRow) =>
-    recommendedDisplayMetrics(r, criteria).length;
-
-  /** Returns a comparable value for a column, or null if the row has no data
-   * for it (nulls always sort to the end, regardless of direction). */
-  const sortValue = (r: TeamStatRow, col: SortColumn): number | string | null => {
-    if (col === 'team') return r.teamName.toLowerCase();
-    if (col === 'next') return r.nextFixture?.date ? new Date(r.nextFixture.date).getTime() : null;
-    if (col === 'form') {
-      const f = r.form ?? [];
-      return f.length > 0 ? formPoints(f) : null;
-    }
-    if (col === 'recommend') return recommendedCount(r);
-    return displayMetricStat(r, col, criteria).percent;
-  };
-
   const filtered = useMemo(() => {
-    const result = rows.filter((r) => {
-      if (
-        filters.team &&
-        !r.teamName.toLowerCase().includes(filters.team.toLowerCase()) &&
-        !r.leagueName.toLowerCase().includes(filters.team.toLowerCase())
-      )
-        return false;
-      if (filters.next) {
-        const opp = r.nextFixture?.opponent?.toLowerCase() ?? '';
-        if (!opp.includes(filters.next.toLowerCase())) return false;
-      }
-      if (
-        filters.recommend &&
-        !recommendedDisplayMetrics(r, criteria).some((k) =>
-          displayMetricLabel(k)
-            .toLowerCase()
-            .includes(filters.recommend.toLowerCase()),
-        )
-      )
-        return false;
-      for (const k of DISPLAY_METRIC_KEYS) {
-        const min = filters.metrics[k];
-        if (min !== '') {
-          const p = displayMetricStat(r, k, criteria).percent;
-          if (p === null || p < Number(min)) return false;
-        }
-      }
-      return true;
-    });
-
-    // Generic sort: rows missing a value for the chosen column always sort
-    // last, regardless of direction (keeps "no data" rows out of the way).
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return result.sort((a, b) => {
-      const va = sortValue(a, sortColumn);
-      const vb = sortValue(b, sortColumn);
-      const aMissing = va === null;
-      const bMissing = vb === null;
-      if (aMissing && bMissing) return 0;
-      if (aMissing) return 1;
-      if (bMissing) return -1;
-      if (typeof va === 'string' && typeof vb === 'string') {
-        return va.localeCompare(vb) * dir;
-      }
-      return ((va as number) - (vb as number)) * dir;
-    });
+    return filterAndSortResults(rows, criteria, filters, sortColumn, sortDir);
   }, [rows, filters, sortColumn, sortDir, criteria]);
 
-  const SortHeader = ({ col, label }: { col: SortColumn; label: string }) => (
+  const SortHeader = ({ col, label }: { col: ResultsSortColumn; label: string }) => (
     <button
       type="button"
       onClick={() => toggleSort(col)}

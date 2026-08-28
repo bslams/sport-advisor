@@ -1,0 +1,448 @@
+import { useMemo, useState } from 'react';
+import {
+  countryFlagCode,
+  formatRound,
+  formatTeamWithRank,
+  leagueById,
+} from '../../shared/leagues';
+import {
+  MetricKey,
+  ScanCriteria,
+  TeamStatRow,
+} from '../../shared/types';
+import {
+  aggregateMetric,
+  getMetricStat,
+  metricQualifies,
+  MIN_RELIABLE_SAMPLE,
+} from '../../shared/stats';
+import {
+  COMBINED_METRIC_KEYS,
+  DISPLAY_METRIC_KEYS,
+  displayMetricLabel,
+  displayMetricStat,
+  emptyResultsFilters,
+  filterAndSortResults,
+  recommendedDisplayMetrics,
+  ResultsFilters,
+  ResultsSortColumn,
+} from '../lib/resultsView';
+import type { DisplayMetricKey } from '../lib/resultsView';
+import { FormBadges } from './FormBadges';
+import { StreakDots } from './StreakDots';
+
+interface Props {
+  rows: TeamStatRow[];
+  criteria: ScanCriteria;
+}
+
+interface MetricGroup {
+  label: string;
+  keys: DisplayMetricKey[];
+}
+
+const MOBILE_METRIC_GROUPS: MetricGroup[] = [
+  {
+    label: '1st half',
+    keys: ['score1H', 'noScore1H', 'cleanSheet1H', 'noCleanSheet1H'],
+  },
+  {
+    label: '2nd half',
+    keys: ['score2H', 'noScore2H', 'cleanSheet2H', 'noCleanSheet2H'],
+  },
+  {
+    label: 'Full-time',
+    keys: ['scoreFT', 'noScoreFT', 'cleanSheetFT', 'noCleanSheetFT'],
+  },
+  {
+    label: 'Both halves',
+    keys: COMBINED_METRIC_KEYS,
+  },
+  {
+    label: 'BTTS and goals',
+    keys: ['bttsYes', 'bttsNo', 'over25', 'under25'],
+  },
+];
+
+const mobileInputClass =
+  'min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100';
+
+function formatMatchDate(date: string, withTime = true): string {
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return parsed.toLocaleString('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: 'short',
+    ...(withTime
+      ? { hour: '2-digit', minute: '2-digit' }
+      : {}),
+  });
+}
+
+function seasonStatFor(
+  row: TeamStatRow,
+  key: DisplayMetricKey,
+  criteria: ScanCriteria,
+) {
+  return COMBINED_METRIC_KEYS.includes(key as (typeof COMBINED_METRIC_KEYS)[number])
+    ? displayMetricStat(row, key, { ...criteria, lastN: NaN })
+    : getMetricStat(row.season, key as MetricKey);
+}
+
+function MetricStatRow({
+  row,
+  metricKey,
+  criteria,
+}: {
+  row: TeamStatRow;
+  metricKey: DisplayMetricKey;
+  criteria: ScanCriteria;
+}) {
+  const stat = displayMetricStat(row, metricKey, criteria);
+  const seasonStat = seasonStatFor(row, metricKey, criteria);
+  const calculatedSeasonStat = aggregateMetric(
+    seasonStat.history,
+    seasonStat.impliedPercent,
+  );
+  const thinData =
+    stat.percent !== null && stat.sampleSize < MIN_RELIABLE_SAMPLE;
+  const qualifies = metricQualifies(stat, criteria.threshold);
+  const showSeasonStat =
+    stat.percent !== null &&
+    calculatedSeasonStat.percent !== null &&
+    Number.isFinite(criteria.lastN);
+
+  return (
+    <div className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+      <span className="min-w-0 pr-2 text-sm text-slate-700">
+        {displayMetricLabel(metricKey)}
+      </span>
+      <span className="shrink-0 text-right">
+        <span
+          className={
+            stat.percent === null
+              ? 'text-slate-400'
+              : qualifies
+                ? 'font-semibold text-qualify'
+                : 'text-slate-700'
+          }
+          title={
+            thinData
+              ? `Based on only ${stat.sampleSize} match(es) of real data — treat with caution`
+              : undefined
+          }
+        >
+          {stat.percent === null ? 'no data' : `${stat.percent}%`}
+          {stat.impliedPercent !== null && (
+            <span className="ml-1 text-xs text-slate-400">
+              (mkt {stat.impliedPercent}%)
+            </span>
+          )}
+          {thinData && (
+            <span className="ml-1 text-xs text-amber-600">
+              (n={stat.sampleSize})
+            </span>
+          )}
+        </span>
+        {showSeasonStat && (
+          <span className="block text-xs text-slate-500">
+            Season: {calculatedSeasonStat.percent}%
+          </span>
+        )}
+        <span className="mt-1 block">
+          <StreakDots latest5={stat.latest5} />
+        </span>
+      </span>
+    </div>
+  );
+}
+
+function ResultsCard({
+  row,
+  criteria,
+}: {
+  row: TeamStatRow;
+  criteria: ScanCriteria;
+}) {
+  const flagCode = countryFlagCode(leagueById(row.leagueId)?.country ?? '');
+  const nextRound = formatRound(row.nextFixture?.round);
+  const recommended = recommendedDisplayMetrics(row, criteria);
+
+  return (
+    <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1 text-xs font-medium text-slate-500">
+            <span className="truncate">{row.leagueName}</span>
+            {flagCode && (
+              <img
+                src={`https://flagcdn.com/16x12/${flagCode}.png`}
+                alt=""
+                className="h-[9px] w-3 shrink-0"
+              />
+            )}
+          </p>
+          <h3 className="mt-1 break-words text-lg font-semibold text-slate-900">
+            {formatTeamWithRank(row.teamName, row.teamRank)}
+          </h3>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+            Qualifies
+          </span>
+          <FormBadges form={row.form} />
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-xl bg-slate-50 p-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Next match
+        </p>
+        {row.nextFixture ? (
+          <div className="mt-1">
+            <p className="break-words text-sm font-medium text-slate-800">
+              vs {formatTeamWithRank(
+                row.nextFixture.opponent,
+                row.nextFixture.opponentRank,
+              )}{' '}
+              <span className="text-xs font-normal text-slate-500">
+                ({row.nextFixture.home ? 'Home' : 'Away'})
+              </span>
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {formatMatchDate(row.nextFixture.date)}
+              {nextRound ? ` · round ${nextRound}` : ''}
+            </p>
+          </div>
+        ) : (
+          <p className="mt-1 text-sm text-slate-400">No upcoming fixture</p>
+        )}
+      </div>
+
+      <div className="mt-4">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Recommended
+        </p>
+        {recommended.length > 0 ? (
+          <div className="mt-2 space-y-2">
+            {recommended.map((key) => {
+              const latestStat = displayMetricStat(row, key, criteria);
+              const seasonStat = seasonStatFor(row, key, criteria);
+              return (
+                <div
+                  key={key}
+                  className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2"
+                >
+                  <p className="break-words text-sm font-semibold text-qualify">
+                    {displayMetricLabel(key)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Latest {latestStat.percent}% · Season {seasonStat.percent ?? '—'}%
+                    {latestStat.impliedPercent !== null
+                      ? ` · Market ${latestStat.impliedPercent}%`
+                      : ''}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-slate-400">—</p>
+        )}
+      </div>
+
+      <details className="mt-4 rounded-xl border border-slate-200">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+          <span>All statistics</span>
+          <span className="text-xs font-normal text-slate-400">
+            {DISPLAY_METRIC_KEYS.length} metrics
+          </span>
+        </summary>
+        <div className="space-y-4 border-t border-slate-100 p-3">
+          {MOBILE_METRIC_GROUPS.map((group) => (
+            <section key={group.label}>
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                {group.label}
+              </h4>
+              <div className="divide-y divide-slate-100">
+                {group.keys.map((key) => (
+                  <MetricStatRow
+                    key={key}
+                    row={row}
+                    metricKey={key}
+                    criteria={criteria}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      </details>
+    </article>
+  );
+}
+
+export function MobileResultsCards({ rows, criteria }: Props) {
+  const [filters, setFilters] = useState<ResultsFilters>(emptyResultsFilters);
+  const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+
+  const filtered = useMemo(
+    () => filterAndSortResults(rows, criteria, filters, sortColumn, sortDir),
+    [rows, criteria, filters, sortColumn, sortDir],
+  );
+
+  const updateMetricFilter = (key: DisplayMetricKey, value: string) =>
+    setFilters({
+      ...filters,
+      metrics: { ...filters.metrics, [key]: value },
+    });
+
+  return (
+    <section aria-labelledby="mobile-results">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="mobile-results" className="font-semibold text-slate-800">
+              Qualifying teams
+            </h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Showing {filtered.length} of {rows.length} team
+              {rows.length === 1 ? '' : 's'}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFilters(emptyResultsFilters())}
+            className="min-h-11 shrink-0 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Clear filters
+          </button>
+        </div>
+
+        <div className="mt-4 grid gap-3">
+          <label>
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Team or league
+            </span>
+            <input
+              value={filters.team}
+              onChange={(event) =>
+                setFilters({ ...filters, team: event.currentTarget.value })
+              }
+              placeholder="Search team or league"
+              className={`mt-1 ${mobileInputClass}`}
+            />
+          </label>
+          <label>
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Opponent
+            </span>
+            <input
+              value={filters.next}
+              onChange={(event) =>
+                setFilters({ ...filters, next: event.currentTarget.value })
+              }
+              placeholder="Search opponent"
+              className={`mt-1 ${mobileInputClass}`}
+            />
+          </label>
+          <label>
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Recommendation
+            </span>
+            <input
+              value={filters.recommend}
+              onChange={(event) =>
+                setFilters({
+                  ...filters,
+                  recommend: event.currentTarget.value,
+                })
+              }
+              placeholder="Search metric"
+              className={`mt-1 ${mobileInputClass}`}
+            />
+          </label>
+          <div className="grid grid-cols-[1fr_auto] items-end gap-3">
+            <label className="min-w-0">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Sort by
+              </span>
+              <select
+                value={sortColumn}
+                onChange={(event) =>
+                  setSortColumn(event.currentTarget.value as ResultsSortColumn)
+                }
+                className={`mt-1 ${mobileInputClass}`}
+              >
+                <option value="next">Next match</option>
+                <option value="team">Team</option>
+                <option value="form">Form</option>
+                <option value="recommend">Recommendations</option>
+                {DISPLAY_METRIC_KEYS.map((key) => (
+                  <option key={key} value={key}>
+                    {displayMetricLabel(key)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() =>
+                setSortDir((direction) =>
+                  direction === 'asc' ? 'desc' : 'asc',
+                )
+              }
+              aria-label={`Sort ${sortDir === 'asc' ? 'descending' : 'ascending'}`}
+              className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              {sortDir === 'asc' ? '↑' : '↓'}
+            </button>
+          </div>
+        </div>
+
+        <details className="mt-4 rounded-xl border border-slate-200">
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden">
+            <span>Metric minimum filters</span>
+            <span className="text-xs text-slate-400">Optional</span>
+          </summary>
+          <div className="grid grid-cols-2 gap-3 border-t border-slate-100 p-3">
+            {DISPLAY_METRIC_KEYS.map((key) => (
+              <label key={key} className="min-w-0">
+                <span className="block min-h-9 text-xs leading-4 text-slate-600">
+                  {displayMetricLabel(key)}
+                </span>
+                <input
+                  value={filters.metrics[key]}
+                  onChange={(event) =>
+                    updateMetricFilter(key, event.currentTarget.value)
+                  }
+                  placeholder="min %"
+                  inputMode="numeric"
+                  className={`mt-1 ${mobileInputClass}`}
+                />
+              </label>
+            ))}
+          </div>
+        </details>
+      </div>
+
+      {filtered.length > 0 ? (
+        <div className="mt-4 space-y-3">
+          {filtered.map((row) => (
+            <ResultsCard
+              key={`${row.leagueId}-${row.teamId}-${row.nextFixture?.phase ?? 'main'}`}
+              row={row}
+              criteria={criteria}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-400">
+          No teams match the current filters.
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,131 @@
+import {
+  getMetricStat,
+  isFixtureUpcomingWithinCalendarDays,
+  metricQualifies,
+  recommendedMetrics,
+} from '../../shared/stats';
+import {
+  matchBelongsToLeaguePhase,
+} from '../../shared/leagues';
+import {
+  METRIC_KEYS,
+  METRIC_LABELS,
+  ScanCriteria,
+  TeamStatRow,
+} from '../../shared/types';
+
+export type HeadToHeadScope = 'latest' | 'season';
+
+export interface HeadToHeadRow {
+  fixtureId: number;
+  leagueId: number;
+  leagueName: string;
+  home: TeamStatRow;
+  away: TeamStatRow;
+  date: string;
+  matched: string[];
+  h2h: {
+    date: string;
+    homeTeam: string;
+    awayTeam: string;
+    homeGoals: number;
+    awayGoals: number;
+  }[];
+}
+
+export function buildHeadToHeadRows({
+  rows,
+  criteria,
+  allRows,
+  daysAhead = 7,
+  scope = 'latest',
+}: {
+  rows: TeamStatRow[];
+  criteria: ScanCriteria;
+  allRows?: TeamStatRow[];
+  daysAhead?: number;
+  scope?: HeadToHeadScope;
+}): HeadToHeadRow[] {
+  const sourceRows =
+    scope === 'season' && allRows
+      ? allRows.filter(
+          (row) =>
+            isFixtureUpcomingWithinCalendarDays(
+              row.nextFixture?.date,
+              daysAhead,
+            ) &&
+            (!Number.isFinite(criteria.minMatchesPlayed) ||
+              row.seasonMatchesPlayed >= criteria.minMatchesPlayed),
+        )
+      : rows;
+  const byFixture = new Map<number, TeamStatRow[]>();
+  for (const row of sourceRows) {
+    const fixtureId = row.nextFixture?.fixtureId;
+    if (fixtureId === undefined) continue;
+    const fixtureRows = byFixture.get(fixtureId) ?? [];
+    fixtureRows.push(row);
+    byFixture.set(fixtureId, fixtureRows);
+  }
+
+  const result: HeadToHeadRow[] = [];
+  for (const [fixtureId, teamRows] of byFixture) {
+    if (teamRows.length !== 2) continue;
+    const [a, b] = teamRows;
+
+    const recommendationMetrics = (row: TeamStatRow) =>
+      scope === 'season'
+        ? METRIC_KEYS.filter(
+            (key) =>
+              criteria.enabledMetrics[key] &&
+              metricQualifies(
+                getMetricStat(row.season, key),
+                criteria.threshold,
+              ),
+          )
+        : recommendedMetrics(row, criteria);
+
+    const recA = recommendationMetrics(a);
+    const recB = recommendationMetrics(b);
+    const matched = METRIC_KEYS.filter(
+      (key) => recA.includes(key) && recB.includes(key),
+    );
+    if (matched.length === 0) continue;
+
+    const home = a.nextFixture?.home ? a : b;
+    const away = home === a ? b : a;
+    const phase = home.nextFixture?.phase ?? 'main';
+    const h2h = (home.matchLog ?? [])
+      .filter(
+        (match) =>
+          matchBelongsToLeaguePhase(home.leagueId, phase, match.phase) &&
+          ((match.homeTeam === home.teamName &&
+            match.awayTeam === away.teamName) ||
+            (match.homeTeam === away.teamName &&
+              match.awayTeam === home.teamName)),
+      )
+      .sort((x, y) => y.date.localeCompare(x.date))
+      .slice(0, 5)
+      .map((match) => ({
+        date: match.date,
+        homeTeam: match.homeTeam,
+        awayTeam: match.awayTeam,
+        homeGoals: match.homeGoals,
+        awayGoals: match.awayGoals,
+      }));
+
+    result.push({
+      fixtureId,
+      leagueId: a.leagueId,
+      leagueName: a.leagueName,
+      home,
+      away,
+      date: a.nextFixture!.date,
+      matched: matched.map((key) => METRIC_LABELS[key]),
+      h2h,
+    });
+  }
+
+  return result.sort(
+    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime(),
+  );
+}

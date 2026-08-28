@@ -42,6 +42,14 @@ A team qualifies if **any** enabled condition's hit-rate ≥ the threshold
 odds are available (Over/Under 2.5, via The Odds API), the metric must also beat
 the market-implied probability. Clearing the inputs hides all results.
 
+## Responsive layout
+
+The app uses a dedicated mobile card view below the Tailwind `lg` breakpoint
+(1024px). It is optimized for the iPhone 15 Pro Max logical viewport
+(approximately 430px portrait), with touch-friendly filters, qualifying-team
+cards, and collapsible metric/head-to-head details. At 1024px and wider, the
+existing table-based desktop view remains in use.
+
 ---
 
 ## Local development

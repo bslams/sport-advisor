@@ -1,18 +1,12 @@
 import { useMemo } from 'react';
-import { METRIC_KEYS, METRIC_LABELS, ScanCriteria, TeamStatRow } from '../../shared/types';
-import {
-  getMetricStat,
-  isFixtureUpcomingWithinCalendarDays,
-  metricQualifies,
-  recommendedMetrics,
-} from '../../shared/stats';
+import { ScanCriteria, TeamStatRow } from '../../shared/types';
 import {
   countryFlagCode,
   formatRound,
   formatTeamWithRank,
   leagueById,
-  matchBelongsToLeaguePhase,
 } from '../../shared/leagues';
+import { buildHeadToHeadRows } from '../lib/headToHead';
 
 interface Props {
   rows: TeamStatRow[];
@@ -20,17 +14,6 @@ interface Props {
   allRows?: TeamStatRow[];
   daysAhead?: number;
   scope?: 'latest' | 'season';
-}
-
-interface HeadToHeadRow {
-  fixtureId: number;
-  leagueId: number;
-  leagueName: string;
-  home: TeamStatRow;
-  away: TeamStatRow;
-  date: string;
-  matched: string[]; // METRIC_LABELS shared by both teams
-  h2h: { date: string; homeTeam: string; awayTeam: string; homeGoals: number; awayGoals: number }[];
 }
 
 /**
@@ -48,87 +31,17 @@ export function HeadToHeadTable({
   daysAhead = 7,
   scope = 'latest',
 }: Props) {
-  const pairs = useMemo(() => {
-    const sourceRows =
-      scope === 'season' && allRows
-        ? allRows.filter(
-            (r) =>
-              isFixtureUpcomingWithinCalendarDays(r.nextFixture?.date, daysAhead) &&
-              (!Number.isFinite(criteria.minMatchesPlayed) ||
-                r.seasonMatchesPlayed >= criteria.minMatchesPlayed),
-          )
-        : rows;
-    const byFixture = new Map<number, TeamStatRow[]>();
-    for (const r of sourceRows) {
-      const fixtureId = r.nextFixture?.fixtureId;
-      if (fixtureId === undefined) continue;
-      const list = byFixture.get(fixtureId) ?? [];
-      list.push(r);
-      byFixture.set(fixtureId, list);
-    }
-
-    const result: HeadToHeadRow[] = [];
-    for (const [fixtureId, teamRows] of byFixture) {
-      // Only a genuine head-to-head overlap: exactly the two opposing teams
-      // both present in the current result set.
-      if (teamRows.length !== 2) continue;
-      const [a, b] = teamRows;
-
-      const recommendationMetrics = (row: TeamStatRow) =>
-        scope === 'season'
-          ? METRIC_KEYS.filter(
-              (k) =>
-                criteria.enabledMetrics[k] &&
-                metricQualifies(
-                  getMetricStat(row.season, k),
-                  criteria.threshold,
-                ),
-            )
-          : recommendedMetrics(row, criteria);
-
-      const recA = recommendationMetrics(a);
-      const recB = recommendationMetrics(b);
-      const matched = METRIC_KEYS.filter((k) => recA.includes(k) && recB.includes(k));
-      if (matched.length === 0) continue;
-
-      const home = a.nextFixture?.home ? a : b;
-      const away = home === a ? b : a;
-
-      // Real head-to-head results: matches where these two exact teams met
-      // within this same league/competition phase (matchLog is scoped per-league),
-      // across current + previous season, latest 5 first.
-      const phase = home.nextFixture?.phase ?? 'main';
-      const h2h = (home.matchLog ?? [])
-        .filter(
-          (m) =>
-            matchBelongsToLeaguePhase(home.leagueId, phase, m.phase) &&
-            ((m.homeTeam === home.teamName && m.awayTeam === away.teamName) ||
-              (m.homeTeam === away.teamName && m.awayTeam === home.teamName)),
-        )
-        .sort((x, y) => y.date.localeCompare(x.date))
-        .slice(0, 5)
-        .map((m) => ({
-          date: m.date,
-          homeTeam: m.homeTeam,
-          awayTeam: m.awayTeam,
-          homeGoals: m.homeGoals,
-          awayGoals: m.awayGoals,
-        }));
-
-      result.push({
-        fixtureId,
-        leagueId: a.leagueId,
-        leagueName: a.leagueName,
-        home,
-        away,
-        date: a.nextFixture!.date,
-        matched: matched.map((k) => METRIC_LABELS[k]),
-        h2h,
-      });
-    }
-
-    return result.sort((x, y) => new Date(x.date).getTime() - new Date(y.date).getTime());
-  }, [rows, allRows, criteria, daysAhead, scope]);
+  const pairs = useMemo(
+    () =>
+      buildHeadToHeadRows({
+        rows,
+        criteria,
+        allRows,
+        daysAhead,
+        scope,
+      }),
+    [rows, allRows, criteria, daysAhead, scope],
+  );
 
   if (pairs.length === 0) return null;
 
