@@ -52,12 +52,17 @@ function writeFileCache(payload: ScanPayload): void {
  * subsequent daily refresh only needs to fetch the couple of NEW rounds
  * since last time, instead of re-fetching the entire season from scratch —
  * cutting daily request volume by >90% and making refreshes resilient to
- * the key's rate limit.
+ * the key's rate limit. Prior-season events used only for head-to-head
+ * history are cached separately from the current-season event list.
  */
 export interface TsdbLeagueEventsCache {
   seasonStr: string;
   lastRoundFetched: number;
   events: unknown[];
+  h2hSeasonStr?: string;
+  h2hLastRoundFetched?: number;
+  h2hComplete?: boolean;
+  h2hEvents?: unknown[];
 }
 type TsdbEventsCacheFile = Record<string, TsdbLeagueEventsCache>;
 

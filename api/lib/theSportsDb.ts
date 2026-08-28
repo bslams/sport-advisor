@@ -73,7 +73,7 @@ export const TSDB_SUPPORTED_LEAGUE_IDS = Object.keys(TSDB_LEAGUE_IDS).map(Number
 interface TsdbEvent {
   idEvent: string;
   dateEvent: string; // YYYY-MM-DD
-  strTimestamp?: string | null; // ISO with time (may be null)
+  strTimestamp?: string | null; // UTC time, often MM/DD/YYYY HH:mm:ss
   strStatus?: string | null; // "Match Finished" | "Not Started" | ...
   strSeason?: string | null; // e.g. "2026-2027" or "2026" — used to exclude stale prior-season events
   intRound?: string | number | null;
@@ -91,6 +91,11 @@ interface TsdbEvent {
 /** Season strings TheSportsDB expects, e.g. "2026-2027" then "2026". */
 function tsdbSeasons(season: number): string[] {
   return [`${season}-${season + 1}`, `${season}`];
+}
+
+/** Previous-season strings, in the same formats as the current season. */
+function tsdbPreviousSeasons(season: number): string[] {
+  return [`${season - 1}-${season}`, `${season - 1}`];
 }
 
 interface TsdbTableRow {
@@ -214,7 +219,8 @@ const UEFA_SCHEDULE_SLUGS: Record<string, string> = {
  * (nothing more to backfill) or we hit MAX_ROUNDS as a safety cap. When a
  * cached backfill already exists this normally means only the latest completed
  * round plus the next scheduled round are rechecked, while an incomplete cache
- * resumes from its last successful round.
+ * resumes from its last successful round. The previous season is fetched and
+ * cached separately for head-to-head history, never for current-season stats.
  */
 async function fetchSeasonEvents(
   tsdbLeagueId: string,
@@ -222,22 +228,47 @@ async function fetchSeasonEvents(
   now: Date,
 ): Promise<TsdbEvent[]> {
   const byId = new Map<string, TsdbEvent>();
+  const h2hById = new Map<string, TsdbEvent>();
 
-  const add = (events: TsdbEvent[] | null | undefined) => {
+  const addTo = (
+    target: Map<string, TsdbEvent>,
+    events: TsdbEvent[] | null | undefined,
+    seasonStr?: string,
+  ) => {
     for (const e of events ?? []) {
       if (!e?.idEvent) continue;
-      const existing = byId.get(e.idEvent);
-      byId.set(e.idEvent, existing ? mergeTsdbEvents(existing, e) : e);
+      const event =
+        seasonStr && !e.strSeason ? { ...e, strSeason: seasonStr } : e;
+      const existing = target.get(event.idEvent);
+      target.set(
+        event.idEvent,
+        existing ? mergeTsdbEvents(existing, event) : event,
+      );
     }
   };
+  const add = (events: TsdbEvent[] | null | undefined) => addTo(byId, events);
+  const addH2h = (
+    events: TsdbEvent[] | null | undefined,
+    seasonStr?: string,
+  ) => addTo(h2hById, events, seasonStr);
 
   // Seed from the persisted cache (see api/lib/cache.ts) so a normal daily
   // refresh only needs to fetch a couple of NEW rounds instead of redoing
   // the full round-by-round season backfill every time — this is what makes
   // refreshes resilient to the shared free key's rate limit.
   const cached = await readTsdbLeagueEvents(tsdbLeagueId);
-  const cacheMatchesSeason = cached && cached.seasonStr.startsWith(`${season}`);
-  if (cacheMatchesSeason) add(cached!.events as TsdbEvent[]);
+  const cacheMatchesSeason =
+    cached !== null && cached.seasonStr.startsWith(`${season}`);
+  if (cacheMatchesSeason) add(cached.events as TsdbEvent[]);
+
+  const previousSeasonCandidates = tsdbPreviousSeasons(season);
+  const cachedH2hSeasonStr = cached?.h2hSeasonStr;
+  const h2hCacheMatchesSeason =
+    cachedH2hSeasonStr !== undefined &&
+    previousSeasonCandidates.includes(cachedH2hSeasonStr);
+  if (h2hCacheMatchesSeason) {
+    addH2h(cached?.h2hEvents as TsdbEvent[], cachedH2hSeasonStr);
+  }
 
   // The shared free "123" key is rate-limited (HTTP 429, or a Cloudflare
   // block on very bursty traffic) — this is often caused by OTHER users of
@@ -479,13 +510,121 @@ async function fetchSeasonEvents(
     );
   }
 
-  const allEvents = canonicalizeTeamIds([...byId.values()]);
+  // The current season can be too young to contain a meeting between the two
+  // teams in an upcoming fixture (this is common for J1 and Liga MX early in
+  // their seasons). Fetch the completed previous season for H2H only. Keep it
+  // in a separate cache section so it never increases current-season stats.
+  const h2hWindowEnd = new Date(now);
+  h2hWindowEnd.setUTCDate(h2hWindowEnd.getUTCDate() + 7);
+  const hasUpcomingFixture = [...byId.values()].some((event) => {
+    if (isFinished(event)) return false;
+    const iso = eventIso(event);
+    return iso >= now.toISOString() && iso <= h2hWindowEnd.toISOString();
+  });
+
+  let h2hSeasonStr = h2hCacheMatchesSeason
+    ? cachedH2hSeasonStr
+    : undefined;
+  let h2hLastRoundFetched = h2hCacheMatchesSeason
+    ? cached?.h2hLastRoundFetched ?? 0
+    : 0;
+  let h2hComplete =
+    h2hCacheMatchesSeason && cached?.h2hComplete === true;
+  let h2hRateLimited = false;
+
+  if (hasUpcomingFixture && !h2hComplete) {
+    if (!h2hSeasonStr) {
+      for (const previousSeason of previousSeasonCandidates) {
+        const result = await getEvents(
+          `${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${previousSeason}`,
+        );
+        if (result.limited) {
+          h2hRateLimited = true;
+          break;
+        }
+        if (result.events && result.events.length > 0) {
+          h2hSeasonStr = previousSeason;
+          addH2h(result.events, previousSeason);
+          break;
+        }
+      }
+    }
+
+    if (h2hSeasonStr && !h2hRateLimited) {
+      const h2hRoundValues =
+        ROUND_VALUES_BY_LEAGUE[tsdbLeagueId] ?? STANDARD_ROUNDS;
+      const cachedH2hRoundIndex = h2hCacheMatchesSeason
+        ? h2hRoundValues.indexOf(cached?.h2hLastRoundFetched ?? 0)
+        : -1;
+      let h2hRoundIndex =
+        cachedH2hRoundIndex >= 0 ? cachedH2hRoundIndex + 1 : 0;
+      let h2hConsecutiveEmpty = 0;
+      let h2hConsecutiveLimited = 0;
+
+      while (
+        h2hRoundIndex < h2hRoundValues.length &&
+        h2hConsecutiveEmpty < 2 &&
+        h2hConsecutiveLimited < MAX_CONSECUTIVE_LIMITED
+      ) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const round = h2hRoundValues[h2hRoundIndex];
+        const result = await getEvents(
+          `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${round}&s=${h2hSeasonStr}`,
+        );
+        h2hRoundIndex++;
+
+        if (result.limited) {
+          h2hConsecutiveLimited++;
+          continue;
+        }
+        h2hConsecutiveLimited = 0;
+        if (!result.events || result.events.length === 0) {
+          h2hConsecutiveEmpty++;
+          continue;
+        }
+
+        h2hConsecutiveEmpty = 0;
+        h2hLastRoundFetched = round;
+        addH2h(result.events, h2hSeasonStr);
+      }
+
+      h2hRateLimited =
+        h2hConsecutiveLimited >= MAX_CONSECUTIVE_LIMITED;
+      h2hComplete =
+        !h2hRateLimited &&
+        (h2hRoundIndex >= h2hRoundValues.length ||
+          h2hConsecutiveEmpty >= 2);
+      if (h2hRateLimited) {
+        console.warn(
+          `[thesportsdb] league ${tsdbLeagueId}: giving up on previous-season H2H pagination after ${MAX_CONSECUTIVE_LIMITED} consecutive rate-limited rounds (resuming next refresh)`,
+        );
+      }
+    }
+  }
+
+  const canonicalEvents = canonicalizeTeamIds([
+    ...byId.values(),
+    ...h2hById.values(),
+  ]);
+  const currentEventIds = new Set(byId.keys());
+  const h2hEventIds = new Set(h2hById.keys());
+  const currentEvents = canonicalEvents.filter((event) =>
+    currentEventIds.has(event.idEvent),
+  );
+  const h2hEvents = canonicalEvents.filter((event) =>
+    h2hEventIds.has(event.idEvent),
+  );
+  const allEvents = [...currentEvents, ...h2hEvents];
   // Persist whatever we gathered (even partial, if we got rate-limited) so
   // the next refresh resumes from here instead of starting over.
   await writeTsdbLeagueEvents(tsdbLeagueId, {
     seasonStr,
     lastRoundFetched: Math.max(lastRoundFetched, cacheMatchesSeason ? cached!.lastRoundFetched : 0),
-    events: allEvents,
+    events: currentEvents,
+    h2hSeasonStr,
+    h2hLastRoundFetched,
+    h2hComplete,
+    h2hEvents,
   });
 
   return allEvents;
@@ -781,20 +920,46 @@ function isFinished(ev: TsdbEvent): boolean {
 
 function eventIso(ev: TsdbEvent): string {
   // TheSportsDB's strTimestamp is UTC but comes WITHOUT a timezone suffix
-  // (e.g. "2026-08-23 16:00:00" or "2026-08-23T16:00:00"). `new Date(...)`
-  // treats a date-time string with no offset as LOCAL server time, not UTC —
-  // on a server whose local tz isn't UTC this silently shifts the kickoff
-  // time (e.g. Turkish matches showing 16:00 instead of the correct 23:00
-  // Asia/Bangkok). Normalize to a space-free ISO string and force UTC by
-  // appending "Z" so it's parsed consistently regardless of server timezone.
+  // (e.g. "2026-08-23 16:00:00", "2026-08-23T16:00:00", or the API's
+  // "08/23/2026 16:00:00"). `new Date(...)` treats a date-time string with
+  // no offset as LOCAL server time, not UTC — on a server whose local tz
+  // isn't UTC this silently shifts the kickoff time.
   if (ev.strTimestamp) {
-    const normalized = ev.strTimestamp.trim().replace(' ', 'T');
+    const raw = ev.strTimestamp.trim();
+    const usDate = raw.match(
+      /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/,
+    );
+    if (usDate) {
+      const [, month, day, year, hour = '0', minute = '0', second = '0'] =
+        usDate;
+      return new Date(
+        Date.UTC(
+          Number(year),
+          Number(month) - 1,
+          Number(day),
+          Number(hour),
+          Number(minute),
+          Number(second),
+        ),
+      )
+        .toISOString();
+    }
+
+    const normalized = raw.replace(' ', 'T');
     const withZone = /[zZ]|[+-]\d\d:?\d\d$/.test(normalized)
       ? normalized
       : `${normalized}Z`;
-    return new Date(withZone).toISOString();
+    const parsed = new Date(withZone);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
   }
-  return new Date(`${ev.dateEvent}T00:00:00Z`).toISOString();
+
+  const dateOnly = new Date(`${ev.dateEvent}T00:00:00Z`);
+  if (Number.isNaN(dateOnly.getTime())) {
+    throw new Error(
+      `[thesportsdb] invalid event date for ${ev.idEvent}: ${ev.dateEvent}`,
+    );
+  }
+  return dateOnly.toISOString();
 }
 
 function resultsFrom(ev: TsdbEvent, teamIsHome: boolean): Record<MetricKey, boolean | null> {

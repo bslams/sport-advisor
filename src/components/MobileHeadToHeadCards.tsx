@@ -159,8 +159,6 @@ export function MobileHeadToHeadCards({
     [rows, allRows, criteria, daysAhead, scope],
   );
 
-  if (pairs.length === 0) return null;
-
   const headingId =
     scope === 'season' ? 'mobile-head-to-head-season' : 'mobile-head-to-head-latest';
   const cardsId = `${headingId}-cards`;
@@ -200,7 +198,7 @@ export function MobileHeadToHeadCards({
             aria-level={2}
             className={`block break-words font-semibold ${headerClasses.title}`}
           >
-            Shared recommendations
+            Head to head: shared recommendations
             {scope === 'season' ? ' (full current season)' : ''}
           </span>
           <span className="mt-1 block text-xs leading-5 text-slate-600">
@@ -216,9 +214,18 @@ export function MobileHeadToHeadCards({
         </span>
       </button>
       <div id={cardsId} className="space-y-3 bg-white p-4" hidden={!showCards}>
-        {pairs.map((pair) => (
-          <HeadToHeadCard key={pair.fixtureId} pair={pair} />
-        ))}
+        {pairs.length > 0 ? (
+          pairs.map((pair) => (
+            <HeadToHeadCard key={pair.fixtureId} pair={pair} />
+          ))
+        ) : (
+          <div className="rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-500">
+            <p>No upcoming head-to-head fixtures match the current filters yet.</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Both opposing teams must qualify for at least one shared metric.
+            </p>
+          </div>
+        )}
       </div>
     </section>
   );
