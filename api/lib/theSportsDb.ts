@@ -197,6 +197,7 @@ const DAILY_SUPPLEMENT_DAYS_BY_LEAGUE: Record<string, number> = {
   4480: 7, // UEFA Champions League
   4481: 7, // UEFA Europa League
   5071: 7, // UEFA Europa Conference League
+  4668: 7, // Saudi Pro League — round feeds can lag completed scores
 };
 const UEFA_SCHEDULE_SLUGS: Record<string, string> = {
   4480: 'uefa-champions-league',
@@ -359,9 +360,9 @@ async function fetchSeasonEvents(
   add((await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`)).events);
   add((await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`)).events);
 
-  // The free league schedule endpoint returns only one UEFA fixture, and the
-  // round endpoint is capped before the current qualifying matches. Fill the
-  // recent and upcoming window by day for Champions League rows.
+  // Some free feeds need day-level supplementation because the round endpoint
+  // can lag recently completed scores. Fill the recent and upcoming window by
+  // day for the configured leagues.
   const dailySupplementDays = DAILY_SUPPLEMENT_DAYS_BY_LEAGUE[tsdbLeagueId];
   if (apiKey() === '123' && dailySupplementDays !== undefined) {
     const firstDay = new Date(now);
