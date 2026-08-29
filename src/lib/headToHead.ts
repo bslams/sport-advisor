@@ -5,6 +5,7 @@ import {
   recommendedMetrics,
 } from '../../shared/stats';
 import {
+  leagueById,
   matchBelongsToLeaguePhase,
 } from '../../shared/leagues';
 import {
@@ -15,6 +16,11 @@ import {
 } from '../../shared/types';
 
 export type HeadToHeadScope = 'latest' | 'season';
+
+export function leagueCountryName(leagueId: number): string {
+  const country = leagueById(leagueId)?.country;
+  return country && country !== 'World' ? country : '';
+}
 
 export interface HeadToHeadRow {
   fixtureId: number;
@@ -103,7 +109,9 @@ export function buildHeadToHeadRows({
             (match.homeTeam === away.teamName &&
               match.awayTeam === home.teamName)),
       )
-      .sort((x, y) => y.date.localeCompare(x.date))
+      .sort(
+        (x, y) => new Date(y.date).getTime() - new Date(x.date).getTime(),
+      )
       .slice(0, 5)
       .map((match) => ({
         date: match.date,

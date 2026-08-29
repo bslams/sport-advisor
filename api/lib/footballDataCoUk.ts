@@ -36,7 +36,73 @@ const DIV_CODES: Record<number, string> = {
   203: 'T1', // Turkey Süper Lig
 };
 
+const TSDB_LEAGUE_IDS: Record<number, string> = {
+  179: '4330', // Scottish Premiership
+  203: '4339', // Turkish Süper Lig
+};
+
 export const FDCOUK_SUPPORTED_LEAGUE_IDS = Object.keys(DIV_CODES).map(Number);
+
+function normalizedTeamName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function roundLookupKey(home: string, away: string, dateIso: string): string[] {
+  const homeKey = normalizedTeamName(home);
+  const awayKey = normalizedTeamName(away);
+  const day = dateIso.slice(0, 10);
+  return [
+    `${homeKey}|${awayKey}|${day}`,
+    `${awayKey}|${homeKey}|${day}`,
+    `${homeKey}|${awayKey}`,
+    `${awayKey}|${homeKey}`,
+  ];
+}
+
+async function fetchTsdbRoundMap(
+  leagueId: number,
+  now: Date,
+): Promise<Map<string, string | number>> {
+  const tsdbLeagueId = TSDB_LEAGUE_IDS[leagueId];
+  if (!tsdbLeagueId) return new Map();
+
+  try {
+    const res = await fetchWithRateLimit(
+      `https://www.thesportsdb.com/api/v1/json/${process.env.THESPORTSDB_KEY?.trim() || '123'}/eventsnextleague.php?id=${tsdbLeagueId}`,
+    );
+    if (!res.ok) {
+      console.warn(`[football-data.co.uk] TheSportsDB round lookup failed for ${leagueId} → ${res.status}`);
+      return new Map();
+    }
+
+    const json = (await res.json()) as { events?: Array<{ strHomeTeam?: string | null; strAwayTeam?: string | null; dateEvent?: string | null; intRound?: string | number | null }> };
+    const byKey = new Map<string, string | number>();
+    const cutoff = new Date(now);
+    cutoff.setUTCDate(cutoff.getUTCDate() + 7);
+
+    for (const event of json.events ?? []) {
+      const home = event.strHomeTeam?.trim();
+      const away = event.strAwayTeam?.trim();
+      const date = event.dateEvent?.trim();
+      const round = event.intRound ?? undefined;
+      if (!home || !away || !date || round === undefined) continue;
+      const eventDate = new Date(`${date}T12:00:00Z`);
+      if (Number.isNaN(eventDate.getTime())) continue;
+      if (eventDate < now || eventDate > cutoff) continue;
+      for (const key of roundLookupKey(home, away, eventDate.toISOString())) {
+        byKey.set(key, round);
+      }
+    }
+    return byKey;
+  } catch (err) {
+    console.warn(`[football-data.co.uk] TheSportsDB round lookup failed for ${leagueId}`, err);
+    return new Map();
+  }
+}
 
 /** football-data.co.uk season folder, e.g. start year 2026 → "2627". */
 function seasonFolder(startYear: number): string {
@@ -354,13 +420,20 @@ export async function buildPayloadFromFootballDataCoUk(
     const allPlayed = [...currentPlayed].sort((a, b) => b.dateIso.localeCompare(a.dateIso));
 
     const upcoming = fixturesCsv ? parseFixtures(fixturesCsv, div) : [];
+    const roundMap = await fetchTsdbRoundMap(leagueId, now);
 
     interface TeamAgg {
       name: string;
       played: { m: Played; home: boolean }[];
       previousPlayed: { m: Played; home: boolean }[];
       matchLog: H2HMatch[];
-      next?: { fixtureId: number; date: string; opponent: string; home: boolean };
+      next?: {
+        fixtureId: number;
+        date: string;
+        opponent: string;
+        home: boolean;
+        round?: string | number;
+      };
     }
     const teams = new Map<string, TeamAgg>();
     const ensure = (name: string): TeamAgg => {
@@ -447,6 +520,9 @@ export async function buildPayloadFromFootballDataCoUk(
 
     for (const f of upcoming) {
       if (f.dateIso < fromIso || f.dateIso > toIso) continue;
+      const round =
+        roundMap.get(roundLookupKey(f.home, f.away, f.dateIso).find((key) => roundMap.has(key)) ?? '') ??
+        undefined;
       const upcomingMatch: NormalizedMatch = {
         key: `football-data-couk|${leagueId}|${season}|main|${f.id}`,
         source: 'football-data-couk',
@@ -459,6 +535,7 @@ export async function buildPayloadFromFootballDataCoUk(
         awayTeamId: synthId(`${div}|team|${f.away}`).toString(),
         homeTeam: f.home,
         awayTeam: f.away,
+        round,
         updatedAt: now.toISOString(),
       };
       upcomingMatches.push(upcomingMatch);
@@ -466,9 +543,9 @@ export async function buildPayloadFromFootballDataCoUk(
       const home = teams.get(f.home);
       const away = teams.get(f.away);
       if (home && !home.next)
-        home.next = { fixtureId: f.id, date: f.dateIso, opponent: f.away, home: true };
+        home.next = { fixtureId: f.id, date: f.dateIso, opponent: f.away, home: true, round };
       if (away && !away.next)
-        away.next = { fixtureId: f.id, date: f.dateIso, opponent: f.home, home: false };
+        away.next = { fixtureId: f.id, date: f.dateIso, opponent: f.home, home: false, round };
     }
 
     const oddsMap = await fetchLeagueOdds(leagueId);

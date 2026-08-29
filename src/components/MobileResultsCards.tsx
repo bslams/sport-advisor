@@ -16,6 +16,7 @@ import {
   metricQualifies,
   MIN_RELIABLE_SAMPLE,
 } from '../../shared/stats';
+import { leagueCountryName } from '../lib/headToHead';
 import {
   COMBINED_METRIC_KEYS,
   DISPLAY_METRIC_KEYS,
@@ -165,6 +166,7 @@ function ResultsCard({
   row: TeamStatRow;
   criteria: ScanCriteria;
 }) {
+  const leagueCountry = leagueCountryName(row.leagueId);
   const flagCode = countryFlagCode(leagueById(row.leagueId)?.country ?? '');
   const nextRound = formatRound(row.nextFixture?.round);
   const recommended = recommendedDisplayMetrics(row, criteria);
@@ -176,16 +178,28 @@ function ResultsCard({
           <p className="flex items-center gap-1 text-xs font-medium text-slate-500">
             <span className="truncate">{row.leagueName}</span>
             {flagCode && (
-              <img
-                src={`https://flagcdn.com/16x12/${flagCode}.png`}
-                alt=""
-                className="h-[9px] w-3 shrink-0"
-              />
+              <>
+                <img
+                  src={`https://flagcdn.com/16x12/${flagCode}.png`}
+                  alt=""
+                  className="h-[9px] w-3 shrink-0"
+                />
+                {leagueCountry && (
+                  <span className="text-[10px] text-slate-400">{leagueCountry}</span>
+                )}
+              </>
             )}
           </p>
-          <h3 className="mt-1 break-words text-lg font-semibold text-slate-900">
-            {formatTeamWithRank(row.teamName, row.teamRank)}
-          </h3>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h3 className="break-words text-lg font-semibold text-slate-900">
+              {formatTeamWithRank(row.teamName, row.teamRank)}
+            </h3>
+            {row.nextFixture && (
+              <span className="text-[10px] font-semibold tracking-wide text-slate-500">
+                ({row.nextFixture.home ? 'home' : 'away'})
+              </span>
+            )}
+          </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
           <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
@@ -205,10 +219,7 @@ function ResultsCard({
               vs {formatTeamWithRank(
                 row.nextFixture.opponent,
                 row.nextFixture.opponentRank,
-              )}{' '}
-              <span className="text-xs font-normal text-slate-500">
-                ({row.nextFixture.home ? 'Home' : 'Away'})
-              </span>
+              )}
             </p>
             <p className="mt-1 text-xs text-slate-500">
               {formatMatchDate(row.nextFixture.date)}

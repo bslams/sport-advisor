@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   countryFlagCode,
   formatRound,
@@ -29,6 +29,7 @@ import {
 import type { CombinedMetricKey } from '../lib/resultsView';
 import { StreakDots } from './StreakDots';
 import { FormBadges } from './FormBadges';
+import { leagueCountryName } from '../lib/headToHead';
 
 interface Props {
   rows: TeamStatRow[];
@@ -54,7 +55,7 @@ export function ResultsTable({ rows, criteria }: Props) {
     return filterAndSortResults(rows, criteria, filters, sortColumn, sortDir);
   }, [rows, filters, sortColumn, sortDir, criteria]);
 
-  const SortHeader = ({ col, label }: { col: ResultsSortColumn; label: string }) => (
+  const SortHeader = ({ col, label }: { col: ResultsSortColumn; label: ReactNode }) => (
     <button
       type="button"
       onClick={() => toggleSort(col)}
@@ -71,19 +72,17 @@ export function ResultsTable({ rows, criteria }: Props) {
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
       <table className="min-w-full border-collapse text-sm border border-slate-100">
-        <thead>
-          {/* Top grouping row: show group headings for 1H / 2H / FT and span non-metric columns */}
+        <thead className="bg-slate-100">
           <tr className="bg-slate-100 text-left">
-            <th rowSpan={2} className="sticky left-0 z-10 bg-slate-100 px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0">
+            <th rowSpan={2} className="px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
               <SortHeader col="team" label="Team" />
             </th>
-            <th rowSpan={2} className="max-w-[180px] px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">
+            <th rowSpan={2} className="max-w-[180px] px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
               <SortHeader col="next" label="Next match" />
             </th>
-            <th rowSpan={2} className="min-w-[240px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0">
-              <SortHeader col="recommend" label="Recommend (Latest/Season)" />
+            <th rowSpan={2} className="min-w-[240px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
+              <SortHeader col="recommend" label={<>Recommend<br />(Latest/Season)</>} />
             </th>
-            {/* compute column spans for groups based on METRIC_KEYS */}
             {(() => {
               const firstHalf = [
                 'score1H',
@@ -112,26 +111,28 @@ export function ResultsTable({ rows, criteria }: Props) {
               const ftCount = groupFor(fullTime as unknown as string[]);
 
               const elems: JSX.Element[] = [];
-               if (fhCount > 0) elems.push(
-                <th key="group-1h" colSpan={fhCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
-                  1st-half
-                </th>,
-              );
-              if (shCount > 0) elems.push(
-                <th key="group-2h" colSpan={shCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
-                  2nd-half
-                </th>,
-              );
-              if (ftCount > 0) elems.push(
-                <th key="group-ft" colSpan={ftCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
-                  Full-time
-                </th>,
-              );
+              if (fhCount > 0) {
+                elems.push(
+                  <th key="group-1h" colSpan={fhCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
+                    1st-half
+                  </th>,
+                );
+              }
+              if (shCount > 0) {
+                elems.push(
+                  <th key="group-2h" colSpan={shCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
+                    2nd-half
+                  </th>,
+                );
+              }
+              if (ftCount > 0) {
+                elems.push(
+                  <th key="group-ft" colSpan={ftCount} className="px-2 py-2 text-center font-semibold border-l border-slate-100 first:border-l-0">
+                    Full-time
+                  </th>,
+                );
+              }
 
-              // Any remaining metrics (not part of the three groups) should be
-              // shown as single columns in the top row so they align with the
-              // metric-level headers below. We'll render a th for each of them
-              // with rowSpan=1 (they will be skipped in the sort-header row).
               const groupedKeys = new Set<string>([
                 ...firstHalf,
                 ...secondHalf,
@@ -140,7 +141,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               DISPLAY_METRIC_KEYS.forEach((k) => {
                 if (!groupedKeys.has(k)) {
                   elems.push(
-                    <th key={`group-${k}`} rowSpan={2} className="px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0">
+                    <th key={`group-${k}`} rowSpan={2} className="px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
                       {COMBINED_METRIC_KEYS.includes(k as CombinedMetricKey) ? (
                         <SortHeader col={k} label={displayMetricLabel(k)} />
                       ) : (
@@ -153,17 +154,13 @@ export function ResultsTable({ rows, criteria }: Props) {
 
               return elems;
             })()}
-            <th rowSpan={2} className="px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">
+            <th rowSpan={2} className="px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
               <SortHeader col="form" label="Form" />
             </th>
           </tr>
 
-          {/* Metric-level sort header row (only metrics that are part of groups
-              are rendered here; non-grouped metrics were already given a
-              rowSpan=2 above). */}
-           <tr className="bg-slate-100 text-left">
+          <tr className="bg-slate-100 text-left">
             {DISPLAY_METRIC_KEYS.map((k) => {
-              // Skip metrics that were rendered as standalone headers above
               const grouped = [
                 'score1H',
                 'noScore1H',
@@ -179,47 +176,41 @@ export function ResultsTable({ rows, criteria }: Props) {
                 'noCleanSheetFT',
               ];
               if (!grouped.includes(k)) return null;
-               return (
-                 <th key={k} className="min-w-[100px] px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0">
-                   <SortHeader col={k} label={displayMetricLabel(k)} />
-                 </th>
-               );
+              return (
+                <th key={k} className="min-w-[100px] px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
+                  <SortHeader col={k} label={displayMetricLabel(k)} />
+                </th>
+              );
             })}
           </tr>
-          {/* Per-column filter row */}
-           <tr className="bg-slate-50">
-            <th className="sticky left-0 z-10 bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0">
+
+          <tr className="bg-slate-50">
+            <th className="bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0">
               <input
                 value={filters.team}
-                onChange={(e) =>
-                  setFilters({ ...filters, team: e.target.value })
-                }
+                onChange={(e) => setFilters({ ...filters, team: e.target.value })}
                 placeholder="team/league…"
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
-            <th className="px-2 py-1 border-l border-slate-100 first:border-l-0">
+            <th className="bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0">
               <input
                 value={filters.next}
-                onChange={(e) =>
-                  setFilters({ ...filters, next: e.target.value })
-                }
+                onChange={(e) => setFilters({ ...filters, next: e.target.value })}
                 placeholder="opponent…"
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
-            <th className="px-2 py-1 border-l border-slate-100 first:border-l-0">
+            <th className="bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0">
               <input
                 value={filters.recommend}
-                onChange={(e) =>
-                  setFilters({ ...filters, recommend: e.target.value })
-                }
+                onChange={(e) => setFilters({ ...filters, recommend: e.target.value })}
                 placeholder="search metric…"
                 className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
             {DISPLAY_METRIC_KEYS.map((k) => (
-              <th key={k} className="px-1.5 py-1 border-l border-slate-100 first:border-l-0">
+              <th key={k} className="bg-slate-50 px-1.5 py-1 border-l border-slate-100 first:border-l-0">
                 <input
                   value={filters.metrics[k]}
                   onChange={(e) =>
@@ -234,28 +225,43 @@ export function ResultsTable({ rows, criteria }: Props) {
                 />
               </th>
             ))}
-            <th className="px-2 py-1 border-l border-slate-100 first:border-l-0" />
+            <th className="bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0" />
           </tr>
         </thead>
         <tbody>
           {filtered.map((r) => {
+            const leagueCountry = leagueCountryName(r.leagueId);
             const flagCode = countryFlagCode(leagueById(r.leagueId)?.country ?? '');
             const nextRound = formatRound(r.nextFixture?.round);
             return (
             <tr
               key={`${r.leagueId}-${r.teamId}-${r.nextFixture?.phase ?? 'main'}`}
-              className="border-t border-slate-100 hover:bg-slate-50"
+              className="group border-t border-slate-100 hover:bg-slate-50"
             >
-              <td className="sticky left-0 z-10 bg-white px-3 py-2 align-top font-medium">
-                {formatTeamWithRank(r.teamName, r.teamRank)}{' '}
+              <td className="bg-white px-3 py-2 align-top font-medium group-hover:bg-slate-50">
+                <div className="flex flex-col gap-0.5">
+                  <span>{formatTeamWithRank(r.teamName, r.teamRank)}</span>
+                  {r.nextFixture && (
+                    <span className="text-[10px] font-normal tracking-wide text-slate-500">
+                      ({r.nextFixture.home ? 'home' : 'away'})
+                    </span>
+                  )}
+                </div>
                 <span className="text-xs font-normal text-slate-400">
                   ({r.leagueName}
                   {flagCode && (
-                    <img
-                      src={`https://flagcdn.com/16x12/${flagCode}.png`}
-                      alt=""
-                      className="ml-1 inline-block h-[9px] w-3 align-[1px]"
-                    />
+                    <>
+                      <img
+                        src={`https://flagcdn.com/16x12/${flagCode}.png`}
+                        alt=""
+                        className="ml-1 inline-block h-[9px] w-3 align-[1px]"
+                      />
+                      {leagueCountry && (
+                        <span className="ml-1 align-middle text-[10px] text-slate-400">
+                          {leagueCountry}
+                        </span>
+                      )}
+                    </>
                   )}
                   )
                 </span>
@@ -267,10 +273,7 @@ export function ResultsTable({ rows, criteria }: Props) {
                       vs {formatTeamWithRank(
                         r.nextFixture.opponent,
                         r.nextFixture.opponentRank,
-                      )}{' '}
-                      <span className="text-xs whitespace-nowrap text-slate-400">
-                        ({r.nextFixture.home ? 'Home' : 'Away'})
-                      </span>
+                      )}
                     </span>
                     <span className="text-xs whitespace-nowrap text-slate-400">
                       {new Date(r.nextFixture.date).toLocaleString('en-GB', {

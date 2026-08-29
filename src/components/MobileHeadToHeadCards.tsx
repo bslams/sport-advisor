@@ -10,6 +10,7 @@ import {
   buildHeadToHeadRows,
   HeadToHeadRow,
   HeadToHeadScope,
+  leagueCountryName,
 } from '../lib/headToHead';
 
 interface Props {
@@ -27,13 +28,48 @@ function formatMatchDate(date: string, withTime = true): string {
     timeZone: 'Asia/Bangkok',
     day: '2-digit',
     month: 'short',
+    year: 'numeric',
     ...(withTime
       ? { hour: '2-digit', minute: '2-digit' }
       : {}),
   });
 }
 
+function headToHeadSearchText(pair: HeadToHeadRow): {
+  league: string;
+  next: string;
+  recommend: string;
+  h2h: string;
+} {
+  const nextDate = formatMatchDate(pair.date);
+  const nextRound = formatRound(pair.home.nextFixture?.round);
+  const nextText = [
+    formatTeamWithRank(pair.home.teamName, pair.home.teamRank),
+    formatTeamWithRank(pair.away.teamName, pair.away.teamRank),
+    pair.home.nextFixture?.home ? 'home' : 'away',
+    nextDate,
+    nextRound ?? '',
+    pair.home.teamName,
+    pair.away.teamName,
+  ].join(' ');
+
+  const h2hText = pair.h2h
+    .map((match) => {
+      const matchDate = formatMatchDate(match.date, false);
+      return `${match.homeTeam} ${match.awayTeam} ${match.homeGoals}:${match.awayGoals} ${matchDate}`;
+    })
+    .join(' ');
+
+  return {
+    league: `${pair.leagueName} ${leagueCountryName(pair.leagueId)}`,
+    next: nextText,
+    recommend: pair.matched.join(' '),
+    h2h: h2hText,
+  };
+}
+
 function HeadToHeadCard({ pair }: { pair: HeadToHeadRow }) {
+  const leagueCountry = leagueCountryName(pair.leagueId);
   const flagCode = countryFlagCode(leagueById(pair.leagueId)?.country ?? '');
   const nextRound = formatRound(pair.home.nextFixture?.round);
 
@@ -43,11 +79,16 @@ function HeadToHeadCard({ pair }: { pair: HeadToHeadRow }) {
         <p className="flex min-w-0 items-center gap-1 text-xs font-medium text-slate-500">
           <span className="truncate">{pair.leagueName}</span>
           {flagCode && (
-            <img
-              src={`https://flagcdn.com/16x12/${flagCode}.png`}
-              alt=""
-              className="h-[9px] w-3 shrink-0"
-            />
+            <>
+              <img
+                src={`https://flagcdn.com/16x12/${flagCode}.png`}
+                alt=""
+                className="h-[9px] w-3 shrink-0"
+              />
+              {leagueCountry && (
+                <span className="text-[10px] text-slate-400">{leagueCountry}</span>
+              )}
+            </>
           )}
         </p>
         <time
@@ -146,6 +187,12 @@ export function MobileHeadToHeadCards({
   scope = 'latest',
 }: Props) {
   const [showCards, setShowCards] = useState(true);
+  const [filters, setFilters] = useState({
+    league: '',
+    next: '',
+    recommend: '',
+    h2h: '',
+  });
 
   const pairs = useMemo(
     () =>
@@ -158,6 +205,21 @@ export function MobileHeadToHeadCards({
       }),
     [rows, allRows, criteria, daysAhead, scope],
   );
+
+  const filteredPairs = useMemo(() => {
+    const matches = (text: string, query: string) =>
+      !query || text.toLowerCase().includes(query.toLowerCase());
+
+    return pairs.filter((pair) => {
+      const search = headToHeadSearchText(pair);
+      return (
+        matches(search.league, filters.league) &&
+        matches(search.next, filters.next) &&
+        matches(search.recommend, filters.recommend) &&
+        matches(search.h2h, filters.h2h)
+      );
+    });
+  }, [pairs, filters]);
 
   const headingId =
     scope === 'season' ? 'mobile-head-to-head-season' : 'mobile-head-to-head-latest';
@@ -214,8 +276,34 @@ export function MobileHeadToHeadCards({
         </span>
       </button>
       <div id={cardsId} className="space-y-3 bg-white p-4" hidden={!showCards}>
-        {pairs.length > 0 ? (
-          pairs.map((pair) => (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input
+            value={filters.league}
+            onChange={(e) => setFilters((current) => ({ ...current, league: e.target.value }))}
+            placeholder="Search league…"
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            value={filters.next}
+            onChange={(e) => setFilters((current) => ({ ...current, next: e.target.value }))}
+            placeholder="Search next match…"
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            value={filters.recommend}
+            onChange={(e) => setFilters((current) => ({ ...current, recommend: e.target.value }))}
+            placeholder="Search metric…"
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+          <input
+            value={filters.h2h}
+            onChange={(e) => setFilters((current) => ({ ...current, h2h: e.target.value }))}
+            placeholder="Search result…"
+            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+        {filteredPairs.length > 0 ? (
+          filteredPairs.map((pair) => (
             <HeadToHeadCard key={pair.fixtureId} pair={pair} />
           ))
         ) : (

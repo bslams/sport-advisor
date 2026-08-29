@@ -253,7 +253,10 @@ function renderMetricBadges(metrics: MetricRecommendation[]): string {
 }
 
 function teamCell(row: TeamStatRow): string {
-  return `${formatTeamWithRank(row.teamName, row.teamRank)}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${leagueCell(
+  const venue = row.nextFixture
+    ? ` <span style="font-size:11px;color:#6b7280;font-weight:500">(${row.nextFixture.home ? 'home' : 'away'})</span>`
+    : '';
+  return `${formatTeamWithRank(row.teamName, row.teamRank)}${venue}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${leagueCell(
     row,
   )})</span>`;
 }
@@ -280,9 +283,7 @@ function fixtureLabel(row: TeamStatRow): string {
   const roundHtml = round
     ? `<br /><span style="color:#9ca3af">round: ${round}</span>`
     : '';
-  return `vs ${formatTeamWithRank(fixture.opponent, fixture.opponentRank)} ${
-    fixture.home ? '(Home)' : '(Away)'
-  } · ${when}${roundHtml}`;
+  return `vs ${formatTeamWithRank(fixture.opponent, fixture.opponentRank)}<br /><span style="color:#6b7280">${when}</span>${roundHtml}`;
 }
 
 function headToHeadFixtureLabel(pair: HeadToHeadPair): string {

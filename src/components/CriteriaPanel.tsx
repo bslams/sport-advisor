@@ -20,7 +20,7 @@ export function CriteriaPanel({
   onDaysAheadChange,
 }: Props) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div className="sticky top-0 z-40 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-slate-700">

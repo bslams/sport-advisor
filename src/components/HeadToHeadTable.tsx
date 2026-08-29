@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ScanCriteria, TeamStatRow } from '../../shared/types';
 import {
   countryFlagCode,
@@ -6,7 +6,7 @@ import {
   formatTeamWithRank,
   leagueById,
 } from '../../shared/leagues';
-import { buildHeadToHeadRows } from '../lib/headToHead';
+import { buildHeadToHeadRows, HeadToHeadRow, leagueCountryName } from '../lib/headToHead';
 
 interface Props {
   rows: TeamStatRow[];
@@ -14,6 +14,50 @@ interface Props {
   allRows?: TeamStatRow[];
   daysAhead?: number;
   scope?: 'latest' | 'season';
+}
+
+function headToHeadSearchText(pair: HeadToHeadRow): {
+  league: string;
+  next: string;
+  recommend: string;
+  h2h: string;
+} {
+  const nextDate = new Date(pair.date).toLocaleString('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const nextRound = formatRound(pair.home.nextFixture?.round);
+  const nextText = [
+    formatTeamWithRank(pair.home.teamName, pair.home.teamRank),
+    formatTeamWithRank(pair.away.teamName, pair.away.teamRank),
+    pair.home.nextFixture?.home ? 'home' : 'away',
+    nextDate,
+    nextRound ?? '',
+    pair.home.teamName,
+    pair.away.teamName,
+  ].join(' ');
+
+  const h2hText = pair.h2h
+    .map((m) => {
+      const matchDate = new Date(m.date).toLocaleDateString('en-GB', {
+        timeZone: 'Asia/Bangkok',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      return `${m.homeTeam} ${m.awayTeam} ${m.homeGoals}:${m.awayGoals} ${matchDate}`;
+    })
+    .join(' ');
+
+  return {
+    league: `${pair.leagueName} ${leagueCountryName(pair.leagueId)}`,
+    next: nextText,
+    recommend: pair.matched.join(' '),
+    h2h: h2hText,
+  };
 }
 
 /**
@@ -31,6 +75,13 @@ export function HeadToHeadTable({
   daysAhead = 7,
   scope = 'latest',
 }: Props) {
+  const [filters, setFilters] = useState({
+    league: '',
+    next: '',
+    recommend: '',
+    h2h: '',
+  });
+
   const pairs = useMemo(
     () =>
       buildHeadToHeadRows({
@@ -42,6 +93,21 @@ export function HeadToHeadTable({
       }),
     [rows, allRows, criteria, daysAhead, scope],
   );
+
+  const filteredPairs = useMemo(() => {
+    const textMatches = (text: string, query: string) =>
+      !query || text.toLowerCase().includes(query.toLowerCase());
+
+    return pairs.filter((pair) => {
+      const searchText = headToHeadSearchText(pair);
+      return (
+        textMatches(searchText.league, filters.league) &&
+        textMatches(searchText.next, filters.next) &&
+        textMatches(searchText.recommend, filters.recommend) &&
+        textMatches(searchText.h2h, filters.h2h)
+      );
+    });
+  }, [pairs, filters]);
 
   const headingId =
     scope === 'season' ? 'head-to-head-season' : 'head-to-head-latest';
@@ -65,18 +131,53 @@ export function HeadToHeadTable({
         </h2>
         <p className="text-xs text-slate-400">{description}</p>
       </div>
-      {pairs.length > 0 ? (
-        <table className="min-w-full border-collapse text-sm border border-slate-100">
-          <thead>
-            <tr className="bg-slate-100 text-left">
-              <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">League</th>
-              <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">Next match</th>
-              <th className="min-w-[200px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Recommend</th>
-              <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Head to head result</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {pairs.map((p) => {
+      <table className="min-w-full border-collapse text-sm border border-slate-100">
+        <thead>
+          <tr className="bg-slate-100 text-left">
+            <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">League</th>
+            <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">Next match</th>
+            <th className="min-w-[200px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Recommend</th>
+            <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Head to head result</th>
+          </tr>
+          <tr className="bg-slate-50 text-left">
+            <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
+              <input
+                value={filters.league}
+                onChange={(e) => setFilters((current) => ({ ...current, league: e.target.value }))}
+                placeholder="league…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
+            <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
+              <input
+                value={filters.next}
+                onChange={(e) => setFilters((current) => ({ ...current, next: e.target.value }))}
+                placeholder="team/date…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
+            <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
+              <input
+                value={filters.recommend}
+                onChange={(e) => setFilters((current) => ({ ...current, recommend: e.target.value }))}
+                placeholder="metric…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
+            <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
+              <input
+                value={filters.h2h}
+                onChange={(e) => setFilters((current) => ({ ...current, h2h: e.target.value }))}
+                placeholder="result…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {filteredPairs.length > 0 ? (
+            filteredPairs.map((p) => {
+              const leagueCountry = leagueCountryName(p.leagueId);
               const flagCode = countryFlagCode(leagueById(p.leagueId)?.country ?? '');
               const nextRound = formatRound(p.home.nextFixture?.round);
               return (
@@ -84,11 +185,18 @@ export function HeadToHeadTable({
                   <td className="px-4 py-3 align-top text-slate-600 whitespace-nowrap border-l border-slate-100 first:border-l-0">
                     {p.leagueName}
                     {flagCode && (
-                      <img
-                        src={`https://flagcdn.com/16x12/${flagCode}.png`}
-                        alt=""
-                        className="ml-1 inline-block h-[9px] w-3 align-[1px]"
-                      />
+                      <>
+                        <img
+                          src={`https://flagcdn.com/16x12/${flagCode}.png`}
+                          alt=""
+                          className="ml-1 inline-block h-[9px] w-3 align-[1px]"
+                        />
+                        {leagueCountry && (
+                          <span className="ml-1 align-middle text-[10px] text-slate-400">
+                            {leagueCountry}
+                          </span>
+                        )}
+                      </>
                     )}
                   </td>
                   <td className="px-4 py-3 align-top whitespace-nowrap border-l border-slate-100 first:border-l-0">
@@ -130,10 +238,11 @@ export function HeadToHeadTable({
                         {p.h2h.map((m) => (
                           <span key={`${m.date}-${m.homeTeam}`}>
                             <span className="mr-1 text-slate-400">
-                              {new Date(m.date).toLocaleString('en-GB', {
+                              {new Date(m.date).toLocaleDateString('en-GB', {
                                 timeZone: 'Asia/Bangkok',
                                 day: '2-digit',
                                 month: 'short',
+                                year: 'numeric',
                               })}
                             </span>
                             {m.homeTeam} (Home) {m.homeGoals}:{m.awayGoals}{' '}
@@ -147,17 +256,19 @@ export function HeadToHeadTable({
                   </td>
                 </tr>
               );
-            })}
-          </tbody>
-        </table>
-      ) : (
-        <div className="px-4 py-6 text-sm text-slate-500">
-          <p>No upcoming head-to-head fixtures match the current filters yet.</p>
-          <p className="mt-1 text-xs text-slate-400">
-            Both opposing teams must qualify for at least one shared metric.
-          </p>
-        </div>
-      )}
+            })
+          ) : (
+            <tr>
+              <td colSpan={4} className="px-4 py-6 text-sm text-slate-500">
+                <p>No upcoming head-to-head fixtures match the current filters yet.</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Both opposing teams must qualify for at least one shared metric.
+                </p>
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
     </section>
   );
 }
