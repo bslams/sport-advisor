@@ -189,10 +189,10 @@ export function HeadToHeadTable({
                         <img
                           src={`https://flagcdn.com/16x12/${flagCode}.png`}
                           alt=""
-                          className="ml-1 inline-block h-[9px] w-3 align-[1px]"
+                          className="ml-1 inline-block h-4 w-5 align-middle drop-shadow-sm"
                         />
                         {leagueCountry && (
-                          <span className="ml-1 align-middle text-[10px] text-slate-400">
+                          <span className="ml-1 align-middle text-[11px] font-medium text-slate-400">
                             {leagueCountry}
                           </span>
                         )}

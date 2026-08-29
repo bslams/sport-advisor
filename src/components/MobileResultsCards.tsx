@@ -182,10 +182,10 @@ function ResultsCard({
                 <img
                   src={`https://flagcdn.com/16x12/${flagCode}.png`}
                   alt=""
-                  className="h-[9px] w-3 shrink-0"
+                  className="h-4 w-5 shrink-0 drop-shadow-sm"
                 />
                 {leagueCountry && (
-                  <span className="text-[10px] text-slate-400">{leagueCountry}</span>
+                  <span className="text-[11px] font-medium text-slate-400">{leagueCountry}</span>
                 )}
               </>
             )}

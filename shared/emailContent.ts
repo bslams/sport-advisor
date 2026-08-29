@@ -284,7 +284,7 @@ function leagueCell(row: TeamStatRow): string {
   const flagCode = countryFlagCode(leagueById(row.leagueId)?.country ?? '');
   return `${row.leagueName}${
     flagCode
-      ? ` <img src="https://flagcdn.com/16x12/${flagCode}.png" alt="" style="width:12px;height:9px;vertical-align:middle" />`
+      ? ` <img src="https://flagcdn.com/16x12/${flagCode}.png" alt="" style="width:16px;height:12px;vertical-align:middle;border-radius:2px;box-shadow:0 0 0 1px rgba(15,23,42,0.08)" />`
       : ''
   }`;
 }
