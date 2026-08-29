@@ -3,7 +3,7 @@
 // data for. Its main-league result files include the `HTHG,HTAG,HTR` columns
 // (unlike its "extra leagues" files, which only carry full-time goals), so we
 // use it specifically to power the "Score in 1st-half" and "No clean sheet
-// 1st-half" metrics for Scotland and Turkey — the two of our fallback leagues
+// 1st-half" metrics for Scotland, Greece and Turkey — the fallback leagues
 // it actually covers with half-time data.
 //
 // It is fully self-contained: historical results come from the season files
@@ -32,12 +32,16 @@ const BASE = 'https://www.football-data.co.uk';
 // whose main result files carry half-time goals AND that our other free
 // sources don't already cover with HT).
 const DIV_CODES: Record<number, string> = {
+  144: 'B1', // Belgium Jupiler Pro League
   179: 'SC0', // Scotland Premiership
+  197: 'G1', // Greece Super League
   203: 'T1', // Turkey Süper Lig
 };
 
 const TSDB_LEAGUE_IDS: Record<number, string> = {
+  144: '4338', // Belgian Pro League
   179: '4330', // Scottish Premiership
+  197: '4336', // Greek Super League
   203: '4339', // Turkish Süper Lig
 };
 

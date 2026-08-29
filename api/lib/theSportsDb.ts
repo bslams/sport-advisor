@@ -45,6 +45,7 @@ export const TSDB_LEAGUE_IDS: Record<number, string> = {
   61: '4334', // French Ligue 1
   135: '4332', // Italian Serie A
   179: '4330', // Scottish Premiership
+  197: '4336', // Greek Super League
   88: '4337', // Dutch Eredivisie
   98: '4633', // Japanese J1 League
   253: '4346', // American Major League Soccer
