@@ -167,9 +167,6 @@ export function ResultsTable({ rows, criteria }: Props) {
 
               return elems;
             })()}
-            <th rowSpan={2} className="px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
-              <SortHeader col="form" label="Form" />
-            </th>
           </tr>
 
           <tr className="bg-slate-100 text-left">
@@ -238,7 +235,6 @@ export function ResultsTable({ rows, criteria }: Props) {
                 />
               </th>
             ))}
-            <th className="bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0" />
           </tr>
         </thead>
         <tbody>
@@ -259,6 +255,9 @@ export function ResultsTable({ rows, criteria }: Props) {
                       ({r.nextFixture.home ? 'home' : 'away'})
                     </span>
                   )}
+                  <div className="mt-1 flex items-center gap-1 text-[10px] font-normal text-slate-500">
+                    <FormBadges form={r.form} />
+                  </div>
                 </div>
                 <span className="text-xs font-normal text-slate-400">
                   ({r.leagueName}
@@ -399,16 +398,13 @@ export function ResultsTable({ rows, criteria }: Props) {
                   </td>
                 );
               })}
-              <td className="px-3 py-2 align-top whitespace-nowrap">
-                <FormBadges form={r.form} />
-              </td>
             </tr>
             );
           })}
           {filtered.length === 0 && (
             <tr>
               <td
-                colSpan={5 + DISPLAY_METRIC_KEYS.length}
+                colSpan={3 + DISPLAY_METRIC_KEYS.length}
                 className="px-4 py-8 text-center text-slate-400"
               >
                 No teams match the current filters.
