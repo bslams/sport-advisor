@@ -5,6 +5,8 @@
 // missing or a league isn't supported, those metrics keep impliedPercent = null
 // (shown as "no data" for comparison).
 
+import { fetchWithRateLimit } from './rateLimit.js';
+
 const BASE = 'https://api.the-odds-api.com/v4';
 
 // API-Football league id → The Odds API sport key (only supported leagues).
@@ -120,7 +122,7 @@ export async function fetchLeagueOdds(
 
   try {
     const url = `${BASE}/sports/${sport}/odds?apiKey=${key}&regions=eu&markets=totals&oddsFormat=decimal`;
-    const res = await fetch(url);
+    const res = await fetchWithRateLimit(url);
     if (!res.ok) {
       console.warn(`[odds-api] ${sport} → ${res.status}`);
       return null;
@@ -137,4 +139,3 @@ export async function fetchLeagueOdds(
     return null;
   }
 }
-

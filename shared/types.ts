@@ -63,6 +63,20 @@ export type MatchOutcome = 'W' | 'D' | 'L';
 /** Competition phase used to keep UEFA qualifying and main-stage stats apart. */
 export type CompetitionPhase = 'qualification' | 'main';
 
+export type DataSource =
+  | 'api-football'
+  | 'football-data'
+  | 'football-data-couk'
+  | 'thesportsdb'
+  | 'mock';
+
+export type NormalizedMatchStatus =
+  | 'finished'
+  | 'scheduled'
+  | 'postponed'
+  | 'cancelled'
+  | 'unknown';
+
 /** A single past match outcome for one metric. */
 export interface MatchResult {
   fixtureId: number;
@@ -101,8 +115,34 @@ export interface H2HMatch {
   awayGoals: number;
 }
 
+/** Provider-neutral match record retained by the persistent cache. */
+export interface NormalizedMatch {
+  key: string;
+  source: DataSource;
+  providerMatchId: string;
+  leagueId: number;
+  season: number;
+  phase?: CompetitionPhase;
+  status: NormalizedMatchStatus;
+  date: string;
+  homeTeamId?: string;
+  awayTeamId?: string;
+  homeTeam: string;
+  awayTeam: string;
+  homeGoals?: number | null;
+  awayGoals?: number | null;
+  homeHalfTimeGoals?: number | null;
+  awayHalfTimeGoals?: number | null;
+  round?: string | number;
+  updatedAt: string;
+  homeMetricHits?: Partial<Record<MetricKey, boolean | null>>;
+  awayMetricHits?: Partial<Record<MetricKey, boolean | null>>;
+}
+
 /** A team row in the scan result (one per team-per-league). */
 export interface TeamStatRow {
+  /** Actual provider for this row when a payload combines fallback sources. */
+  dataSource?: DataSource;
   teamId: number;
   teamName: string;
   leagueId: number;
@@ -117,6 +157,10 @@ export interface TeamStatRow {
   lastN: Record<MetricKey, MetricStat>;
   /** Stats computed over the whole current season to date. */
   season: Record<MetricKey, MetricStat>;
+  /** Optional statistics for the immediately previous season. */
+  previousSeason?: Record<MetricKey, MetricStat>;
+  /** Number of matches played in the immediately previous season. */
+  previousSeasonMatchesPlayed?: number;
   /** This team's played matches (this league/competition only, current +
    * previous season where available) with actual scores, most recent first —
    * used to derive head-to-head history against a specific opponent. */
@@ -138,9 +182,13 @@ export interface TeamStatRow {
 /** Full payload returned by the /api/scan endpoint. */
 export interface ScanPayload {
   generatedAt: string; // ISO timestamp of the cached data
-  source: 'api-football' | 'football-data' | 'football-data-couk' | 'thesportsdb' | 'mock';
+  source: DataSource;
   season: number;
   rows: TeamStatRow[];
+  /** Provider-normalized current and previous-season matches for persistence. */
+  matches?: NormalizedMatch[];
+  /** All scheduled events in the next seven days, when supplied by a provider. */
+  upcomingMatches?: NormalizedMatch[];
 }
 
 /** User-provided scan criteria. */

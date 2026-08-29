@@ -1,4 +1,10 @@
-import { readPayload, writePayload } from './cache.js';
+import {
+  mergeNormalizedMatchCache,
+  readNormalizedMatchCache,
+  readPayload,
+  writeNormalizedMatchCache,
+  writePayload,
+} from './cache.js';
 import { buildPayloadFromApi, PlanRestrictedError } from './apiFootball.js';
 import { buildPayloadFromFootballData } from './footballData.js';
 import {
@@ -13,7 +19,19 @@ import {
   LEAGUE_IDS,
   UEFA_LEAGUE_IDS,
 } from '../../shared/leagues.js';
-import type { CompetitionPhase, ScanPayload, TeamStatRow } from '../../shared/types.js';
+import type {
+  CompetitionPhase,
+  DataSource,
+  ScanPayload,
+  TeamStatRow,
+} from '../../shared/types.js';
+
+function tagPayloadSource(payload: ScanPayload): ScanPayload {
+  return {
+    ...payload,
+    rows: payload.rows.map((row) => ({ ...row, dataSource: payload.source })),
+  };
+}
 
 function rowPhase(row: TeamStatRow): CompetitionPhase {
   return row.nextFixture?.phase ?? 'main';
@@ -35,12 +53,18 @@ function rowPhase(row: TeamStatRow): CompetitionPhase {
  * 5. deterministic mock data as the final fallback.
  * The Odds API enriches market-implied % when ODDS_API_KEY is set.
  */
-async function buildLive(now: Date): Promise<ScanPayload> {
+async function buildLive(
+  now: Date,
+  cachedPreviousLeagues: Partial<Record<DataSource, Set<number>>>,
+): Promise<ScanPayload> {
   let primary: ScanPayload | null = null;
 
   if (process.env.API_FOOTBALL_KEY) {
     try {
-      const payload = await buildPayloadFromApi(now);
+      const payload = await buildPayloadFromApi(
+        now,
+        cachedPreviousLeagues['api-football'],
+      );
       if (payload.rows.length > 0) primary = payload;
       else console.warn('[data] API-Football returned 0 rows; trying fallbacks');
     } catch (err) {
@@ -55,7 +79,10 @@ async function buildLive(now: Date): Promise<ScanPayload> {
   }
 
   if (!primary && process.env.FOOTBALL_DATA_KEY) {
-    const payload = await buildPayloadFromFootballData(now);
+    const payload = await buildPayloadFromFootballData(
+      now,
+      cachedPreviousLeagues['football-data'],
+    );
     if (payload.rows.length > 0) primary = payload;
     else console.warn('[data] football-data returned 0 rows; trying TheSportsDB');
   }
@@ -68,10 +95,29 @@ async function buildLive(now: Date): Promise<ScanPayload> {
   );
   if (fdcoukTargets.length > 0) {
     try {
-      const fdcouk = await buildPayloadFromFootballDataCoUk(now, fdcoukTargets);
+      const fdcouk = await buildPayloadFromFootballDataCoUk(
+        now,
+        fdcoukTargets,
+        cachedPreviousLeagues['football-data-couk'],
+      );
       if (fdcouk.rows.length > 0) {
-        if (!primary) primary = fdcouk;
-        else primary = { ...primary, rows: [...primary.rows, ...fdcouk.rows] };
+        if (!primary) primary = tagPayloadSource(fdcouk);
+        else {
+          const taggedPrimary = tagPayloadSource(primary);
+          const taggedFdcouk = tagPayloadSource(fdcouk);
+          primary = {
+            ...taggedPrimary,
+            rows: [...taggedPrimary.rows, ...taggedFdcouk.rows],
+            matches: [
+              ...(taggedPrimary.matches ?? []),
+              ...(taggedFdcouk.matches ?? []),
+            ],
+            upcomingMatches: [
+              ...(taggedPrimary.upcomingMatches ?? []),
+              ...(taggedFdcouk.upcomingMatches ?? []),
+            ],
+          };
+        }
       }
     } catch (err) {
       console.error('[data] football-data.co.uk failed', err);
@@ -94,13 +140,19 @@ async function buildLive(now: Date): Promise<ScanPayload> {
 
   if (backupLeagueIds.length > 0) {
     try {
-      const backup = await buildPayloadFromTheSportsDb(now, backupLeagueIds);
+      const backup = await buildPayloadFromTheSportsDb(
+        now,
+        backupLeagueIds,
+        cachedPreviousLeagues.thesportsdb,
+      );
       if (backup.rows.length > 0) {
-        if (!primary) return backup;
+        if (!primary) return tagPayloadSource(backup);
+        const taggedPrimary = tagPayloadSource(primary);
+        const taggedBackup = tagPayloadSource(backup);
         console.warn(
           `[data] TheSportsDB filled ${backup.rows.length} rows for ${backupLeagueIds.length} missing league/phase target(s)`,
         );
-        const backupRows = backup.rows.filter((row) => {
+        const backupRows = taggedBackup.rows.filter((row) => {
           // If the primary source already covers a UEFA league, retain only
           // TheSportsDB's qualification rows; main-stage rows stay primary.
           if (!isUefaLeague(row.leagueId)) return true;
@@ -108,8 +160,16 @@ async function buildLive(now: Date): Promise<ScanPayload> {
           return rowPhase(row) === 'qualification';
         });
         return {
-          ...primary,
-          rows: [...primary.rows, ...backupRows],
+          ...taggedPrimary,
+          rows: [...taggedPrimary.rows, ...backupRows],
+          matches: [
+            ...(taggedPrimary.matches ?? []),
+            ...(taggedBackup.matches ?? []),
+          ],
+          upcomingMatches: [
+            ...(taggedPrimary.upcomingMatches ?? []),
+            ...(taggedBackup.upcomingMatches ?? []),
+          ],
         };
       }
     } catch (err) {
@@ -136,19 +196,49 @@ export async function getPayload(): Promise<ScanPayload> {
   const cached = await readPayload();
   if (cached) return cached;
 
-
+  const normalized = await readNormalizedMatchCache();
+  if (normalized?.payload) return normalized.payload;
   return buildMockPayload(currentSeason());
 }
 
 /** Full refresh used by the daily cron. Falls back to mock if the live build fails. */
 export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   let payload: ScanPayload;
+  const cached = await readNormalizedMatchCache();
+  const previousSeason = currentSeason(now) - 1;
+  const cachedPreviousLeagues: Partial<Record<DataSource, Set<number>>> = {};
+  for (const source of [
+    'api-football',
+    'football-data',
+    'football-data-couk',
+    'thesportsdb',
+  ] as const) {
+    cachedPreviousLeagues[source] = new Set(
+      (cached?.matches ?? [])
+        .filter(
+          (match) =>
+            match.source === source &&
+            match.season === previousSeason &&
+            match.status === 'finished',
+        )
+        .map((match) => match.leagueId),
+    );
+  }
   try {
-    payload = await buildLive(now);
+    payload = await buildLive(now, cachedPreviousLeagues);
   } catch (err) {
     console.error('[data] refresh live build failed, using mock', err);
     payload = buildMockPayload(currentSeason(now));
   }
-  await writePayload(payload);
-  return payload;
+  const normalized = mergeNormalizedMatchCache(
+    await readNormalizedMatchCache(),
+    payload,
+    now,
+  );
+  const mergedPayload = normalized.payload ?? payload;
+  await Promise.all([
+    writeNormalizedMatchCache(normalized),
+    writePayload(mergedPayload),
+  ]);
+  return mergedPayload;
 }

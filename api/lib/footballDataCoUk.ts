@@ -18,11 +18,13 @@ import {
   MatchResult,
   MetricKey,
   METRIC_KEYS,
+  NormalizedMatch,
   ScanPayload,
   TeamStatRow,
 } from '../../shared/types.js';
 import { fetchLeagueOdds } from './oddsApi.js';
 import { impliedForTeam } from './apiFootball.js';
+import { fetchWithRateLimit } from './rateLimit.js';
 
 const BASE = 'https://www.football-data.co.uk';
 
@@ -57,7 +59,7 @@ function seasonStartYear(now: Date): number {
 async function fetchText(url: string): Promise<string | null> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(url);
+      const res = await fetchWithRateLimit(url);
       if (res.status === 404) return null; // season/file not published (yet)
       if (!res.ok) {
         if (attempt === 0) {
@@ -306,6 +308,7 @@ function parseFixtures(csv: Csv, div: string): Upcoming[] {
 export async function buildPayloadFromFootballDataCoUk(
   now: Date = new Date(),
   onlyLeagueIds?: number[],
+  cachedPreviousLeagues?: Set<number>,
 ): Promise<ScanPayload> {
   const season = currentSeason(now);
   const startYear = seasonStartYear(now);
@@ -323,6 +326,8 @@ export async function buildPayloadFromFootballDataCoUk(
   const fixturesCsv = fixturesCsvText ? parseCsv(fixturesCsvText) : null;
 
   const rows: TeamStatRow[] = [];
+  const matches: NormalizedMatch[] = [];
+  const upcomingMatches: NormalizedMatch[] = [];
 
   for (const [leagueIdStr, div] of entries) {
     const leagueId = Number(leagueIdStr);
@@ -336,11 +341,13 @@ export async function buildPayloadFromFootballDataCoUk(
     const currentPlayed = currentText ? parseSeasonResults(parseCsv(currentText), div) : [];
     if (currentPlayed.length === 0) continue;
 
-    // Previous season too — used only to enrich head-to-head history
-    // (matchLog), never mixed into the lastN/season metric stats above.
-    const prevText = await fetchText(
-      `${BASE}/mmz4281/${seasonFolder(startYear - 1)}/${div}.csv`,
-    );
+    // Previous season is retained separately for previous-season statistics
+    // and head-to-head history.
+    const prevText = cachedPreviousLeagues?.has(leagueId)
+      ? null
+      : await fetchText(
+          `${BASE}/mmz4281/${seasonFolder(startYear - 1)}/${div}.csv`,
+        );
     const prevPlayed = prevText ? parseSeasonResults(parseCsv(prevText), div) : [];
 
     // Most-recent first.
@@ -351,6 +358,7 @@ export async function buildPayloadFromFootballDataCoUk(
     interface TeamAgg {
       name: string;
       played: { m: Played; home: boolean }[];
+      previousPlayed: { m: Played; home: boolean }[];
       matchLog: H2HMatch[];
       next?: { fixtureId: number; date: string; opponent: string; home: boolean };
     }
@@ -358,13 +366,31 @@ export async function buildPayloadFromFootballDataCoUk(
     const ensure = (name: string): TeamAgg => {
       let t = teams.get(name);
       if (!t) {
-        t = { name, played: [], matchLog: [] };
+        t = { name, played: [], previousPlayed: [], matchLog: [] };
         teams.set(name, t);
       }
       return t;
     };
 
     for (const m of allPlayed) {
+      matches.push({
+        key: `football-data-couk|${leagueId}|${season}|main|${m.id}`,
+        source: 'football-data-couk',
+        providerMatchId: String(m.id),
+        leagueId,
+        season,
+        status: 'finished',
+        date: m.dateIso,
+        homeTeamId: synthId(`${div}|team|${m.home}`).toString(),
+        awayTeamId: synthId(`${div}|team|${m.away}`).toString(),
+        homeTeam: m.home,
+        awayTeam: m.away,
+        homeGoals: m.fthg,
+        awayGoals: m.ftag,
+        homeHalfTimeGoals: m.hthg,
+        awayHalfTimeGoals: m.htag,
+        updatedAt: now.toISOString(),
+      });
       const home = ensure(m.home);
       const away = ensure(m.away);
       home.played.push({ m, home: true });
@@ -383,6 +409,24 @@ export async function buildPayloadFromFootballDataCoUk(
     }
 
     for (const m of prevPlayed) {
+      matches.push({
+        key: `football-data-couk|${leagueId}|${season - 1}|main|${m.id}`,
+        source: 'football-data-couk',
+        providerMatchId: String(m.id),
+        leagueId,
+        season: season - 1,
+        status: 'finished',
+        date: m.dateIso,
+        homeTeamId: synthId(`${div}|team|${m.home}`).toString(),
+        awayTeamId: synthId(`${div}|team|${m.away}`).toString(),
+        homeTeam: m.home,
+        awayTeam: m.away,
+        homeGoals: m.fthg,
+        awayGoals: m.ftag,
+        homeHalfTimeGoals: m.hthg,
+        awayHalfTimeGoals: m.htag,
+        updatedAt: now.toISOString(),
+      });
       const home = teams.get(m.home);
       const away = teams.get(m.away);
       if (!home && !away) continue;
@@ -397,10 +441,28 @@ export async function buildPayloadFromFootballDataCoUk(
       };
       home?.matchLog.push(entry);
       away?.matchLog.push(entry);
+      if (home) home.previousPlayed.push({ m, home: true });
+      if (away) away.previousPlayed.push({ m, home: false });
     }
 
     for (const f of upcoming) {
       if (f.dateIso < fromIso || f.dateIso > toIso) continue;
+      const upcomingMatch: NormalizedMatch = {
+        key: `football-data-couk|${leagueId}|${season}|main|${f.id}`,
+        source: 'football-data-couk',
+        providerMatchId: String(f.id),
+        leagueId,
+        season,
+        status: 'scheduled',
+        date: f.dateIso,
+        homeTeamId: synthId(`${div}|team|${f.home}`).toString(),
+        awayTeamId: synthId(`${div}|team|${f.away}`).toString(),
+        homeTeam: f.home,
+        awayTeam: f.away,
+        updatedAt: now.toISOString(),
+      };
+      upcomingMatches.push(upcomingMatch);
+      matches.push(upcomingMatch);
       const home = teams.get(f.home);
       const away = teams.get(f.away);
       if (home && !home.next)
@@ -439,6 +501,22 @@ export async function buildPayloadFromFootballDataCoUk(
       const lastNHist = emptyHistory();
       for (const k of METRIC_KEYS) lastNHist[k] = seasonHist[k].slice(0, 10);
 
+      const previousHist = emptyHistory();
+      const previousPlayed = [...t.previousPlayed].sort((a, b) =>
+        b.m.dateIso.localeCompare(a.m.dateIso),
+      );
+      for (const { m, home } of previousPlayed) {
+        const results = resultsFrom(m, home);
+        for (const k of METRIC_KEYS) {
+          previousHist[k].push({
+            fixtureId: m.id,
+            date: m.dateIso,
+            opponent: home ? m.away : m.home,
+            hit: results[k],
+          });
+        }
+      }
+
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
       const matchLog = [...t.matchLog].sort((a, b) => b.date.localeCompare(a.date));
@@ -458,6 +536,11 @@ export async function buildPayloadFromFootballDataCoUk(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
           {} as TeamStatRow['season'],
         ),
+        previousSeason: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(previousHist[k], implied[k]) }),
+          {} as NonNullable<TeamStatRow['previousSeason']>,
+        ),
+        previousSeasonMatchesPlayed: previousPlayed.length,
         matchLog,
         nextFixture: t.next,
       });
@@ -469,5 +552,7 @@ export async function buildPayloadFromFootballDataCoUk(
     source: 'football-data-couk',
     season,
     rows,
+    matches,
+    upcomingMatches,
   };
 }

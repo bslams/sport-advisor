@@ -19,12 +19,14 @@ import {
   MatchResult,
   MetricKey,
   METRIC_KEYS,
+  NormalizedMatch,
   ScanPayload,
   TeamStatRow,
 } from '../../shared/types.js';
 import { fetchLeagueOdds } from './oddsApi.js';
 import { impliedForTeam } from './apiFootball.js';
 import { readTsdbLeagueEvents, writeTsdbLeagueEvents } from './cache.js';
+import { fetchWithRateLimit } from './rateLimit.js';
 
 function apiKey(): string {
   return process.env.THESPORTSDB_KEY?.trim() || '123';
@@ -98,6 +100,43 @@ function tsdbPreviousSeasons(season: number): string[] {
   return [`${season - 1}-${season}`, `${season - 1}`];
 }
 
+/**
+ * Argentina's provider season contains multiple tournaments with round
+ * numbering restarting at 1. Detect the latest tournament from its newest
+ * completed round-1 event instead of assuming a calendar month.
+ */
+function latestCompetitionStart(
+  tsdbLeagueId: string,
+  events: TsdbEvent[],
+  now: Date,
+): string | null {
+  if (tsdbLeagueId !== '4406') return null;
+
+  const nowIso = now.toISOString();
+  const starts = events
+    .filter((event) => {
+      const round = Number(event.intRound);
+      if (round !== 1) return false;
+      const date = eventIso(event);
+      return date <= nowIso;
+    })
+    .map((event) => eventIso(event));
+
+  if (starts.length === 0) return null;
+
+  const sortedStarts = [...new Set(starts)].sort();
+  const tournamentGapMs = 21 * 24 * 60 * 60 * 1000;
+  let latestCycleStart = sortedStarts[0];
+  let previousTime = new Date(sortedStarts[0]).getTime();
+  for (const start of sortedStarts.slice(1)) {
+    const time = new Date(start).getTime();
+    if (time - previousTime > tournamentGapMs) latestCycleStart = start;
+    previousTime = time;
+  }
+
+  return latestCycleStart;
+}
+
 interface TsdbTableRow {
   idTeam?: string | null;
   strTeam?: string | null;
@@ -112,7 +151,7 @@ async function fetchLeagueTable(
   for (const seasonValue of tsdbSeasons(season)) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const res = await fetch(
+        const res = await fetchWithRateLimit(
           `${base()}/lookuptable.php?l=${tsdbLeagueId}&s=${seasonValue}`,
         );
         if (res.status === 429 || res.status === 403) {
@@ -198,6 +237,7 @@ const DAILY_SUPPLEMENT_DAYS_BY_LEAGUE: Record<string, number> = {
   4481: 7, // UEFA Europa League
   5071: 7, // UEFA Europa Conference League
   4668: 7, // Saudi Pro League — round feeds can lag completed scores
+  4406: 7, // Argentina Liga Profesional — round feeds can lag completed scores
 };
 const UEFA_SCHEDULE_SLUGS: Record<string, string> = {
   4480: 'uefa-champions-league',
@@ -227,6 +267,7 @@ async function fetchSeasonEvents(
   tsdbLeagueId: string,
   season: number,
   now: Date,
+  skipPreviousSeason: boolean,
 ): Promise<TsdbEvent[]> {
   const byId = new Map<string, TsdbEvent>();
   const h2hById = new Map<string, TsdbEvent>();
@@ -258,8 +299,18 @@ async function fetchSeasonEvents(
   // the full round-by-round season backfill every time — this is what makes
   // refreshes resilient to the shared free key's rate limit.
   const cached = await readTsdbLeagueEvents(tsdbLeagueId);
+  const cachedCompetitionStart = latestCompetitionStart(
+    tsdbLeagueId,
+    (cached?.events as TsdbEvent[]) ?? [],
+    now,
+  );
+  const seasonKey =
+    tsdbLeagueId === '4406' && cachedCompetitionStart
+      ? `${season}:${cachedCompetitionStart.slice(0, 10)}`
+      : `${season}`;
   const cacheMatchesSeason =
-    cached !== null && cached.seasonStr.startsWith(`${season}`);
+    cached !== null &&
+    (cached.seasonKey ?? cached.seasonStr) === seasonKey;
   if (cacheMatchesSeason) add(cached.events as TsdbEvent[]);
 
   const previousSeasonCandidates = tsdbPreviousSeasons(season);
@@ -283,7 +334,7 @@ async function fetchSeasonEvents(
   const getEvents = async (url: string): Promise<{ events: TsdbEvent[] | null; limited: boolean }> => {
     for (let attempt = 0; attempt <= RATE_LIMIT_RETRIES; attempt++) {
       try {
-        const res = await fetch(url);
+        const res = await fetchWithRateLimit(url);
         if (res.status === 429 || res.status === 403) {
           if (attempt < RATE_LIMIT_RETRIES) {
             const backoffMs = 2000 * Math.pow(2, attempt); // 2s, 4s, 8s, 16s
@@ -313,7 +364,7 @@ async function fetchSeasonEvents(
   const getHtml = async (url: string): Promise<string | null> => {
     for (let attempt = 0; attempt <= RATE_LIMIT_RETRIES; attempt++) {
       try {
-        const res = await fetch(url);
+        const res = await fetchWithRateLimit(url);
         if (res.status === 429 || res.status === 403) {
           if (attempt < RATE_LIMIT_RETRIES) {
             const backoffMs = 2000 * Math.pow(2, attempt);
@@ -463,6 +514,9 @@ async function fetchSeasonEvents(
     : cachedRoundIndex >= 0
       ? cachedRoundIndex
       : 0;
+  // Argentina reuses round numbers for each tournament in the same provider
+  // season. Recheck from round 1 so a newly-started tournament is discovered.
+  if (tsdbLeagueId === '4406') roundIndex = 0;
   let lastRoundFetched = roundIndex > 0 ? roundValues[roundIndex - 1] : 0;
   let consecutiveEmpty = 0;
   let consecutiveLimited = 0;
@@ -533,7 +587,7 @@ async function fetchSeasonEvents(
     h2hCacheMatchesSeason && cached?.h2hComplete === true;
   let h2hRateLimited = false;
 
-  if (hasUpcomingFixture && !h2hComplete) {
+  if (hasUpcomingFixture && !h2hComplete && !skipPreviousSeason) {
     if (!h2hSeasonStr) {
       for (const previousSeason of previousSeasonCandidates) {
         const result = await getEvents(
@@ -609,8 +663,19 @@ async function fetchSeasonEvents(
   ]);
   const currentEventIds = new Set(byId.keys());
   const h2hEventIds = new Set(h2hById.keys());
-  const currentEvents = canonicalEvents.filter((event) =>
-    currentEventIds.has(event.idEvent),
+  const seasonStart = latestCompetitionStart(
+    tsdbLeagueId,
+    [...byId.values()],
+    now,
+  );
+  const detectedSeasonKey =
+    tsdbLeagueId === '4406' && seasonStart
+      ? `${season}:${seasonStart.slice(0, 10)}`
+      : `${season}`;
+  const currentEvents = canonicalEvents.filter(
+    (event) =>
+      currentEventIds.has(event.idEvent) &&
+      (seasonStart === null || eventIso(event) >= seasonStart),
   );
   const h2hEvents = canonicalEvents.filter((event) =>
     h2hEventIds.has(event.idEvent),
@@ -620,6 +685,7 @@ async function fetchSeasonEvents(
   // the next refresh resumes from here instead of starting over.
   await writeTsdbLeagueEvents(tsdbLeagueId, {
     seasonStr,
+    seasonKey: detectedSeasonKey,
     lastRoundFetched: Math.max(lastRoundFetched, cacheMatchesSeason ? cached!.lastRoundFetched : 0),
     events: currentEvents,
     h2hSeasonStr,
@@ -875,30 +941,28 @@ function mergeTsdbEvents(
   existing: TsdbEvent,
   incoming: TsdbEvent,
 ): TsdbEvent {
-  const existingHasScore =
-    existing.intHomeScore != null && existing.intAwayScore != null;
   const incomingHasScore =
     incoming.intHomeScore != null && incoming.intAwayScore != null;
 
   return {
     ...existing,
-    dateEvent: existing.dateEvent || incoming.dateEvent,
-    strTimestamp: existing.strTimestamp ?? incoming.strTimestamp,
+    dateEvent: incoming.dateEvent || existing.dateEvent,
+    strTimestamp: incoming.strTimestamp ?? existing.strTimestamp,
     strStatus:
-      !existingHasScore && incomingHasScore
+      incomingHasScore
         ? incoming.strStatus
         : existing.strStatus ?? incoming.strStatus,
-    strSeason: existing.strSeason ?? incoming.strSeason,
-    intRound: existing.intRound ?? incoming.intRound,
+    strSeason: incoming.strSeason ?? existing.strSeason,
+    intRound: incoming.intRound ?? existing.intRound,
     idHomeTeam: existing.idHomeTeam || incoming.idHomeTeam,
     idAwayTeam: existing.idAwayTeam || incoming.idAwayTeam,
     strHomeTeam: existing.strHomeTeam || incoming.strHomeTeam,
     strAwayTeam: existing.strAwayTeam || incoming.strAwayTeam,
-    intHomeScore: existing.intHomeScore ?? incoming.intHomeScore,
-    intAwayScore: existing.intAwayScore ?? incoming.intAwayScore,
-    intHomeScoreHT: existing.intHomeScoreHT ?? incoming.intHomeScoreHT,
-    intAwayScoreHT: existing.intAwayScoreHT ?? incoming.intAwayScoreHT,
-    eventPagePath: existing.eventPagePath ?? incoming.eventPagePath,
+    intHomeScore: incoming.intHomeScore ?? existing.intHomeScore,
+    intAwayScore: incoming.intAwayScore ?? existing.intAwayScore,
+    intHomeScoreHT: incoming.intHomeScoreHT ?? existing.intHomeScoreHT,
+    intAwayScoreHT: incoming.intAwayScoreHT ?? existing.intAwayScoreHT,
+    eventPagePath: incoming.eventPagePath ?? existing.eventPagePath,
   };
 }
 
@@ -1014,6 +1078,7 @@ function emptyHistory(): Record<MetricKey, MatchResult[]> {
 export async function buildPayloadFromTheSportsDb(
   now: Date = new Date(),
   onlyLeagueIds?: number[],
+  cachedPreviousLeagues?: Set<number>,
 ): Promise<ScanPayload> {
   const season = currentSeason(now);
   const fromIso = now.toISOString();
@@ -1022,6 +1087,8 @@ export async function buildPayloadFromTheSportsDb(
   const toIso = toDate.toISOString();
 
   const rows: TeamStatRow[] = [];
+  const matches: NormalizedMatch[] = [];
+  const upcomingMatches: NormalizedMatch[] = [];
 
   const entries = Object.entries(TSDB_LEAGUE_IDS).filter(
     ([leagueIdStr]) => !onlyLeagueIds || onlyLeagueIds.includes(Number(leagueIdStr)),
@@ -1038,13 +1105,20 @@ export async function buildPayloadFromTheSportsDb(
     const league = leagueById(leagueId);
     if (!league) continue;
 
-    const events = await fetchSeasonEvents(tsdbId, season, now);
+    const events = await fetchSeasonEvents(
+      tsdbId,
+      season,
+      now,
+      cachedPreviousLeagues?.has(leagueId),
+    );
     if (events.length === 0) continue;
+    const competitionStart = latestCompetitionStart(tsdbId, events, now);
 
     interface TeamAgg {
       id: string;
       name: string;
       played: { ev: TsdbEvent; home: boolean; phase: CompetitionPhase }[];
+      previousPlayed: { ev: TsdbEvent; home: boolean; phase: CompetitionPhase }[];
       matchLog: H2HMatch[];
       next?: {
         fixtureId: number;
@@ -1060,7 +1134,7 @@ export async function buildPayloadFromTheSportsDb(
     const ensure = (id: string, name: string): TeamAgg => {
       let t = teams.get(id);
       if (!t) {
-        t = { id, name, played: [], matchLog: [] };
+        t = { id, name, played: [], previousPlayed: [], matchLog: [] };
         teams.set(id, t);
       }
       return t;
@@ -1088,6 +1162,50 @@ export async function buildPayloadFromTheSportsDb(
       const iso = eventIso(ev);
       const phase = leaguePhaseForRound(leagueId, ev.intRound);
       if (isFinished(ev)) {
+        const eventSeason = isCurrentSeasonEvent(ev)
+          ? season
+          : seasonNumberOf(ev) === season - 1
+            ? season - 1
+            : null;
+        if (
+          eventSeason !== null &&
+          (eventSeason !== season ||
+            competitionStart === null ||
+            iso >= competitionStart)
+        ) {
+          matches.push({
+            key: `thesportsdb|${leagueId}|${eventSeason}|${phase}|${ev.idEvent}`,
+            source: 'thesportsdb',
+            providerMatchId: ev.idEvent,
+            leagueId,
+            season: eventSeason,
+            phase,
+            status: 'finished',
+            date: iso,
+            homeTeamId: ev.idHomeTeam,
+            awayTeamId: ev.idAwayTeam,
+            homeTeam: ev.strHomeTeam,
+            awayTeam: ev.strAwayTeam,
+            homeGoals:
+              ev.intHomeScore === null || ev.intHomeScore === undefined
+                ? null
+                : Number(ev.intHomeScore),
+            awayGoals:
+              ev.intAwayScore === null || ev.intAwayScore === undefined
+                ? null
+                : Number(ev.intAwayScore),
+            homeHalfTimeGoals:
+              ev.intHomeScoreHT === null || ev.intHomeScoreHT === undefined
+                ? null
+                : Number(ev.intHomeScoreHT),
+            awayHalfTimeGoals:
+              ev.intAwayScoreHT === null || ev.intAwayScoreHT === undefined
+                ? null
+                : Number(ev.intAwayScoreHT),
+            round: ev.intRound ?? undefined,
+            updatedAt: now.toISOString(),
+          });
+        }
         // matchLog keeps ALL finished events from this league (current +
         // whatever prior-season history the feed returned) — used only for
         // head-to-head display, scoped to this one tournament/league.
@@ -1102,10 +1220,32 @@ export async function buildPayloadFromTheSportsDb(
           awayGoals: Number(ev.intAwayScore ?? 0),
         });
         away.matchLog.push(home.matchLog[home.matchLog.length - 1]);
-        if (!isCurrentSeasonEvent(ev)) continue;
-        home.played.push({ ev, home: true, phase });
-        away.played.push({ ev, home: false, phase });
+        if (isCurrentSeasonEvent(ev)) {
+          home.played.push({ ev, home: true, phase });
+          away.played.push({ ev, home: false, phase });
+        } else if (ev.strSeason && seasonNumberOf(ev) === season - 1) {
+          home.previousPlayed.push({ ev, home: true, phase });
+          away.previousPlayed.push({ ev, home: false, phase });
+        }
       } else if (iso >= fromIso && iso <= toIso) {
+        const upcomingMatch: NormalizedMatch = {
+          key: `thesportsdb|${leagueId}|${season}|${phase}|${ev.idEvent}`,
+          source: 'thesportsdb',
+          providerMatchId: ev.idEvent,
+          leagueId,
+          season,
+          phase,
+          status: 'scheduled',
+          date: iso,
+          homeTeamId: ev.idHomeTeam,
+          awayTeamId: ev.idAwayTeam,
+          homeTeam: ev.strHomeTeam,
+          awayTeam: ev.strAwayTeam,
+          round: ev.intRound ?? undefined,
+          updatedAt: now.toISOString(),
+        };
+        matches.push(upcomingMatch);
+        upcomingMatches.push(upcomingMatch);
         const homeNext = {
           fixtureId: Number(ev.idEvent),
           date: iso,
@@ -1172,6 +1312,22 @@ export async function buildPayloadFromTheSportsDb(
       const lastNHist = emptyHistory();
       for (const k of METRIC_KEYS) lastNHist[k] = seasonHist[k].slice(0, 10);
 
+      const previousPhasePlayed = t.previousPlayed
+        .filter((match) => match.phase === phase)
+        .sort((a, b) => eventIso(b.ev).localeCompare(eventIso(a.ev)));
+      const previousHist = emptyHistory();
+      for (const { ev, home } of previousPhasePlayed) {
+        const results = resultsFrom(ev, home);
+        for (const k of METRIC_KEYS) {
+          previousHist[k].push({
+            fixtureId: Number(ev.idEvent),
+            date: eventIso(ev),
+            opponent: home ? ev.strAwayTeam : ev.strHomeTeam,
+            hit: results[k],
+          });
+        }
+      }
+
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
       const matchLog = [...t.matchLog]
@@ -1208,6 +1364,11 @@ export async function buildPayloadFromTheSportsDb(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
           {} as TeamStatRow['season'],
         ),
+        previousSeason: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(previousHist[k], implied[k]) }),
+          {} as NonNullable<TeamStatRow['previousSeason']>,
+        ),
+        previousSeasonMatchesPlayed: previousPhasePlayed.length,
         matchLog,
         nextFixture: {
           fixtureId: t.next.fixtureId,
@@ -1227,5 +1388,7 @@ export async function buildPayloadFromTheSportsDb(
     source: 'thesportsdb',
     season,
     rows,
+    matches,
+    upcomingMatches,
   };
 }

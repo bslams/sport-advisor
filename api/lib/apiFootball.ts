@@ -13,10 +13,12 @@ import {
   MatchResult,
   MetricKey,
   METRIC_KEYS,
+  NormalizedMatch,
   ScanPayload,
   TeamStatRow,
 } from '../../shared/types.js';
 import { fetchLeagueOdds, normalizeTeam, FixtureOdds } from './oddsApi.js';
+import { fetchWithRateLimit } from './rateLimit.js';
 
 /** Market-implied % per metric for a team's upcoming fixture (null if none). */
 export function impliedForTeam(
@@ -63,7 +65,7 @@ export class PlanRestrictedError extends Error {}
 async function apiGet(path: string): Promise<any> {
   const key = process.env.API_FOOTBALL_KEY;
   if (!key) throw new Error('API_FOOTBALL_KEY not set');
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await fetchWithRateLimit(`${BASE}${path}`, {
     headers: { 'x-apisports-key': key },
   });
   if (!res.ok) throw new Error(`API-Football ${path} → ${res.status}`);
@@ -165,7 +167,10 @@ function emptyHistory(): Record<MetricKey, MatchResult[]> {
 }
 
 /** Fetch the full current-season dataset for all configured leagues. */
-export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanPayload> {
+export async function buildPayloadFromApi(
+  now: Date = new Date(),
+  cachedPreviousLeagues?: Set<number>,
+): Promise<ScanPayload> {
   const season = currentSeason(now);
   const from = ymd(now);
   const toDate = new Date(now);
@@ -173,6 +178,8 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
   const to = ymd(toDate);
 
   const rows: TeamStatRow[] = [];
+  const matches: NormalizedMatch[] = [];
+  const upcomingMatches: NormalizedMatch[] = [];
 
   for (const league of LEAGUES) {
     // 1 request: all season fixtures (finished + scheduled) for this league.
@@ -185,14 +192,15 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       continue;
     }
 
-    // Previous season's finished fixtures too — only used to enrich
-    // head-to-head history (matchLog) when a new season hasn't produced
-    // enough meetings yet; NOT mixed into the lastN/season metric stats.
+    // Previous season's finished fixtures are retained separately for
+    // previous-season statistics and head-to-head history.
     let prevFixtures: ApiFixture[] = [];
-    try {
-      prevFixtures = await apiGet(`/fixtures?league=${league.id}&season=${season - 1}`);
-    } catch (err) {
-      console.warn(`[api-football] league ${league.id} previous-season fixtures failed`, err);
+    if (!cachedPreviousLeagues?.has(league.id)) {
+      try {
+        prevFixtures = await apiGet(`/fixtures?league=${league.id}&season=${season - 1}`);
+      } catch (err) {
+        console.warn(`[api-football] league ${league.id} previous-season fixtures failed`, err);
+      }
     }
 
     // Optional: market-implied odds for this league (The Odds API).
@@ -203,6 +211,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       id: number;
       name: string;
       played: { fx: ApiFixture; home: boolean; phase: CompetitionPhase }[];
+      previousPlayed: { fx: ApiFixture; home: boolean; phase: CompetitionPhase }[];
       matchLog: H2HMatch[];
       next?: {
         fixtureId: number;
@@ -219,7 +228,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
     const ensure = (id: number, name: string): TeamAgg => {
       let t = teams.get(id);
       if (!t) {
-        t = { id, name, played: [], matchLog: [] };
+        t = { id, name, played: [], previousPlayed: [], matchLog: [] };
         teams.set(id, t);
       }
       return t;
@@ -233,6 +242,26 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       const phase = leaguePhaseForRound(league.id, fx.league?.round);
 
       if (FINISHED.has(status)) {
+        matches.push({
+          key: `api-football|${league.id}|${season}|${phase}|${fx.fixture.id}`,
+          source: 'api-football',
+          providerMatchId: String(fx.fixture.id),
+          leagueId: league.id,
+          season,
+          phase,
+          status: 'finished',
+          date,
+          homeTeamId: String(fx.teams.home.id),
+          awayTeamId: String(fx.teams.away.id),
+          homeTeam: fx.teams.home.name,
+          awayTeam: fx.teams.away.name,
+          homeGoals: fx.goals.home,
+          awayGoals: fx.goals.away,
+          homeHalfTimeGoals: fx.score.halftime.home,
+          awayHalfTimeGoals: fx.score.halftime.away,
+          round: fx.league?.round ?? undefined,
+          updatedAt: now.toISOString(),
+        });
         home.played.push({ fx, home: true, phase });
         away.played.push({ fx, home: false, phase });
         const entry: H2HMatch = {
@@ -248,6 +277,38 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
         home.matchLog.push(entry);
         away.matchLog.push(entry);
       } else if (date >= `${from}` && date <= `${to}T23:59:59Z`) {
+        matches.push({
+          key: `api-football|${league.id}|${season}|${phase}|${fx.fixture.id}`,
+          source: 'api-football',
+          providerMatchId: String(fx.fixture.id),
+          leagueId: league.id,
+          season,
+          phase,
+          status: 'scheduled',
+          date,
+          homeTeamId: String(fx.teams.home.id),
+          awayTeamId: String(fx.teams.away.id),
+          homeTeam: fx.teams.home.name,
+          awayTeam: fx.teams.away.name,
+          round: fx.league?.round ?? undefined,
+          updatedAt: now.toISOString(),
+        });
+        upcomingMatches.push({
+          key: `api-football|${league.id}|${season}|${phase}|${fx.fixture.id}`,
+          source: 'api-football',
+          providerMatchId: String(fx.fixture.id),
+          leagueId: league.id,
+          season,
+          phase,
+          status: 'scheduled',
+          date,
+          homeTeamId: String(fx.teams.home.id),
+          awayTeamId: String(fx.teams.away.id),
+          homeTeam: fx.teams.home.name,
+          awayTeam: fx.teams.away.name,
+          round: fx.league?.round ?? undefined,
+          updatedAt: now.toISOString(),
+        });
         const homeNext = {
           fixtureId: fx.fixture.id,
           date,
@@ -275,6 +336,27 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
     // lastN/season metric stats strictly current-season, per earlier fix).
     for (const fx of prevFixtures) {
       if (!FINISHED.has(fx.fixture.status.short)) continue;
+      const phase = leaguePhaseForRound(league.id, fx.league?.round);
+      matches.push({
+        key: `api-football|${league.id}|${season - 1}|${phase}|${fx.fixture.id}`,
+        source: 'api-football',
+        providerMatchId: String(fx.fixture.id),
+        leagueId: league.id,
+        season: season - 1,
+        phase,
+        status: 'finished',
+        date: fx.fixture.date,
+        homeTeamId: String(fx.teams.home.id),
+        awayTeamId: String(fx.teams.away.id),
+        homeTeam: fx.teams.home.name,
+        awayTeam: fx.teams.away.name,
+        homeGoals: fx.goals.home,
+        awayGoals: fx.goals.away,
+        homeHalfTimeGoals: fx.score.halftime.home,
+        awayHalfTimeGoals: fx.score.halftime.away,
+        round: fx.league?.round ?? undefined,
+        updatedAt: now.toISOString(),
+      });
       const home = teams.get(fx.teams.home.id);
       const away = teams.get(fx.teams.away.id);
       // Only attach to teams that are actually in this league's current
@@ -292,6 +374,8 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       };
       home?.matchLog.push(entry);
       away?.matchLog.push(entry);
+      if (home) home.previousPlayed.push({ fx, home: true, phase: entry.phase ?? 'main' });
+      if (away) away.previousPlayed.push({ fx, home: false, phase: entry.phase ?? 'main' });
     }
 
     const rankingNeeded = [...teams.values()].some(
@@ -336,6 +420,22 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
       const lastNHist = emptyHistory();
       for (const k of METRIC_KEYS) lastNHist[k] = seasonHist[k].slice(0, 10);
 
+      const previousPhasePlayed = t.previousPlayed
+        .filter((match) => match.phase === phase)
+        .sort((a, b) => b.fx.fixture.date.localeCompare(a.fx.fixture.date));
+      const previousHist = emptyHistory();
+      for (const { fx, home } of previousPhasePlayed) {
+        const results = fixtureToResults(fx, home);
+        for (const k of METRIC_KEYS) {
+          previousHist[k].push({
+            fixtureId: fx.fixture.id,
+            date: fx.fixture.date,
+            opponent: home ? fx.teams.away.name : fx.teams.home.name,
+            hit: results[k],
+          });
+        }
+      }
+
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
       const matchLog = [...t.matchLog]
@@ -368,6 +468,11 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
           (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
           {} as TeamStatRow['season'],
         ),
+        previousSeason: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(previousHist[k], implied[k]) }),
+          {} as TeamStatRow['previousSeason'],
+        ),
+        previousSeasonMatchesPlayed: previousPhasePlayed.length,
         matchLog,
         nextFixture: {
           fixtureId: t.next.fixtureId,
@@ -388,5 +493,7 @@ export async function buildPayloadFromApi(now: Date = new Date()): Promise<ScanP
     source: 'api-football',
     season,
     rows,
+    matches,
+    upcomingMatches,
   };
 }

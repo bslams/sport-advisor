@@ -17,11 +17,13 @@ import {
   MatchResult,
   MetricKey,
   METRIC_KEYS,
+  NormalizedMatch,
   ScanPayload,
   TeamStatRow,
 } from '../../shared/types.js';
 import { fetchLeagueOdds } from './oddsApi.js';
 import { impliedForTeam } from './apiFootball.js';
+import { fetchWithRateLimit } from './rateLimit.js';
 
 const BASE = 'https://api.football-data.org/v4';
 
@@ -138,7 +140,7 @@ async function fetchMatches(
   for (const url of urls) {
     // Free tier allows ~10 requests/minute. Retry on 429 with backoff.
     for (let attempt = 0; attempt < 4; attempt++) {
-      const res = await fetch(url, { headers: { 'X-Auth-Token': key } });
+      const res = await fetchWithRateLimit(url, { headers: { 'X-Auth-Token': key } });
       if (res.status === 429) {
         const retryAfter = Number(res.headers.get('Retry-After')) || 6;
         console.warn(`[football-data] ${code} rate-limited, waiting ${retryAfter}s`);
@@ -175,7 +177,7 @@ async function fetchStandings(
 
   for (const url of urls) {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const res = await fetch(url, { headers: { 'X-Auth-Token': key } });
+      const res = await fetchWithRateLimit(url, { headers: { 'X-Auth-Token': key } });
       if (res.status === 429) {
         const retryAfter = Number(res.headers.get('Retry-After')) || 6;
         console.warn(`[football-data] ${code} standings rate-limited, waiting ${retryAfter}s`);
@@ -223,6 +225,7 @@ function emptyHistory(): Record<MetricKey, MatchResult[]> {
 
 export async function buildPayloadFromFootballData(
   now: Date = new Date(),
+  cachedPreviousLeagues?: Set<number>,
 ): Promise<ScanPayload> {
   const season = currentSeason(now);
   const fromIso = now.toISOString();
@@ -231,6 +234,8 @@ export async function buildPayloadFromFootballData(
   const toIso = toDate.toISOString();
 
   const rows: TeamStatRow[] = [];
+  const allMatches: NormalizedMatch[] = [];
+  const upcomingMatches: NormalizedMatch[] = [];
 
   let first = true;
   for (const [leagueIdStr, code] of Object.entries(COMP_CODES)) {
@@ -249,15 +254,16 @@ export async function buildPayloadFromFootballData(
       continue;
     }
 
-    // Previous season's matches too — used only to enrich head-to-head
-    // history (matchLog) when the new season alone hasn't produced enough
-    // meetings yet; NOT mixed into the lastN/season metric stats.
-    await new Promise((r) => setTimeout(r, 7000));
+    // Previous season's matches are retained separately for previous-season
+    // statistics and head-to-head history.
     let prevMatches: FdMatch[] = [];
-    try {
-      prevMatches = await fetchMatches(code, season - 1);
-    } catch (err) {
-      console.warn(`[football-data] ${code} previous-season fetch failed`, err);
+    if (!cachedPreviousLeagues?.has(leagueId)) {
+      await new Promise((r) => setTimeout(r, 7000));
+      try {
+        prevMatches = await fetchMatches(code, season - 1);
+      } catch (err) {
+        console.warn(`[football-data] ${code} previous-season fetch failed`, err);
+      }
     }
 
     const oddsMap = await fetchLeagueOdds(leagueId);
@@ -266,6 +272,7 @@ export async function buildPayloadFromFootballData(
       id: number;
       name: string;
       played: { m: FdMatch; home: boolean; phase: CompetitionPhase }[];
+      previousPlayed: { m: FdMatch; home: boolean; phase: CompetitionPhase }[];
       matchLog: H2HMatch[];
       next?: {
         fixtureId: number;
@@ -282,7 +289,7 @@ export async function buildPayloadFromFootballData(
     const ensure = (id: number, name: string): TeamAgg => {
       let t = teams.get(id);
       if (!t) {
-        t = { id, name, played: [], matchLog: [] };
+        t = { id, name, played: [], previousPlayed: [], matchLog: [] };
         teams.set(id, t);
       }
       return t;
@@ -293,6 +300,26 @@ export async function buildPayloadFromFootballData(
       const away = ensure(m.awayTeam.id, m.awayTeam.name);
       const phase = leaguePhaseForRound(leagueId, m.stage);
       if (m.status === 'FINISHED') {
+        allMatches.push({
+          key: `football-data|${leagueId}|${season}|${phase}|${m.id}`,
+          source: 'football-data',
+          providerMatchId: String(m.id),
+          leagueId,
+          season,
+          phase,
+          status: 'finished',
+          date: m.utcDate,
+          homeTeamId: String(m.homeTeam.id),
+          awayTeamId: String(m.awayTeam.id),
+          homeTeam: m.homeTeam.name,
+          awayTeam: m.awayTeam.name,
+          homeGoals: m.score.fullTime.home,
+          awayGoals: m.score.fullTime.away,
+          homeHalfTimeGoals: m.score.halfTime.home,
+          awayHalfTimeGoals: m.score.halfTime.away,
+          round: m.matchday ?? m.stage ?? undefined,
+          updatedAt: now.toISOString(),
+        });
         home.played.push({ m, home: true, phase });
         away.played.push({ m, home: false, phase });
         const entry: H2HMatch = {
@@ -308,6 +335,38 @@ export async function buildPayloadFromFootballData(
         home.matchLog.push(entry);
         away.matchLog.push(entry);
       } else if (m.utcDate >= fromIso && m.utcDate <= toIso) {
+        allMatches.push({
+          key: `football-data|${leagueId}|${season}|${phase}|${m.id}`,
+          source: 'football-data',
+          providerMatchId: String(m.id),
+          leagueId,
+          season,
+          phase,
+          status: 'scheduled',
+          date: m.utcDate,
+          homeTeamId: String(m.homeTeam.id),
+          awayTeamId: String(m.awayTeam.id),
+          homeTeam: m.homeTeam.name,
+          awayTeam: m.awayTeam.name,
+          round: m.matchday ?? m.stage ?? undefined,
+          updatedAt: now.toISOString(),
+        });
+        upcomingMatches.push({
+          key: `football-data|${leagueId}|${season}|${phase}|${m.id}`,
+          source: 'football-data',
+          providerMatchId: String(m.id),
+          leagueId,
+          season,
+          phase,
+          status: 'scheduled',
+          date: m.utcDate,
+          homeTeamId: String(m.homeTeam.id),
+          awayTeamId: String(m.awayTeam.id),
+          homeTeam: m.homeTeam.name,
+          awayTeam: m.awayTeam.name,
+          round: m.matchday ?? m.stage ?? undefined,
+          updatedAt: now.toISOString(),
+        });
         const homeNext = {
           fixtureId: m.id,
           date: m.utcDate,
@@ -353,6 +412,27 @@ export async function buildPayloadFromFootballData(
 
     for (const m of prevMatches) {
       if (m.status !== 'FINISHED') continue;
+      const phase = leaguePhaseForRound(leagueId, m.stage);
+      allMatches.push({
+        key: `football-data|${leagueId}|${season - 1}|${phase}|${m.id}`,
+        source: 'football-data',
+        providerMatchId: String(m.id),
+        leagueId,
+        season: season - 1,
+        phase,
+        status: 'finished',
+        date: m.utcDate,
+        homeTeamId: String(m.homeTeam.id),
+        awayTeamId: String(m.awayTeam.id),
+        homeTeam: m.homeTeam.name,
+        awayTeam: m.awayTeam.name,
+        homeGoals: m.score.fullTime.home,
+        awayGoals: m.score.fullTime.away,
+        homeHalfTimeGoals: m.score.halfTime.home,
+        awayHalfTimeGoals: m.score.halfTime.away,
+        round: m.matchday ?? m.stage ?? undefined,
+        updatedAt: now.toISOString(),
+      });
       const home = teams.get(m.homeTeam.id);
       const away = teams.get(m.awayTeam.id);
       if (!home && !away) continue;
@@ -368,6 +448,8 @@ export async function buildPayloadFromFootballData(
       };
       home?.matchLog.push(entry);
       away?.matchLog.push(entry);
+      if (home) home.previousPlayed.push({ m, home: true, phase: entry.phase ?? 'main' });
+      if (away) away.previousPlayed.push({ m, home: false, phase: entry.phase ?? 'main' });
     }
 
     for (const t of teams.values()) {
@@ -399,6 +481,22 @@ export async function buildPayloadFromFootballData(
 
       const lastNHist = emptyHistory();
       for (const k of METRIC_KEYS) lastNHist[k] = seasonHist[k].slice(0, 10);
+
+      const previousPhasePlayed = t.previousPlayed
+        .filter((match) => match.phase === phase)
+        .sort((a, b) => b.m.utcDate.localeCompare(a.m.utcDate));
+      const previousHist = emptyHistory();
+      for (const { m, home } of previousPhasePlayed) {
+        const results = resultsFrom(m, home);
+        for (const k of METRIC_KEYS) {
+          previousHist[k].push({
+            fixtureId: m.id,
+            date: m.utcDate,
+            opponent: home ? m.awayTeam.name : m.homeTeam.name,
+            hit: results[k],
+          });
+        }
+      }
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
 
@@ -432,6 +530,11 @@ export async function buildPayloadFromFootballData(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(seasonHist[k], implied[k]) }),
           {} as TeamStatRow['season'],
         ),
+        previousSeason: METRIC_KEYS.reduce(
+          (acc, k) => ({ ...acc, [k]: aggregateMetric(previousHist[k], implied[k]) }),
+          {} as NonNullable<TeamStatRow['previousSeason']>,
+        ),
+        previousSeasonMatchesPlayed: previousPhasePlayed.length,
         matchLog,
         nextFixture: {
           fixtureId: t.next.fixtureId,
@@ -451,5 +554,7 @@ export async function buildPayloadFromFootballData(
     source: 'football-data',
     season,
     rows,
+    matches: allMatches,
+    upcomingMatches,
   };
 }
