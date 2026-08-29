@@ -16,6 +16,7 @@ import {
   rowQualifies,
 } from './stats.js';
 import {
+  MatchOutcome,
   MetricKey,
   METRIC_KEYS,
   METRIC_LABELS,
@@ -252,11 +253,29 @@ function renderMetricBadges(metrics: MetricRecommendation[]): string {
     .join('');
 }
 
+function formBadgesHtml(form: MatchOutcome[] = []): string {
+  const ordered = [...form].reverse().slice(0, 5);
+  if (ordered.length === 0) {
+    return '<span style="color:#9ca3af;font-size:11px">—</span>';
+  }
+
+  return ordered
+    .map((outcome) => {
+      const color =
+        outcome === 'W' ? '#22c55e' : outcome === 'L' ? '#ef4444' : '#9ca3af';
+      const title = outcome === 'W' ? 'Win' : outcome === 'L' ? 'Loss' : 'Draw';
+      return `<span title="${title}" style="display:inline-block;width:16px;height:16px;line-height:16px;text-align:center;border-radius:4px;background:${color};color:#fff;font-size:9px;font-weight:700;margin-right:2px;vertical-align:middle">${outcome}</span>`;
+    })
+    .join('');
+}
+
 function teamCell(row: TeamStatRow): string {
   const venue = row.nextFixture
     ? ` <span style="font-size:11px;color:#6b7280;font-weight:500">(${row.nextFixture.home ? 'home' : 'away'})</span>`
     : '';
-  return `${formatTeamWithRank(row.teamName, row.teamRank)}${venue}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${leagueCell(
+  return `${formatTeamWithRank(row.teamName, row.teamRank)}${venue}<br />${formBadgesHtml(
+    row.form,
+  )}<br /><span style="color:#9ca3af;font-weight:400;font-size:11px">(${leagueCell(
     row,
   )})</span>`;
 }

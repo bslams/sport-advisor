@@ -38,6 +38,7 @@ interface Props {
 
 export function ResultsTable({ rows, criteria }: Props) {
   const [filters, setFilters] = useState(emptyResultsFilters);
+  const [showTable, setShowTable] = useState(true);
   // Default sort stays "Next match" ascending (earliest first), same as before.
   const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -70,9 +71,21 @@ export function ResultsTable({ rows, criteria }: Props) {
   );
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-      <table className="min-w-full border-collapse text-sm border border-slate-100">
-        <thead className="bg-slate-100">
+    <div className="space-y-2">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setShowTable((v) => !v)}
+          className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
+        >
+          {showTable ? 'Hide results' : 'Show results'}
+        </button>
+      </div>
+
+      {showTable && (
+        <div className="max-h-[calc(100vh-18rem)] overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <table className="min-w-full border-collapse text-sm border border-slate-100">
+            <thead className="sticky top-0 z-20 bg-slate-100">
           <tr className="bg-slate-100 text-left">
             <th rowSpan={2} className="px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
               <SortHeader col="team" label="Team" />
@@ -405,5 +418,7 @@ export function ResultsTable({ rows, criteria }: Props) {
         </tbody>
       </table>
     </div>
+    )}
+  </div>
   );
 }
