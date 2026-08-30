@@ -94,6 +94,20 @@ export interface NormalizedMatchCache {
 
 let tsdbEventsMemoryCache: TsdbEventsCacheFile | null = null;
 
+function parseTsdbEventsCache(
+  cached: TsdbEventsCacheFile | string,
+): TsdbEventsCacheFile {
+  if (typeof cached !== 'string') return cached;
+  if (cached.startsWith(COMPRESSED_PAYLOAD_PREFIX)) {
+    return JSON.parse(
+      gunzipSync(
+        Buffer.from(cached.slice(COMPRESSED_PAYLOAD_PREFIX.length), 'base64'),
+      ).toString('utf8'),
+    ) as TsdbEventsCacheFile;
+  }
+  return JSON.parse(cached) as TsdbEventsCacheFile;
+}
+
 function readTsdbEventsFileCache(): TsdbEventsCacheFile | null {
   try {
     if (!existsSync(TSDB_EVENTS_FILE_CACHE_PATH)) return null;
@@ -123,7 +137,10 @@ export async function readTsdbLeagueEvents(
     return all?.[tsdbLeagueId] ?? null;
   }
   try {
-    const all = await redis.get<TsdbEventsCacheFile>(TSDB_EVENTS_CACHE_KEY);
+    const cached = await redis.get<TsdbEventsCacheFile | string>(TSDB_EVENTS_CACHE_KEY);
+    if (!cached) return null;
+
+    const all = parseTsdbEventsCache(cached);
     return all?.[tsdbLeagueId] ?? null;
   } catch (err) {
     console.error('[cache] tsdb events redis read failed, using file/memory fallback', err);
@@ -146,11 +163,13 @@ export async function writeTsdbLeagueEvents(
   }
 
   try {
-    const all = (await redis.get<TsdbEventsCacheFile>(TSDB_EVENTS_CACHE_KEY)) ?? {};
+    const cached = await redis.get<TsdbEventsCacheFile | string>(TSDB_EVENTS_CACHE_KEY);
+    const all = cached ? parseTsdbEventsCache(cached) : {};
     all[tsdbLeagueId] = entry;
     // Keep season-long event history for 10 years, separate from the
     // short-lived daily scan payload.
-    await redis.set(TSDB_EVENTS_CACHE_KEY, all, {
+    const compressed = gzipSync(JSON.stringify(all)).toString('base64');
+    await redis.set(TSDB_EVENTS_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
       ex: LONG_TERM_CACHE_TTL_SECONDS,
     });
   } catch (err) {

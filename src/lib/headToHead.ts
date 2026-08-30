@@ -92,13 +92,37 @@ export function buildHeadToHeadRows({
 
     const recA = recommendationMetrics(a);
     const recB = recommendationMetrics(b);
-    const matched = METRIC_KEYS.filter(
-      (key) => recA.includes(key) && recB.includes(key),
-    );
-    if (matched.length === 0) continue;
 
     const home = a.nextFixture?.home ? a : b;
     const away = home === a ? b : a;
+    const homeRecs = recommendationMetrics(home);
+    const awayRecs = recommendationMetrics(away);
+    const specialMatches = new Set<string>();
+
+    if (
+      homeRecs.includes('scoreFT') &&
+      awayRecs.includes('noCleanSheetFT')
+    ) {
+      specialMatches.add(`${METRIC_LABELS.scoreFT} (home)`);
+      specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (away)`);
+    }
+    if (
+      awayRecs.includes('scoreFT') &&
+      homeRecs.includes('noCleanSheetFT')
+    ) {
+      specialMatches.add(`${METRIC_LABELS.scoreFT} (away)`);
+      specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (home)`);
+    }
+
+    const matched = Array.from(
+      new Set([
+        ...METRIC_KEYS.filter((key) => recA.includes(key) && recB.includes(key)).map(
+          (key) => METRIC_LABELS[key],
+        ),
+        ...specialMatches,
+      ]),
+    );
+    if (matched.length === 0) continue;
     const phase = home.nextFixture?.phase ?? 'main';
     const h2h = (home.matchLog ?? [])
       .filter(
@@ -128,7 +152,7 @@ export function buildHeadToHeadRows({
       home,
       away,
       date: a.nextFixture!.date,
-      matched: matched.map((key) => METRIC_LABELS[key]),
+      matched,
       h2h,
     });
   }
