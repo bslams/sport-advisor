@@ -6,7 +6,11 @@ import {
   formatTeamWithRank,
   leagueById,
 } from '../../shared/leagues';
-import { buildHeadToHeadRows, HeadToHeadRow, leagueCountryName } from '../lib/headToHead';
+import {
+  buildHeadToHeadRows,
+  headToHeadSearchText,
+  leagueCountryName,
+} from '../lib/headToHead';
 
 interface Props {
   rows: TeamStatRow[];
@@ -14,50 +18,6 @@ interface Props {
   allRows?: TeamStatRow[];
   daysAhead?: number;
   scope?: 'latest' | 'season';
-}
-
-function headToHeadSearchText(pair: HeadToHeadRow): {
-  league: string;
-  next: string;
-  recommend: string;
-  h2h: string;
-} {
-  const nextDate = new Date(pair.date).toLocaleString('en-GB', {
-    timeZone: 'Asia/Bangkok',
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const nextRound = formatRound(pair.home.nextFixture?.round);
-  const nextText = [
-    formatTeamWithRank(pair.home.teamName, pair.home.teamRank),
-    formatTeamWithRank(pair.away.teamName, pair.away.teamRank),
-    pair.home.nextFixture?.home ? 'home' : 'away',
-    nextDate,
-    nextRound ?? '',
-    pair.home.teamName,
-    pair.away.teamName,
-  ].join(' ');
-
-  const h2hText = pair.h2h
-    .map((m) => {
-      const matchDate = new Date(m.date).toLocaleDateString('en-GB', {
-        timeZone: 'Asia/Bangkok',
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-      return `${m.homeTeam} ${m.awayTeam} ${m.homeGoals}:${m.awayGoals} ${matchDate}`;
-    })
-    .join(' ');
-
-  return {
-    league: `${pair.leagueName} ${leagueCountryName(pair.leagueId)}`,
-    next: nextText,
-    recommend: pair.matched.join(' '),
-    h2h: h2hText,
-  };
 }
 
 /**

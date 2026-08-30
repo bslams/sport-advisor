@@ -8,6 +8,7 @@ import {
 import { ScanCriteria, TeamStatRow } from '../../shared/types';
 import {
   buildHeadToHeadRows,
+  headToHeadSearchText,
   HeadToHeadRow,
   HeadToHeadScope,
   leagueCountryName,
@@ -33,39 +34,6 @@ function formatMatchDate(date: string, withTime = true): string {
       ? { hour: '2-digit', minute: '2-digit' }
       : {}),
   });
-}
-
-function headToHeadSearchText(pair: HeadToHeadRow): {
-  league: string;
-  next: string;
-  recommend: string;
-  h2h: string;
-} {
-  const nextDate = formatMatchDate(pair.date);
-  const nextRound = formatRound(pair.home.nextFixture?.round);
-  const nextText = [
-    formatTeamWithRank(pair.home.teamName, pair.home.teamRank),
-    formatTeamWithRank(pair.away.teamName, pair.away.teamRank),
-    pair.home.nextFixture?.home ? 'home' : 'away',
-    nextDate,
-    nextRound ?? '',
-    pair.home.teamName,
-    pair.away.teamName,
-  ].join(' ');
-
-  const h2hText = pair.h2h
-    .map((match) => {
-      const matchDate = formatMatchDate(match.date, false);
-      return `${match.homeTeam} ${match.awayTeam} ${match.homeGoals}:${match.awayGoals} ${matchDate}`;
-    })
-    .join(' ');
-
-  return {
-    league: `${pair.leagueName} ${leagueCountryName(pair.leagueId)}`,
-    next: nextText,
-    recommend: pair.matched.join(' '),
-    h2h: h2hText,
-  };
 }
 
 function HeadToHeadCard({ pair }: { pair: HeadToHeadRow }) {

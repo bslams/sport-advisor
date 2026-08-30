@@ -12,6 +12,7 @@ import {
   metricQualifies,
   recommendedMetrics,
 } from '../../shared/stats';
+import { formatRound, formatTeamWithRank, leagueById } from '../../shared/leagues';
 
 export type CombinedMetricKey =
   | 'scoreBothH'
@@ -124,6 +125,64 @@ export type ResultsSortColumn =
   | 'recommend'
   | DisplayMetricKey;
 
+function formatFixtureDate(date: string): string {
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return parsed.toLocaleString('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function searchableText(...values: Array<string | number | undefined | null>): string {
+  return values
+    .filter((value) => value !== undefined && value !== null)
+    .join(' ')
+    .toLowerCase();
+}
+
+function resultTeamSearchText(row: TeamStatRow): string {
+  return searchableText(
+    formatTeamWithRank(row.teamName, row.teamRank),
+    row.teamName,
+    row.teamRank,
+    row.leagueName,
+    leagueById(row.leagueId)?.country,
+    row.nextFixture?.home ? 'home' : row.nextFixture ? 'away' : undefined,
+    ...(row.form ?? []),
+  );
+}
+
+function resultNextMatchSearchText(row: TeamStatRow): string {
+  const fixture = row.nextFixture;
+  if (!fixture) return 'no upcoming fixture';
+  return searchableText(
+    `vs ${formatTeamWithRank(fixture.opponent, fixture.opponentRank)}`,
+    fixture.opponent,
+    fixture.opponentRank,
+    fixture.home ? 'home' : 'away',
+    formatFixtureDate(fixture.date),
+    fixture.date,
+    formatRound(fixture.round),
+  );
+}
+
+function resultRecommendationSearchText(
+  row: TeamStatRow,
+  criteria: ScanCriteria,
+): string {
+  return searchableText(
+    ...recommendedDisplayMetrics(row, criteria).flatMap((key) => [
+      displayMetricLabel(key),
+      key,
+    ]),
+  );
+}
+
 function sortValue(
   row: TeamStatRow,
   column: ResultsSortColumn,
@@ -155,21 +214,19 @@ export function filterAndSortResults(
   const result = rows.filter((row) => {
     if (
       filters.team &&
-      !row.teamName.toLowerCase().includes(filters.team.toLowerCase()) &&
-      !row.leagueName.toLowerCase().includes(filters.team.toLowerCase())
+      !resultTeamSearchText(row).includes(filters.team.toLowerCase())
     ) {
       return false;
     }
     if (filters.next) {
-      const opponent = row.nextFixture?.opponent?.toLowerCase() ?? '';
-      if (!opponent.includes(filters.next.toLowerCase())) return false;
+      if (!resultNextMatchSearchText(row).includes(filters.next.toLowerCase())) {
+        return false;
+      }
     }
     if (
       filters.recommend &&
-      !recommendedDisplayMetrics(row, criteria).some((key) =>
-        displayMetricLabel(key)
-          .toLowerCase()
-          .includes(filters.recommend.toLowerCase()),
+      !resultRecommendationSearchText(row, criteria).includes(
+        filters.recommend.toLowerCase(),
       )
     ) {
       return false;

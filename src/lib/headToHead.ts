@@ -5,6 +5,8 @@ import {
   recommendedMetrics,
 } from '../../shared/stats';
 import {
+  formatRound,
+  formatTeamWithRank,
   leagueById,
   matchBelongsToLeaguePhase,
 } from '../../shared/leagues';
@@ -37,6 +39,73 @@ export interface HeadToHeadRow {
     homeGoals: number;
     awayGoals: number;
   }[];
+}
+
+function formatFixtureDate(date: string): string {
+  const parsed = new Date(date);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return parsed.toLocaleString('en-GB', {
+    timeZone: 'Asia/Bangkok',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function searchableText(...values: Array<string | number | undefined | null>): string {
+  return values
+    .filter((value) => value !== undefined && value !== null)
+    .join(' ')
+    .toLowerCase();
+}
+
+export function headToHeadSearchText(pair: HeadToHeadRow): {
+  league: string;
+  next: string;
+  recommend: string;
+  h2h: string;
+} {
+  const nextFixture = pair.home.nextFixture;
+  const next = searchableText(
+    formatTeamWithRank(pair.home.teamName, pair.home.teamRank),
+    formatTeamWithRank(pair.away.teamName, pair.away.teamRank),
+    pair.home.teamName,
+    pair.away.teamName,
+    pair.home.teamRank,
+    pair.away.teamRank,
+    '(Home)',
+    '(Away)',
+    formatFixtureDate(pair.date),
+    pair.date,
+    formatRound(nextFixture?.round),
+  );
+  const h2h = searchableText(
+    ...pair.h2h.flatMap((match) => [
+      formatFixtureDate(match.date),
+      match.date,
+      match.homeTeam,
+      '(Home)',
+      match.homeGoals,
+      match.awayGoals,
+      match.awayTeam,
+      '(Away)',
+      `${match.homeGoals}:${match.awayGoals}`,
+    ]),
+  );
+
+  return {
+    league: searchableText(
+      pair.leagueName,
+      leagueCountryName(pair.leagueId),
+    ),
+    next,
+    recommend: searchableText(
+      ...pair.matched.flatMap((label) => [label, label.toLowerCase()]),
+    ),
+    h2h,
+  };
 }
 
 export function buildHeadToHeadRows({
