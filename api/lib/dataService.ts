@@ -65,7 +65,7 @@ async function buildLive(
         now,
         cachedPreviousLeagues['api-football'],
       );
-      if (payload.rows.length > 0) primary = payload;
+      if (payload.rows.length > 0) primary = tagPayloadSource(payload);
       else console.warn('[data] API-Football returned 0 rows; trying fallbacks');
     } catch (err) {
       if (err instanceof PlanRestrictedError) {
@@ -83,7 +83,7 @@ async function buildLive(
       now,
       cachedPreviousLeagues['football-data'],
     );
-    if (payload.rows.length > 0) primary = payload;
+    if (payload.rows.length > 0) primary = tagPayloadSource(payload);
     else console.warn('[data] football-data returned 0 rows; trying TheSportsDB');
   }
 

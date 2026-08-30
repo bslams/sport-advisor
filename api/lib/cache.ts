@@ -14,10 +14,13 @@ import {
 import { aggregateMetric } from '../../shared/stats.js';
 
 const CACHE_KEY = 'sport-advisor:scan-payload';
+const CACHE_VERSION_KEY = 'sport-advisor:cache-version';
 const TSDB_EVENTS_CACHE_KEY = 'sport-advisor:tsdb-events-cache';
 const MATCH_CACHE_KEY = 'sport-advisor:normalized-match-cache';
+const MATCH_CACHE_VERSION_KEY = 'sport-advisor:normalized-match-cache-version';
 const COMPRESSED_PAYLOAD_PREFIX = 'gzip:';
 const LONG_TERM_CACHE_TTL_SECONDS = 60 * 60 * 24 * 365 * 10;
+const CACHE_SCHEMA_VERSION = 3;
 
 // In-memory fallback so the app works locally without Upstash configured.
 let memoryCache: ScanPayload | null = null;
@@ -204,40 +207,70 @@ function writeMatchFileCache(cache: NormalizedMatchCache): void {
 
 let matchMemoryCache: NormalizedMatchCache | null = null;
 
+function sanitizeNormalizedMatchCache(cache: NormalizedMatchCache): NormalizedMatchCache {
+  return {
+    ...cache,
+    matches: dedupeMatches(cache.matches ?? []),
+    upcoming: dedupeMatches(cache.upcoming ?? []),
+    payload: cache.payload ? sanitizeScanPayload(cache.payload) : cache.payload,
+  };
+}
+
+async function redisHasCompatibleSchema(redis: Redis, key: string): Promise<boolean> {
+  const version = await redis.get<number | string>(key);
+  return Number(version) === CACHE_SCHEMA_VERSION;
+}
+
 export async function readNormalizedMatchCache(): Promise<NormalizedMatchCache | null> {
   const redis = getRedis();
-  if (!redis) return matchMemoryCache ?? readMatchFileCache();
+  if (!redis) {
+    const cached = matchMemoryCache ?? readMatchFileCache();
+    if (!cached) return null;
+    return sanitizeNormalizedMatchCache(cached);
+  }
   try {
+    const compatible = await redisHasCompatibleSchema(redis, MATCH_CACHE_VERSION_KEY);
+    if (!compatible) {
+      console.warn('[cache] ignoring stale normalized match cache schema');
+      return null;
+    }
     const data = await redis.get<NormalizedMatchCache | string>(MATCH_CACHE_KEY);
     if (!data) return null;
-    if (typeof data !== 'string') return data;
+    if (typeof data !== 'string') return sanitizeNormalizedMatchCache(data);
     if (!data.startsWith(COMPRESSED_PAYLOAD_PREFIX)) return null;
-    return JSON.parse(
+    const parsed = JSON.parse(
       gunzipSync(Buffer.from(data.slice(COMPRESSED_PAYLOAD_PREFIX.length), 'base64')).toString(
         'utf8',
       ),
     ) as NormalizedMatchCache;
+    return sanitizeNormalizedMatchCache(parsed);
   } catch (err) {
     console.error('[cache] normalized match redis read failed, using fallback', err);
-    return matchMemoryCache ?? readMatchFileCache();
+    const cached = matchMemoryCache ?? readMatchFileCache();
+    if (!cached) return null;
+    return sanitizeNormalizedMatchCache(cached);
   }
 }
 
 export async function writeNormalizedMatchCache(cache: NormalizedMatchCache): Promise<void> {
-  matchMemoryCache = cache;
+  const sanitized = sanitizeNormalizedMatchCache(cache);
+  matchMemoryCache = sanitized;
   const redis = getRedis();
   if (!redis) {
-    writeMatchFileCache(cache);
+    writeMatchFileCache(sanitized);
     return;
   }
   try {
-    const compressed = gzipSync(JSON.stringify(cache)).toString('base64');
+    const compressed = gzipSync(JSON.stringify(sanitized)).toString('base64');
     await redis.set(MATCH_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
+      ex: LONG_TERM_CACHE_TTL_SECONDS,
+    });
+    await redis.set(MATCH_CACHE_VERSION_KEY, CACHE_SCHEMA_VERSION, {
       ex: LONG_TERM_CACHE_TTL_SECONDS,
     });
   } catch (err) {
     console.error('[cache] normalized match redis write failed, using fallback', err);
-    writeMatchFileCache(cache);
+    writeMatchFileCache(sanitized);
   }
 }
 
@@ -251,12 +284,152 @@ function matchKey(
   return `${source}|${leagueId}|${season}|${phase ?? 'main'}|${providerMatchId}`;
 }
 
+function normalizeTeamName(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/\s*\([^)]*\)/g, '')
+    // Remove only administrative club prefixes/suffixes. Words such as
+    // "United", "City", "Athletic", and "Paulista" distinguish real clubs.
+    .replace(
+      /\b(?:fc|ac|sc|cf|ca|as|afc|cfc|us|rc|ud|club|paulista|football|futebol)\b/g,
+      '',
+    )
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sourcePriority(source?: string): number {
+  return (
+    {
+      'api-football': 5,
+      'football-data': 4,
+      'football-data-couk': 3,
+      thesportsdb: 2,
+      mock: 1,
+    }[source ?? ''] ?? 0
+  );
+}
+
+function rowQualityScore(row: TeamStatRow): number {
+  let score = sourcePriority(row.dataSource) * 100;
+  score += row.teamRank !== undefined ? 30 : 0;
+  score += row.nextFixture?.opponentRank !== undefined ? 15 : 0;
+  score += row.nextFixture ? 25 : 0;
+  score += Math.min(row.matchLog?.length ?? 0, 20) * 2;
+  score += Math.min(row.seasonMatchesPlayed, 50) * 2;
+  score += row.form.length > 0 ? 10 : 0;
+  return score;
+}
+
+function matchQualityScore(match: NormalizedMatch): number {
+  let score = sourcePriority(match.source) * 100;
+  score += match.status === 'finished' ? 25 : 0;
+  score += match.homeGoals !== null && match.homeGoals !== undefined ? 10 : 0;
+  score += match.awayGoals !== null && match.awayGoals !== undefined ? 10 : 0;
+  score += Object.keys(match.homeMetricHits ?? {}).length * 3;
+  score += Object.keys(match.awayMetricHits ?? {}).length * 3;
+  return score;
+}
+
+function dedupeRowKey(row: Pick<TeamStatRow, 'leagueId' | 'teamId' | 'teamName' | 'nextFixture'>): string {
+  const phase = row.nextFixture?.phase ?? 'main';
+  const team = normalizeTeamName(row.teamName);
+  return `${row.leagueId}|${phase}|${team}`;
+}
+
+function dedupeMatchKey(
+  match: Pick<
+    NormalizedMatch,
+    'leagueId' | 'season' | 'phase' | 'date' | 'homeTeam' | 'awayTeam'
+  >,
+): string {
+  const phase = match.phase ?? 'main';
+  const home = normalizeTeamName(match.homeTeam ?? '');
+  const away = normalizeTeamName(match.awayTeam ?? '');
+  const [first, second] = [home, away].sort();
+  return `${match.leagueId}|${match.season}|${phase}|${match.date.slice(0, 10)}|${first}|${second}`;
+}
+
+function dedupeRows(rows: TeamStatRow[], now = new Date()): TeamStatRow[] {
+  const merged = new Map<string, TeamStatRow>();
+  for (const row of rows) {
+    const key = dedupeRowKey(row);
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, row);
+      continue;
+    }
+    console.warn('[cache] collapsed duplicate row key', key, {
+      existing: `${existing.teamName} vs ${existing.nextFixture?.opponent ?? 'n/a'}`,
+      incoming: `${row.teamName} vs ${row.nextFixture?.opponent ?? 'n/a'}`,
+    });
+    const preferIncoming = rowQualityScore(row) >= rowQualityScore(existing);
+    merged.set(
+      key,
+      preferIncoming ? mergeRow(existing, row, now) : mergeRow(row, existing, now),
+    );
+  }
+  return [...merged.values()];
+}
+
+function dedupeMatches(matches: NormalizedMatch[]): NormalizedMatch[] {
+  const merged = new Map<string, NormalizedMatch>();
+  for (const match of matches) {
+    const key = dedupeMatchKey(match);
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, match);
+      continue;
+    }
+    console.warn('[cache] collapsed duplicate match key', key, {
+      existing: `${existing.homeTeam} vs ${existing.awayTeam}`,
+      incoming: `${match.homeTeam} vs ${match.awayTeam}`,
+    });
+    const preferIncoming = matchQualityScore(match) >= matchQualityScore(existing);
+    merged.set(
+      key,
+      preferIncoming ? mergeMatch(existing, match) : mergeMatch(match, existing),
+    );
+  }
+  return [...merged.values()];
+}
+
+function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
+  const now = new Date(payload.generatedAt || Date.now());
+  const distinctRows = dedupeRows(payload.rows, now);
+  const distinctMatches = new Map<string, NormalizedMatch>();
+  for (const item of payload.matches ?? []) {
+    const key = dedupeMatchKey(item);
+    const existing = distinctMatches.get(key);
+    distinctMatches.set(key, existing ? mergeMatch(existing, item) : item);
+  }
+  for (const item of payload.upcomingMatches ?? []) {
+    const key = dedupeMatchKey(item);
+    const existing = distinctMatches.get(key);
+    distinctMatches.set(key, existing ? mergeMatch(existing, item) : item);
+  }
+  return {
+    ...payload,
+    rows: distinctRows,
+    matches: [...distinctMatches.values()].filter((match) => match.status === 'finished'),
+    upcomingMatches: [...distinctMatches.values()].filter(
+      (match) => match.status !== 'finished',
+    ),
+  };
+}
+
 function statusRank(status: NormalizedMatch['status']): number {
   return status === 'finished' ? 4 : status === 'postponed' ? 3 : status === 'cancelled' ? 2 : 1;
 }
 
 function mergeMatch(existing: NormalizedMatch, incoming: NormalizedMatch): NormalizedMatch {
-  const merged = { ...existing };
+  const preferred = matchQualityScore(incoming) >= matchQualityScore(existing) ? incoming : existing;
+  const secondary = preferred === incoming ? existing : incoming;
+  const merged = { ...secondary, ...preferred };
   for (const [field, value] of Object.entries(incoming) as [
     keyof NormalizedMatch,
     NormalizedMatch[keyof NormalizedMatch],
@@ -309,8 +482,15 @@ function historyFor(
 /** Convert a provider payload into provider-neutral records for persistence. */
 export function normalizePayloadMatches(payload: ScanPayload): NormalizedMatch[] {
   const records = new Map<string, NormalizedMatch>();
-  for (const match of payload.matches ?? []) records.set(match.key, match);
-  for (const match of payload.upcomingMatches ?? []) records.set(match.key, match);
+  for (const match of payload.matches ?? []) {
+    const key = dedupeMatchKey(match);
+    records.set(key, match);
+  }
+  for (const match of payload.upcomingMatches ?? []) {
+    const key = dedupeMatchKey(match);
+    const existing = records.get(key);
+    records.set(key, existing ? mergeMatch(existing, match) : match);
+  }
   for (const row of payload.rows) {
     for (const match of row.matchLog ?? []) {
       const previous = match.season === payload.season - 1;
@@ -339,8 +519,9 @@ export function normalizePayloadMatches(payload: ScanPayload): NormalizedMatch[]
         updatedAt: payload.generatedAt,
         ...(home ? { homeMetricHits: metricHits } : { awayMetricHits: metricHits }),
       };
-      const existing = records.get(record.key);
-      records.set(record.key, existing ? mergeMatch(existing, record) : record);
+      const key = dedupeMatchKey(record);
+      const existing = records.get(key);
+      records.set(key, existing ? mergeMatch(existing, record) : record);
     }
     const next = row.nextFixture;
     if (next) {
@@ -364,8 +545,9 @@ export function normalizePayloadMatches(payload: ScanPayload): NormalizedMatch[]
         round: next.round,
         updatedAt: payload.generatedAt,
       };
-      const existing = records.get(record.key);
-      records.set(record.key, existing ? mergeMatch(existing, record) : record);
+      const key = dedupeMatchKey(record);
+      const existing = records.get(key);
+      records.set(key, existing ? mergeMatch(existing, record) : record);
     }
   }
   return [...records.values()];
@@ -384,6 +566,10 @@ function mergeHistory(
 }
 
 function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRow {
+  const preferred = rowQualityScore(newer) >= rowQualityScore(older) ? newer : older;
+  const secondary = preferred === newer ? older : newer;
+  const sourceChanged =
+    sourcePriority(preferred.dataSource) !== sourcePriority(secondary.dataSource);
   const season = METRIC_KEYS.reduce((acc, key) => {
     const stat = mergeHistory(older.season?.[key], newer.season?.[key]);
     if (stat) acc[key] = stat;
@@ -414,19 +600,29 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
     : older.nextFixture && new Date(older.nextFixture.date).getTime() >= now.getTime()
       ? older.nextFixture
       : newer.nextFixture;
-  const currentIds = new Set(season.scoreFT?.history.map((item) => item.fixtureId) ?? []);
-  const previousIds = new Set(previousSeason.scoreFT?.history.map((item) => item.fixtureId) ?? []);
+  const selectedSeason = sourceChanged ? preferred.season : season;
+  const selectedPreviousSeason = sourceChanged ? preferred.previousSeason : previousSeason;
+  const currentIds = new Set(selectedSeason.scoreFT?.history.map((item) => item.fixtureId) ?? []);
+  const previousIds = new Set(
+    selectedPreviousSeason?.scoreFT?.history.map((item) => item.fixtureId) ?? [],
+  );
   return {
-    ...older,
-    ...newer,
-    season,
-    lastN,
-    previousSeason: Object.keys(previousSeason).length > 0 ? previousSeason : undefined,
+    ...secondary,
+    ...preferred,
+    season: sourceChanged ? preferred.season : season,
+    lastN: sourceChanged ? preferred.lastN : lastN,
+    previousSeason: sourceChanged
+      ? preferred.previousSeason
+      : Object.keys(previousSeason).length > 0
+        ? previousSeason
+        : undefined,
     seasonMatchesPlayed: currentIds.size,
     previousSeasonMatchesPlayed: previousIds.size || undefined,
-    form: newer.form.length > 0 ? newer.form : older.form,
-    matchLog: [...logs.values()].sort((a, b) => b.date.localeCompare(a.date)),
-    nextFixture: next,
+    form: preferred.form.length > 0 ? preferred.form : secondary.form,
+    matchLog: sourceChanged
+      ? preferred.matchLog
+      : [...logs.values()].sort((a, b) => b.date.localeCompare(a.date)),
+    nextFixture: preferred.nextFixture ?? next,
   };
 }
 
@@ -500,15 +696,20 @@ export function mergeNormalizedMatchCache(
       : null;
   const rows = new Map<string, TeamStatRow>();
   for (const row of oldPayload?.rows ?? []) {
-    rows.set(
-      `${row.dataSource ?? oldPayload.source}|${row.leagueId}|${row.teamId}|${row.leagueName}`,
-      row,
-    );
+    rows.set(dedupeRowKey(row), row);
   }
   for (const row of payload.rows) {
-    const key = `${row.dataSource ?? payload.source}|${row.leagueId}|${row.teamId}|${row.leagueName}`;
+    const key = dedupeRowKey(row);
     const old = rows.get(key);
-    rows.set(key, old ? mergeRow(old, row, now) : row);
+    if (!old) {
+      rows.set(key, row);
+      continue;
+    }
+    const preferIncoming = rowQualityScore(row) >= rowQualityScore(old);
+    rows.set(
+      key,
+      preferIncoming ? mergeRow(old, row, now) : mergeRow(row, old, now),
+    );
   }
   const mergedPayload: ScanPayload = {
     ...payload,
@@ -517,14 +718,15 @@ export function mergeNormalizedMatchCache(
     ),
     upcomingMatches: upcoming,
   };
+  const sanitizedMergedPayload = sanitizeScanPayload(mergedPayload);
   return {
     version: 1,
     currentSeason: payload.season,
     previousSeason: payload.season - 1,
     generatedAt: payload.generatedAt,
-    matches,
-    upcoming,
-    payload: mergedPayload,
+    matches: sanitizedMergedPayload.matches ?? [],
+    upcoming: sanitizedMergedPayload.upcomingMatches ?? [],
+    payload: sanitizedMergedPayload,
   };
 }
 function getRedis(): Redis | null {
@@ -548,27 +750,41 @@ function decodeRedisPayload(data: ScanPayload | string | null): ScanPayload | nu
 
 export async function readPayload(): Promise<ScanPayload | null> {
   const redis = getRedis();
-  if (!redis) return memoryCache ?? readFileCache();
+  if (!redis) {
+    const cached = memoryCache ?? readFileCache();
+    return cached ? sanitizeScanPayload(cached) : null;
+  }
   try {
+    const compatible = await redisHasCompatibleSchema(redis, CACHE_VERSION_KEY);
+    if (!compatible) {
+      console.warn('[cache] ignoring stale scan payload cache schema');
+      return null;
+    }
     const data = await redis.get<ScanPayload | string>(CACHE_KEY);
-    return decodeRedisPayload(data);
+    const decoded = decodeRedisPayload(data);
+    return decoded ? sanitizeScanPayload(decoded) : null;
   } catch (err) {
     console.error('[cache] read failed, using file/memory fallback', err);
-    return memoryCache ?? readFileCache();
+    const cached = memoryCache ?? readFileCache();
+    return cached ? sanitizeScanPayload(cached) : null;
   }
 }
 
 export async function writePayload(payload: ScanPayload): Promise<void> {
-  memoryCache = payload;
+  const sanitized = sanitizeScanPayload(payload);
+  memoryCache = sanitized;
   const redis = getRedis();
   if (!redis) {
-    writeFileCache(payload);
+    writeFileCache(sanitized);
     return;
   }
   try {
     // Keep for 3 days; the daily cron refreshes it every morning.
-    const compressed = gzipSync(JSON.stringify(payload)).toString('base64');
+    const compressed = gzipSync(JSON.stringify(sanitized)).toString('base64');
     await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
+      ex: 60 * 60 * 24 * 3,
+    });
+    await redis.set(CACHE_VERSION_KEY, CACHE_SCHEMA_VERSION, {
       ex: 60 * 60 * 24 * 3,
     });
   } catch (err) {
