@@ -40,6 +40,10 @@ const COMP_CODES: Record<number, string> = {
   2: 'CL', // Champions League
 };
 
+export const FOOTBALL_DATA_SUPPORTED_LEAGUE_IDS = Object.keys(COMP_CODES).map(
+  Number,
+);
+
 interface FdMatch {
   id: number;
   utcDate: string;
@@ -225,6 +229,7 @@ function emptyHistory(): Record<MetricKey, MatchResult[]> {
 
 export async function buildPayloadFromFootballData(
   now: Date = new Date(),
+  onlyLeagueIds?: number[],
   cachedPreviousLeagues?: Set<number>,
 ): Promise<ScanPayload> {
   const season = currentSeason(now);
@@ -238,7 +243,12 @@ export async function buildPayloadFromFootballData(
   const upcomingMatches: NormalizedMatch[] = [];
 
   let first = true;
-  for (const [leagueIdStr, code] of Object.entries(COMP_CODES)) {
+  const entries = Object.entries(COMP_CODES).filter(
+    ([leagueIdStr]) =>
+      !onlyLeagueIds || onlyLeagueIds.includes(Number(leagueIdStr)),
+  );
+
+  for (const [leagueIdStr, code] of entries) {
     // Space out requests to respect the free tier (~10 req/min).
     if (!first) await new Promise((r) => setTimeout(r, 7000));
     first = false;

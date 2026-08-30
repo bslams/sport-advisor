@@ -6,7 +6,10 @@ import {
   writePayload,
 } from './cache.js';
 import { buildPayloadFromApi, PlanRestrictedError } from './apiFootball.js';
-import { buildPayloadFromFootballData } from './footballData.js';
+import {
+  buildPayloadFromFootballData,
+  FOOTBALL_DATA_SUPPORTED_LEAGUE_IDS,
+} from './footballData.js';
 import {
   buildPayloadFromFootballDataCoUk,
   FDCOUK_SUPPORTED_LEAGUE_IDS,
@@ -16,6 +19,7 @@ import { buildMockPayload } from '../../shared/mockData.js';
 import {
   currentSeason,
   isUefaLeague,
+  leagueById,
   LEAGUE_IDS,
   UEFA_LEAGUE_IDS,
 } from '../../shared/leagues.js';
@@ -35,6 +39,126 @@ function tagPayloadSource(payload: ScanPayload): ScanPayload {
 
 function rowPhase(row: TeamStatRow): CompetitionPhase {
   return row.nextFixture?.phase ?? 'main';
+}
+
+function normalizeLeagueName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\bqualification\b/g, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function leagueIdentityKeys(leagueId: number, leagueName?: string): Set<string> {
+  const keys = new Set<string>([`id:${leagueId}`]);
+  const configured = leagueById(leagueId);
+  if (configured) {
+    keys.add(`name:${normalizeLeagueName(configured.name)}`);
+    keys.add(`country:${normalizeLeagueName(configured.country)}:${normalizeLeagueName(configured.name)}`);
+  }
+  if (leagueName) keys.add(`name:${normalizeLeagueName(leagueName)}`);
+  return keys;
+}
+
+function payloadLeagueKeys(
+  payload: ScanPayload | null,
+  leagueId: number,
+): Set<string> {
+  const keys = leagueIdentityKeys(leagueId, leagueById(leagueId)?.name);
+  const configuredName = leagueById(leagueId)?.name;
+  for (const row of payload?.rows ?? []) {
+    if (
+      row.leagueId === leagueId ||
+      (configuredName !== undefined &&
+        normalizeLeagueName(row.leagueName) === normalizeLeagueName(configuredName))
+    ) {
+      for (const key of leagueIdentityKeys(row.leagueId, row.leagueName)) {
+        keys.add(key);
+      }
+    }
+  }
+  return keys;
+}
+
+function hasFreshLeagueData(
+  payload: ScanPayload | null,
+  leagueId: number,
+  season: number,
+): boolean {
+  if (!payload) return false;
+  const identityKeys = payloadLeagueKeys(payload, leagueId);
+  const sameLeague = (candidateId: number, candidateName?: string) =>
+    [...leagueIdentityKeys(candidateId, candidateName)].some((key) =>
+      identityKeys.has(key),
+    );
+
+  // A row is created only when a provider found an upcoming fixture for the
+  // league. Use it as the authoritative upcoming-data signal, rather than
+  // relying on the optional normalized upcoming list.
+  const hasUpcoming = payload.rows.some(
+    (row) =>
+      sameLeague(row.leagueId, row.leagueName) &&
+      row.nextFixture !== undefined,
+  );
+  const hasHistory = (payload.matches ?? []).some(
+    (match) =>
+      sameLeague(match.leagueId) &&
+      match.season === season &&
+      match.status === 'finished',
+  );
+  return hasUpcoming && hasHistory;
+}
+
+function uncoveredLeagueIds(
+  payload: ScanPayload | null,
+  leagueIds: readonly number[],
+  season: number,
+): number[] {
+  return leagueIds.filter((id) => !hasFreshLeagueData(payload, id, season));
+}
+
+function mergePayloads(
+  higherPriority: ScanPayload,
+  fallback: ScanPayload,
+): ScanPayload {
+  const freshHigherPriorityKeys = new Set<string>();
+  for (const leagueId of LEAGUE_IDS) {
+    if (!hasFreshLeagueData(higherPriority, leagueId, higherPriority.season)) {
+      continue;
+    }
+    for (const key of payloadLeagueKeys(higherPriority, leagueId)) {
+      freshHigherPriorityKeys.add(key);
+    }
+  }
+  const fallbackRows = fallback.rows.filter(
+    (row) =>
+      ![...leagueIdentityKeys(row.leagueId, row.leagueName)].some((key) =>
+        freshHigherPriorityKeys.has(key),
+      ),
+  );
+  const fallbackMatches = (fallback.matches ?? []).filter(
+    (match) =>
+      ![...leagueIdentityKeys(match.leagueId)].some((key) =>
+        freshHigherPriorityKeys.has(key),
+      ),
+  );
+  const fallbackUpcomingMatches = (fallback.upcomingMatches ?? []).filter(
+    (match) =>
+      ![...leagueIdentityKeys(match.leagueId)].some((key) =>
+        freshHigherPriorityKeys.has(key),
+      ),
+  );
+  return {
+    ...higherPriority,
+    rows: [...higherPriority.rows, ...fallbackRows],
+    matches: [
+      ...(higherPriority.matches ?? []),
+      ...fallbackMatches,
+    ],
+    upcomingMatches: [
+      ...(higherPriority.upcomingMatches ?? []),
+      ...fallbackUpcomingMatches,
+    ],
+  };
 }
 
 /**
@@ -78,20 +202,40 @@ async function buildLive(
     }
   }
 
-  if (!primary && process.env.FOOTBALL_DATA_KEY) {
-    const payload = await buildPayloadFromFootballData(
-      now,
-      cachedPreviousLeagues['football-data'],
+  if (process.env.FOOTBALL_DATA_KEY) {
+    const footballDataTargets = uncoveredLeagueIds(
+      primary,
+      FOOTBALL_DATA_SUPPORTED_LEAGUE_IDS,
+      currentSeason(now),
     );
-    if (payload.rows.length > 0) primary = tagPayloadSource(payload);
-    else console.warn('[data] football-data returned 0 rows; trying TheSportsDB');
+
+    if (footballDataTargets.length > 0) {
+      const payload = await buildPayloadFromFootballData(
+        now,
+        footballDataTargets,
+        cachedPreviousLeagues['football-data'],
+      );
+      if (payload.rows.length > 0) {
+        const taggedPayload = tagPayloadSource(payload);
+        primary = primary
+          ? mergePayloads(primary, taggedPayload)
+          : taggedPayload;
+        console.info(
+          `[data] football-data supplied ${payload.rows.length} rows for ${footballDataTargets.length} targeted league(s)`,
+        );
+      } else {
+        console.warn('[data] football-data returned 0 rows; trying TheSportsDB');
+      }
+    }
   }
 
   // football-data.co.uk (free, no key): real half-time goals for Scotland +
   // Turkey, which TheSportsDB can't supply — so their 1st-half metrics aren't
   // blank. Only fill these leagues if a higher-priority source didn't already.
-  const fdcoukTargets = FDCOUK_SUPPORTED_LEAGUE_IDS.filter(
-    (id) => !(primary?.rows.some((r) => r.leagueId === id) ?? false),
+  const fdcoukTargets = uncoveredLeagueIds(
+    primary,
+    FDCOUK_SUPPORTED_LEAGUE_IDS,
+    currentSeason(now),
   );
   if (fdcoukTargets.length > 0) {
     try {
@@ -103,20 +247,8 @@ async function buildLive(
       if (fdcouk.rows.length > 0) {
         if (!primary) primary = tagPayloadSource(fdcouk);
         else {
-          const taggedPrimary = tagPayloadSource(primary);
           const taggedFdcouk = tagPayloadSource(fdcouk);
-          primary = {
-            ...taggedPrimary,
-            rows: [...taggedPrimary.rows, ...taggedFdcouk.rows],
-            matches: [
-              ...(taggedPrimary.matches ?? []),
-              ...(taggedFdcouk.matches ?? []),
-            ],
-            upcomingMatches: [
-              ...(taggedPrimary.upcomingMatches ?? []),
-              ...(taggedFdcouk.upcomingMatches ?? []),
-            ],
-          };
+          primary = mergePayloads(primary, taggedFdcouk);
         }
       }
     } catch (err) {
@@ -128,7 +260,9 @@ async function buildLive(
   // to fill leagues the primary source didn't cover, and also supplement UEFA
   // qualification rows when a primary source only returned main-stage rows.
   const primaryRows = primary?.rows ?? [];
-  const coveredLeagues = new Set(primaryRows.map((r) => r.leagueId));
+  const coveredLeagues = new Set(
+    LEAGUE_IDS.filter((id) => hasFreshLeagueData(primary, id, currentSeason(now))),
+  );
   const missingLeagues = LEAGUE_IDS.filter((id) => !coveredLeagues.has(id));
   const missingUefaQualification = UEFA_LEAGUE_IDS.filter(
     (id) =>
@@ -147,7 +281,6 @@ async function buildLive(
       );
       if (backup.rows.length > 0) {
         if (!primary) return tagPayloadSource(backup);
-        const taggedPrimary = tagPayloadSource(primary);
         const taggedBackup = tagPayloadSource(backup);
         console.warn(
           `[data] TheSportsDB filled ${backup.rows.length} rows for ${backupLeagueIds.length} missing league/phase target(s)`,
@@ -159,22 +292,18 @@ async function buildLive(
           if (!coveredLeagues.has(row.leagueId)) return true;
           return rowPhase(row) === 'qualification';
         });
-        return {
-          ...taggedPrimary,
-          rows: [...taggedPrimary.rows, ...backupRows],
-          matches: [
-            ...(taggedPrimary.matches ?? []),
-            ...(taggedBackup.matches ?? []),
-          ],
-          upcomingMatches: [
-            ...(taggedPrimary.upcomingMatches ?? []),
-            ...(taggedBackup.upcomingMatches ?? []),
-          ],
-        };
+        return mergePayloads(primary, {
+          ...taggedBackup,
+          rows: backupRows,
+        });
       }
     } catch (err) {
       console.error('[data] TheSportsDB backup failed', err);
     }
+  } else {
+    console.info(
+      '[data] TheSportsDB skipped: higher-priority providers have fresh upcoming and history data for all leagues',
+    );
   }
 
   if (primary) return primary;
