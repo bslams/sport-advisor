@@ -13,7 +13,7 @@ import {
 } from '../shared/stats';
 
 export default function App() {
-  const { payload, loading } = useScanData();
+  const { payload, loading, error } = useScanData();
   const [criteria, setCriteria] = useState<ScanCriteria>(DEFAULT_CRITERIA);
   // Screen-only "days ahead" filter (email keeps its own fixed now→end-of-
   // tomorrow window in shared/emailContent.ts — this never touches that).
@@ -74,6 +74,11 @@ export default function App() {
                 Loading match data…
               </div>
             )}
+            {!loading && error && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-8 text-center text-red-700">
+                Real match data is unavailable: {error}
+              </div>
+            )}
 
             {!loading && !active && (
               <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-400">
@@ -109,6 +114,7 @@ export default function App() {
         <MobileAppView
           payload={payload}
           loading={loading}
+          error={error}
           criteria={criteria}
           onChange={setCriteria}
           onClear={clearInputs}

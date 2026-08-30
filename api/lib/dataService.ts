@@ -15,7 +15,6 @@ import {
   FDCOUK_SUPPORTED_LEAGUE_IDS,
 } from './footballDataCoUk.js';
 import { buildPayloadFromTheSportsDb } from './theSportsDb.js';
-import { buildMockPayload } from '../../shared/mockData.js';
 import {
   currentSeason,
   isUefaLeague,
@@ -307,7 +306,22 @@ async function buildLive(
   }
 
   if (primary) return primary;
-  return buildMockPayload(currentSeason(now));
+  throw new Error('No real provider returned usable data');
+}
+
+function isRealPayload(payload: ScanPayload | null): payload is ScanPayload {
+  return Boolean(
+    payload &&
+      payload.source !== 'mock' &&
+      payload.rows.length > 0 &&
+      payload.rows.every(
+        (row) =>
+          row.dataSource === 'api-football' ||
+          row.dataSource === 'football-data' ||
+          row.dataSource === 'football-data-couk' ||
+          row.dataSource === 'thesportsdb',
+      ),
+  );
 }
 
 /**
@@ -323,16 +337,15 @@ async function buildLive(
  */
 export async function getPayload(): Promise<ScanPayload> {
   const cached = await readPayload();
-  if (cached) return cached;
+  if (isRealPayload(cached)) return cached;
 
   const normalized = await readNormalizedMatchCache();
-  if (normalized?.payload) return normalized.payload;
-  return buildMockPayload(currentSeason());
+  if (isRealPayload(normalized?.payload ?? null)) return normalized.payload;
+  throw new Error('No real cached provider data is available');
 }
 
-/** Full refresh used by the daily cron. Falls back to mock if the live build fails. */
+/** Full refresh used by the daily cron. Never stores mock data. */
 export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
-  let payload: ScanPayload;
   const cached = await readNormalizedMatchCache();
   const previousSeason = currentSeason(now) - 1;
   const cachedPreviousLeagues: Partial<Record<DataSource, Set<number>>> = {};
@@ -353,12 +366,7 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
         .map((match) => match.leagueId),
     );
   }
-  try {
-    payload = await buildLive(now, cachedPreviousLeagues);
-  } catch (err) {
-    console.error('[data] refresh live build failed, using mock', err);
-    payload = buildMockPayload(currentSeason(now));
-  }
+  const payload = await buildLive(now, cachedPreviousLeagues);
   const normalized = mergeNormalizedMatchCache(
     await readNormalizedMatchCache(),
     payload,

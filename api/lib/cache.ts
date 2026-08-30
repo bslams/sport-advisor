@@ -208,10 +208,16 @@ function writeMatchFileCache(cache: NormalizedMatchCache): void {
 let matchMemoryCache: NormalizedMatchCache | null = null;
 
 function sanitizeNormalizedMatchCache(cache: NormalizedMatchCache): NormalizedMatchCache {
+  const realMatches = (cache.matches ?? []).filter(
+    (match) => match.source !== 'mock',
+  );
+  const realUpcoming = (cache.upcoming ?? []).filter(
+    (match) => match.source !== 'mock',
+  );
   return {
     ...cache,
-    matches: dedupeMatches(cache.matches ?? []),
-    upcoming: dedupeMatches(cache.upcoming ?? []),
+    matches: dedupeMatches(realMatches),
+    upcoming: dedupeMatches(realUpcoming),
     payload: cache.payload ? sanitizeScanPayload(cache.payload) : cache.payload,
   };
 }
@@ -314,6 +320,15 @@ function sourcePriority(source?: string): number {
   );
 }
 
+function isRealDataSource(source?: string): boolean {
+  return (
+    source === 'api-football' ||
+    source === 'football-data' ||
+    source === 'football-data-couk' ||
+    source === 'thesportsdb'
+  );
+}
+
 function rowQualityScore(row: TeamStatRow): number {
   let score = sourcePriority(row.dataSource) * 100;
   score += row.teamRank !== undefined ? 30 : 0;
@@ -400,14 +415,21 @@ function dedupeMatches(matches: NormalizedMatch[]): NormalizedMatch[] {
 
 function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
   const now = new Date(payload.generatedAt || Date.now());
-  const distinctRows = dedupeRows(payload.rows, now);
+  const realRows = payload.rows.filter(
+    (row) => isRealDataSource(row.dataSource),
+  );
+  const distinctRows = dedupeRows(realRows, now);
   const distinctMatches = new Map<string, NormalizedMatch>();
-  for (const item of payload.matches ?? []) {
+  for (const item of (payload.matches ?? []).filter(
+    (match) => match.source !== 'mock',
+  )) {
     const key = dedupeMatchKey(item);
     const existing = distinctMatches.get(key);
     distinctMatches.set(key, existing ? mergeMatch(existing, item) : item);
   }
-  for (const item of payload.upcomingMatches ?? []) {
+  for (const item of (payload.upcomingMatches ?? []).filter(
+    (match) => match.source !== 'mock',
+  )) {
     const key = dedupeMatchKey(item);
     const existing = distinctMatches.get(key);
     distinctMatches.set(key, existing ? mergeMatch(existing, item) : item);

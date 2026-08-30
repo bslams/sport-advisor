@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import type { ScanPayload } from '../../shared/types';
-import { buildMockPayload } from '../../shared/mockData';
-import { currentSeason } from '../../shared/leagues';
 
 interface State {
   payload: ScanPayload | null;
@@ -25,12 +23,11 @@ export function useScanData(): UseScanData {
       const payload = (await res.json()) as ScanPayload;
       setState({ payload, loading: false, error: null });
     } catch (err) {
-      // Dev fallback: plain `npm run dev` (no API server) → show mock data.
-      console.warn('[useScanData] /api/scan unavailable, using mock data', err);
+      console.error('[useScanData] unable to load real scan data', err);
       setState({
-        payload: buildMockPayload(currentSeason()),
+        payload: null,
         loading: false,
-        error: null,
+        error: err instanceof Error ? err.message : 'Unable to load scan data',
       });
     }
   };

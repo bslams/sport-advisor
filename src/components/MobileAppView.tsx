@@ -7,6 +7,7 @@ import { MobileResultsCards } from './MobileResultsCards';
 interface Props {
   payload: ScanPayload | null;
   loading: boolean;
+  error: string | null;
   criteria: ScanCriteria;
   onChange: (next: ScanCriteria) => void;
   onClear: () => void;
@@ -22,6 +23,7 @@ interface Props {
 export function MobileAppView({
   payload,
   loading,
+  error,
   criteria,
   onChange,
   onClear,
@@ -81,6 +83,11 @@ export function MobileAppView({
         {loading && (
           <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-400 shadow-sm">
             Loading match data…
+          </div>
+        )}
+        {!loading && error && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center text-sm text-red-700 shadow-sm">
+            Real match data is unavailable: {error}
           </div>
         )}
 
