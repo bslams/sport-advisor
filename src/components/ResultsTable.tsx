@@ -139,10 +139,18 @@ export function ResultsTable({ rows, criteria }: Props) {
                 'loss2H',
               ] as const;
               const fullTime = [
+                'scoreBothH',
+                'noScoreBothH',
+                'cleanSheetBothH',
+                'noCleanSheetBothH',
                 'scoreFT',
                 'noScoreFT',
                 'cleanSheetFT',
                 'noCleanSheetFT',
+                'bttsYes',
+                'bttsNo',
+                'over25',
+                'under25',
               ] as const;
 
               const groupFor = (keys: readonly string[]) =>
@@ -217,6 +225,14 @@ export function ResultsTable({ rows, criteria }: Props) {
                 'noScoreFT',
                 'cleanSheetFT',
                 'noCleanSheetFT',
+                'scoreBothH',
+                'noScoreBothH',
+                'cleanSheetBothH',
+                'noCleanSheetBothH',
+                'bttsYes',
+                'bttsNo',
+                'over25',
+                'under25',
               ];
               if (!grouped.includes(k)) return null;
               return (
