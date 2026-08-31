@@ -11,6 +11,11 @@ import {
   headToHeadSearchText,
   leagueCountryName,
 } from '../lib/headToHead';
+import {
+  DISPLAY_METRIC_KEYS,
+  displayMetricLabel,
+  displayMetricStat,
+} from '../lib/resultsView';
 import { FormBadges } from './FormBadges';
 
 interface Props {
@@ -84,6 +89,45 @@ export function HeadToHeadTable({
     scope === 'season'
       ? 'Fixtures where both opposing teams independently qualify for the same metric using all current-season matches.'
       : 'Fixtures where both opposing teams independently qualify for the same metric.';
+
+  const recommendationLabel = (
+    label: string,
+    pair: (typeof filteredPairs)[number],
+  ) => {
+    const directionalMatch = label.match(/^(.*) \((home|away)\)$/);
+    const metricLabel = directionalMatch?.[1] ?? label;
+    const metricKey = DISPLAY_METRIC_KEYS.find(
+      (key) => displayMetricLabel(key) === metricLabel,
+    );
+    if (!metricKey) return <span>{label}</span>;
+
+    const scopedCriteria =
+      scope === 'season' ? { ...criteria, lastN: NaN } : criteria;
+    const formatPercent = (percent: number | null) =>
+      percent === null ? '—' : `${percent}%`;
+
+    if (directionalMatch) {
+      const team = directionalMatch[2] === 'home' ? pair.home : pair.away;
+      return (
+        <>
+          <span>{label}</span>{' '}
+          <span className="font-normal text-slate-500">
+            ({formatPercent(displayMetricStat(team, metricKey, scopedCriteria).percent)})
+          </span>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <span>{label}</span>{' '}
+        <span className="font-normal text-slate-500">
+          (H:{formatPercent(displayMetricStat(pair.home, metricKey, scopedCriteria).percent)}
+          /A:{formatPercent(displayMetricStat(pair.away, metricKey, scopedCriteria).percent)})
+        </span>
+      </>
+    );
+  };
 
   return (
     <section
@@ -222,7 +266,7 @@ export function HeadToHeadTable({
                     <div className="flex flex-col gap-1">
                       {p.matched.map((label) => (
                         <span key={label} className="font-semibold text-qualify">
-                          {label}
+                          {recommendationLabel(label, p)}
                         </span>
                       ))}
                     </div>

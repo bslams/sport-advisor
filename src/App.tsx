@@ -15,8 +15,8 @@ import {
 export default function App() {
   const { payload, loading, error } = useScanData();
   const [criteria, setCriteria] = useState<ScanCriteria>(DEFAULT_CRITERIA);
-  // Screen-only "days ahead" filter (email keeps its own fixed now→end-of-
-  // tomorrow window in shared/emailContent.ts — this never touches that).
+  // Screen fixture window; email generation accepts the same values when
+  // callers provide them through the email API.
   const [daysAhead, setDaysAhead] = useState<number>(2);
   const initialUpcomingFrom = useRef(new Date());
   const [upcomingFrom, setUpcomingFrom] = useState(initialUpcomingFrom.current);

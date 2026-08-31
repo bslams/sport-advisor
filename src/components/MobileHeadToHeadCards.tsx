@@ -14,6 +14,11 @@ import {
   leagueCountryName,
 } from '../lib/headToHead';
 import { FormBadges } from './FormBadges';
+import {
+  displayMetricLabel,
+  displayMetricStat,
+  DISPLAY_METRIC_KEYS,
+} from '../lib/resultsView';
 
 interface Props {
   rows: TeamStatRow[];
@@ -38,10 +43,50 @@ function formatMatchDate(date: string, withTime = true): string {
   });
 }
 
-function HeadToHeadCard({ pair }: { pair: HeadToHeadRow }) {
+function HeadToHeadCard({
+  pair,
+  scope,
+  criteria,
+}: {
+  pair: HeadToHeadRow;
+  scope: HeadToHeadScope;
+  criteria: ScanCriteria;
+}) {
   const leagueCountry = leagueCountryName(pair.leagueId);
   const flagCode = countryFlagCode(leagueById(pair.leagueId)?.country ?? '');
   const nextRound = formatRound(pair.home.nextFixture?.round);
+  const recommendationLabel = (label: string) => {
+    const directionalMatch = label.match(/^(.*) \((home|away)\)$/);
+    const metricLabel = directionalMatch?.[1] ?? label;
+    const metricKey = DISPLAY_METRIC_KEYS.find(
+      (key) => displayMetricLabel(key) === metricLabel,
+    );
+    if (!metricKey) return <>{label}</>;
+    const scopedCriteria =
+      scope === 'season' ? { ...criteria, lastN: NaN } : criteria;
+    const formatPercent = (percent: number | null) =>
+      percent === null ? '—' : `${percent}%`;
+    if (directionalMatch) {
+      const team = directionalMatch[2] === 'home' ? pair.home : pair.away;
+      return (
+        <>
+          {label}{' '}
+          <span className="font-normal text-slate-500">
+            ({formatPercent(displayMetricStat(team, metricKey, scopedCriteria).percent)})
+          </span>
+        </>
+      );
+    }
+    return (
+      <>
+        {label}{' '}
+        <span className="font-normal text-slate-500">
+          (H:{formatPercent(displayMetricStat(pair.home, metricKey, scopedCriteria).percent)}
+          /A:{formatPercent(displayMetricStat(pair.away, metricKey, scopedCriteria).percent)})
+        </span>
+      </>
+    );
+  };
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -99,7 +144,7 @@ function HeadToHeadCard({ pair }: { pair: HeadToHeadRow }) {
               key={label}
               className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-qualify shadow-sm"
             >
-              {label}
+              {recommendationLabel(label)}
             </span>
           ))}
         </div>
@@ -287,7 +332,12 @@ export function MobileHeadToHeadCards({
         </div>
         {filteredPairs.length > 0 ? (
           filteredPairs.map((pair) => (
-            <HeadToHeadCard key={pair.fixtureId} pair={pair} />
+            <HeadToHeadCard
+              key={pair.fixtureId}
+              pair={pair}
+              scope={scope}
+              criteria={criteria}
+            />
           ))
         ) : (
           <div className="rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-500">

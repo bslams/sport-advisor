@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import type { ScanPayload } from '../../shared/types.js';
+import type { EmailWindow } from '../../shared/emailContent.js';
 import { buildEmailHtml, buildEmailSubject } from '../../shared/emailContent.js';
 
 /**
@@ -9,7 +10,11 @@ import { buildEmailHtml, buildEmailSubject } from '../../shared/emailContent.js'
  *   GMAIL_APP_PASSWORD    → 16-char app password
  *   MAIL_TO               → recipient (defaults to GMAIL_USER)
  */
-export async function sendDailyEmail(payload: ScanPayload, now: Date = new Date()) {
+export async function sendDailyEmail(
+  payload: ScanPayload,
+  now: Date = new Date(),
+  window: EmailWindow = {},
+) {
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD;
   const to = process.env.MAIL_TO || user;
@@ -27,10 +32,9 @@ export async function sendDailyEmail(payload: ScanPayload, now: Date = new Date(
   const info = await transporter.sendMail({
     from: `Sport Advisor <${user}>`,
     to,
-    subject: buildEmailSubject(payload, now),
-    html: buildEmailHtml(payload, now),
+    subject: buildEmailSubject(payload, now, window),
+    html: buildEmailHtml(payload, now, window),
   });
 
   return { sent: true as const, messageId: info.messageId };
 }
-

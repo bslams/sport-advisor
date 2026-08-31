@@ -26,7 +26,7 @@ import {
   TeamStatRow,
 } from './types.js';
 
-const EMAIL_DAYS_AHEAD = 2;
+const DEFAULT_EMAIL_DAYS_AHEAD = 2;
 const EMAIL_CRITERIA: ScanCriteria = {
   threshold: 90,
   lastN: 10,
@@ -36,6 +36,23 @@ const EMAIL_CRITERIA: ScanCriteria = {
 };
 
 type EmailScope = 'latest' | 'season';
+
+export interface EmailWindow {
+  upcomingFrom?: Date;
+  daysAhead?: number;
+}
+
+function normalizeEmailWindow(window: EmailWindow = {}, fallbackFrom = new Date()) {
+  const upcomingFrom =
+    window.upcomingFrom && !Number.isNaN(window.upcomingFrom.getTime())
+      ? window.upcomingFrom
+      : fallbackFrom;
+  const daysAhead =
+    Number.isFinite(window.daysAhead) && window.daysAhead! > 0
+      ? Math.min(window.daysAhead!, 7)
+      : DEFAULT_EMAIL_DAYS_AHEAD;
+  return { upcomingFrom, daysAhead };
+}
 
 interface MetricRecommendation {
   key: DisplayMetricKey;
@@ -98,12 +115,13 @@ function rowsForCriteria(
   payload: ScanPayload,
   criteria: ScanCriteria,
   now: Date,
+  daysAhead: number,
 ): TeamStatRow[] {
   return payload.rows.filter(
     (row) =>
       isFixtureUpcomingWithinCalendarDays(
         row.nextFixture?.date,
-        EMAIL_DAYS_AHEAD,
+        daysAhead,
         now,
       ) && rowQualifies(row, criteria),
   );
@@ -114,12 +132,13 @@ function rowsForSeasonHeadToHead(
   payload: ScanPayload,
   criteria: ScanCriteria,
   now: Date,
+  daysAhead: number,
 ): TeamStatRow[] {
   return payload.rows.filter(
     (row) =>
       isFixtureUpcomingWithinCalendarDays(
         row.nextFixture?.date,
-        EMAIL_DAYS_AHEAD,
+        daysAhead,
         now,
       ) &&
       (!Number.isFinite(criteria.minMatchesPlayed) ||
@@ -131,8 +150,15 @@ function rowsForSeasonHeadToHead(
 export function selectHighlights(
   payload: ScanPayload,
   now: Date = new Date(),
+  window: EmailWindow = {},
 ): TeamStatRow[] {
-  return rowsForCriteria(payload, EMAIL_CRITERIA, now);
+  const normalized = normalizeEmailWindow(window, now);
+  return rowsForCriteria(
+    payload,
+    EMAIL_CRITERIA,
+    normalized.upcomingFrom,
+    normalized.daysAhead,
+  );
 }
 
 function displayMetricStat(
@@ -332,6 +358,37 @@ function headToHeadFixtureLabel(pair: HeadToHeadPair): string {
   )} (Away)<br /><span style="color:#6b7280">${when}</span>${roundHtml}${formHtml}`;
 }
 
+function headToHeadRecommendationLabel(
+  label: string,
+  pair: HeadToHeadPair,
+  scope: EmailScope,
+): string {
+  const directionalMatch = label.match(/^(.*) \((home|away)\)$/);
+  const metricLabel = directionalMatch?.[1] ?? label;
+  const metricKey = [
+    ...METRIC_KEYS,
+    ...COMBINED_METRIC_KEYS,
+    ...HALF_COMPARISON_KEYS,
+  ].find((key) => displayMetricLabel(key) === metricLabel);
+  if (!metricKey) return label;
+
+  const criteria = scope === 'season' ? seasonCriteria() : EMAIL_CRITERIA;
+  const formatPercent = (percent: number | null) =>
+    percent === null ? '—' : `${percent}%`;
+  const gray = 'color:#64748b;font-weight:400';
+  if (directionalMatch) {
+    const team = directionalMatch[2] === 'home' ? pair.home : pair.away;
+    return `${label} <span style="${gray}">(${formatPercent(
+      displayMetricStat(team, metricKey, criteria).percent,
+    )})</span>`;
+  }
+  return `${label} <span style="${gray}">(H:${formatPercent(
+    displayMetricStat(pair.home, metricKey, criteria).percent,
+  )}/A:${formatPercent(
+    displayMetricStat(pair.away, metricKey, criteria).percent,
+  )})</span>`;
+}
+
 function headToHeadPairs(
   sourceRows: TeamStatRow[],
   criteria: ScanCriteria,
@@ -497,6 +554,46 @@ function headToHeadPairs(
   );
 }
 
+function previousMeetingsForRow(row: TeamStatRow) {
+  const fixture = row.nextFixture;
+  if (!fixture || !row.matchLog) return [];
+  const phase = fixture.phase ?? 'main';
+  return row.matchLog
+    .filter(
+      (match) =>
+        matchBelongsToLeaguePhase(row.leagueId, phase, match.phase) &&
+        ((match.homeTeam === row.teamName &&
+          match.awayTeam === fixture.opponent) ||
+          (match.homeTeam === fixture.opponent &&
+            match.awayTeam === row.teamName)),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 5)
+    .map((match) => ({
+      date: match.date,
+      homeTeam: match.homeTeam,
+      awayTeam: match.awayTeam,
+      homeGoals: match.homeGoals,
+      awayGoals: match.awayGoals,
+    }));
+}
+
+function previousMeetingsHtml(
+  meetings: ReturnType<typeof previousMeetingsForRow>,
+): string {
+  if (meetings.length === 0) return '<span style="color:#9ca3af">—</span>';
+  return meetings
+    .map((match) => {
+      const when = new Date(match.date).toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      return `<div style="font-size:12px">${when} — ${match.homeTeam} ${match.homeGoals}:${match.awayGoals} ${match.awayTeam}</div>`;
+    })
+    .join('');
+}
+
 function headToHeadSection(
   title: string,
   sourceRows: TeamStatRow[],
@@ -519,7 +616,7 @@ function headToHeadSection(
                 return `<div style="font-size:12px;color:#6b7280">${when} — ${match.homeTeam} ${match.homeGoals}:${match.awayGoals} ${match.awayTeam}</div>`;
               })
               .join('')
-          : '<span style="color:#9ca3af">—</span>';
+          : '<span style="color:#9ca3af">—</span>'
 
       return `
         <tr style="background:${bg};border-bottom:1px solid #e5e7eb">
@@ -532,7 +629,11 @@ function headToHeadSection(
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${pair.matched
             .map(
               (key) =>
-                `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ecfeff;color:#065f46;border:1px solid #bbf7d0;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${key}</span>`,
+                `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ecfeff;color:#065f46;border:1px solid #bbf7d0;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${headToHeadRecommendationLabel(
+                  key,
+                  pair,
+                  scope,
+                )}</span>`,
             )
             .join('')}</td>
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${h2hHtml}</td>
@@ -578,6 +679,7 @@ function recommendationSection(
       const recommendations = displayRecommendations(row, criteria);
       return {
         row,
+        h2h: previousMeetingsForRow(row),
         metrics: showLatestSeason
           ? recommendations.map((metric) => ({
               ...metric,
@@ -595,11 +697,14 @@ function recommendationSection(
 
   const rowsHtml = entries
     .map(
-      ({ row, metrics }, index) => `
+      ({ row, metrics, h2h }, index) => `
         <tr style="background:${index % 2 === 0 ? '#ffffff' : '#f8fafc'};border-bottom:1px solid #e5e7eb">
           <td style="padding:6px;font-weight:600;overflow-wrap:anywhere;word-break:break-word">${teamCell(row)}</td>
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${renderMetricBadges(metrics)}</td>
           <td style="padding:6px;color:#6b7280;overflow-wrap:anywhere;word-break:break-word">${fixtureLabel(row)}</td>
+          <td style="padding:6px;color:#6b7280;overflow-wrap:anywhere;word-break:break-word">${previousMeetingsHtml(
+            h2h,
+          )}</td>
         </tr>`,
     )
     .join('');
@@ -612,8 +717,9 @@ function recommendationSection(
           ? `<table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #e5e7eb;border-radius:6px;overflow:hidden">
         <colgroup>
           <col style="width:24%" />
-          <col style="width:44%" />
-          <col style="width:32%" />
+          <col style="width:36%" />
+          <col style="width:18%" />
+          <col style="width:22%" />
         </colgroup>
         <thead>
           <tr style="text-align:left;color:#6b7280;background:#f1f5f9">
@@ -622,6 +728,7 @@ function recommendationSection(
               showLatestSeason ? 'Recommend (latest/Season)' : 'Recommend'
             }</th>
             <th style="padding:6px;border-bottom:2px solid #e5e7eb;overflow-wrap:anywhere;word-break:break-word">Next match</th>
+            <th style="padding:6px;border-bottom:2px solid #e5e7eb;overflow-wrap:anywhere;word-break:break-word">Head to head result</th>
           </tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
@@ -635,14 +742,22 @@ function recommendationSection(
 export function buildEmailHtml(
   payload: ScanPayload,
   now: Date = new Date(),
+  window: EmailWindow = {},
 ): string {
-  const latestRows = selectHighlights(payload, now);
+  const normalized = normalizeEmailWindow(window, now);
+  const latestRows = selectHighlights(payload, now, normalized);
   const fullSeasonCriteria = seasonCriteria();
-  const fullSeasonRows = rowsForCriteria(payload, fullSeasonCriteria, now);
+  const fullSeasonRows = rowsForCriteria(
+    payload,
+    fullSeasonCriteria,
+    normalized.upcomingFrom,
+    normalized.daysAhead,
+  );
   const seasonHeadToHeadRows = rowsForSeasonHeadToHead(
     payload,
     EMAIL_CRITERIA,
-    now,
+    normalized.upcomingFrom,
+    normalized.daysAhead,
   );
   const dateStr = now.toLocaleDateString('en-GB', {
     timeZone: 'Asia/Bangkok',
@@ -652,7 +767,7 @@ export function buildEmailHtml(
   return `
   <div style="width:100%;max-width:760px;box-sizing:border-box;padding:0 8px;font-family:Arial,Helvetica,sans-serif;color:#111;margin:0 auto;overflow-wrap:anywhere;word-break:break-word">
     <p style="color:#6b7280;margin:0">
-      ${dateStr} · Upcoming within ${EMAIL_DAYS_AHEAD} calendar days ·
+      ${dateStr} · Upcoming within ${normalized.daysAhead} calendar days ·
       Quality threshold ${EMAIL_CRITERIA.threshold}% · Latest matches
       ${EMAIL_CRITERIA.lastN} · Minimum completed matches
       ${EMAIL_CRITERIA.minMatchesPlayed} · ${latestRows.length} qualifying team row(s)
@@ -693,8 +808,9 @@ export function buildEmailHtml(
 export function buildEmailSubject(
   payload: ScanPayload,
   now: Date = new Date(),
+  window: EmailWindow = {},
 ): string {
-  const count = selectHighlights(payload, now).length;
+  const count = selectHighlights(payload, now, window).length;
   const dateStr = now.toLocaleDateString('en-GB', {
     timeZone: 'Asia/Bangkok',
   });
