@@ -110,7 +110,7 @@ export function MobileCriteriaPanel({
                 if (!isSameLocalDate) next.setHours(0, 0, 0, 0);
                 onUpcomingFromChange(next);
               }}
-              className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+              className="mt-1 block min-h-11 min-w-0 max-w-full w-full rounded-xl border border-slate-300 px-2 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
             />
             <span className="mt-1 block text-xs leading-4 text-slate-400">
               Uses the screen load time by default.
