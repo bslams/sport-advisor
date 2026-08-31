@@ -580,6 +580,7 @@ function previousMeetingsForRow(row: TeamStatRow) {
 
 function previousMeetingsHtml(
   meetings: ReturnType<typeof previousMeetingsForRow>,
+  teamName?: string,
 ): string {
   if (meetings.length === 0) return '<span style="color:#9ca3af">—</span>';
   return meetings
@@ -589,7 +590,20 @@ function previousMeetingsHtml(
         month: 'short',
         year: 'numeric',
       });
-      return `<div style="font-size:12px">${when} — ${match.homeTeam} ${match.homeGoals}:${match.awayGoals} ${match.awayTeam}</div>`;
+      const teamWon =
+        teamName === match.homeTeam
+          ? match.homeGoals > match.awayGoals
+          : teamName === match.awayTeam
+            ? match.awayGoals > match.homeGoals
+            : false;
+      const teamLost =
+        teamName === match.homeTeam
+          ? match.homeGoals < match.awayGoals
+          : teamName === match.awayTeam
+            ? match.awayGoals < match.homeGoals
+            : false;
+      const color = teamWon ? '#16a34a' : teamLost ? '#dc2626' : '#6b7280';
+      return `<div style="font-size:12px;color:${color}">${when} — ${match.homeTeam} ${match.homeGoals}:${match.awayGoals} ${match.awayTeam}</div>`;
     })
     .join('');
 }
@@ -704,6 +718,7 @@ function recommendationSection(
           <td style="padding:6px;color:#6b7280;overflow-wrap:anywhere;word-break:break-word">${fixtureLabel(row)}</td>
           <td style="padding:6px;color:#6b7280;overflow-wrap:anywhere;word-break:break-word">${previousMeetingsHtml(
             h2h,
+            row.teamName,
           )}</td>
         </tr>`,
     )

@@ -46,6 +46,30 @@ export interface HeadToHeadRow {
   }[];
 }
 
+export function previousMeetingsForRow(row: TeamStatRow) {
+  const fixture = row.nextFixture;
+  if (!fixture || !row.matchLog) return [];
+  const phase = fixture.phase ?? 'main';
+  return row.matchLog
+    .filter(
+      (match) =>
+        matchBelongsToLeaguePhase(row.leagueId, phase, match.phase) &&
+        ((match.homeTeam === row.teamName &&
+          match.awayTeam === fixture.opponent) ||
+          (match.homeTeam === fixture.opponent &&
+            match.awayTeam === row.teamName)),
+    )
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 5)
+    .map((match) => ({
+      date: match.date,
+      homeTeam: match.homeTeam,
+      awayTeam: match.awayTeam,
+      homeGoals: match.homeGoals,
+      awayGoals: match.awayGoals,
+    }));
+}
+
 function formatFixtureDate(date: string): string {
   const parsed = new Date(date);
   if (Number.isNaN(parsed.getTime())) return date;

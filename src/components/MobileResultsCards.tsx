@@ -16,7 +16,10 @@ import {
   metricQualifies,
   MIN_RELIABLE_SAMPLE,
 } from '../../shared/stats';
-import { leagueCountryName } from '../lib/headToHead';
+import {
+  leagueCountryName,
+  previousMeetingsForRow,
+} from '../lib/headToHead';
 import {
   COMBINED_METRIC_KEYS,
   HALF_COMPARISON_KEYS,
@@ -187,6 +190,7 @@ function ResultsCard({
   const flagCode = countryFlagCode(leagueById(row.leagueId)?.country ?? '');
   const nextRound = formatRound(row.nextFixture?.round);
   const recommended = recommendedDisplayMetrics(row, criteria);
+  const headToHead = previousMeetingsForRow(row);
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -215,6 +219,48 @@ function ResultsCard({
               <span className="text-[10px] font-semibold tracking-wide text-slate-500">
                 ({row.nextFixture.home ? 'home' : 'away'})
               </span>
+            )}
+          </div>
+          <div className="mt-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              Head to head
+            </p>
+            {headToHead.length > 0 ? (
+              <div className="mt-1 space-y-0.5 text-xs">
+                {headToHead.map((meeting) => {
+                  const won =
+                    meeting.homeTeam === row.teamName
+                      ? meeting.homeGoals > meeting.awayGoals
+                      : meeting.awayGoals > meeting.homeGoals;
+                  const lost =
+                    meeting.homeTeam === row.teamName
+                      ? meeting.homeGoals < meeting.awayGoals
+                      : meeting.awayGoals < meeting.homeGoals;
+                  return (
+                    <p
+                      key={`${meeting.date}-${meeting.homeTeam}-${meeting.awayTeam}`}
+                      className={
+                        won
+                          ? 'text-qualify'
+                          : lost
+                            ? 'text-fail'
+                            : 'text-slate-500'
+                      }
+                    >
+                      {new Date(meeting.date).toLocaleDateString('en-GB', {
+                        timeZone: 'Asia/Bangkok',
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}{' '}
+                      {meeting.homeTeam} {meeting.homeGoals}:{meeting.awayGoals}{' '}
+                      {meeting.awayTeam}
+                    </p>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-1 text-xs text-slate-400">—</p>
             )}
           </div>
         </div>
@@ -366,6 +412,22 @@ export function MobileResultsCards({
                 setFilters({ ...filters, team: event.currentTarget.value })
               }
               placeholder="Search team or league"
+              className={`mt-1 ${mobileInputClass}`}
+            />
+          </label>
+          <label>
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Head to head
+            </span>
+            <input
+              value={filters.h2h}
+              onChange={(event) =>
+                setFilters({
+                  ...filters,
+                  h2h: event.currentTarget.value,
+                })
+              }
+              placeholder="Search previous result"
               className={`mt-1 ${mobileInputClass}`}
             />
           </label>

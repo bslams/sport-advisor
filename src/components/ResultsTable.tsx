@@ -30,7 +30,10 @@ import {
 import type { CombinedMetricKey } from '../lib/resultsView';
 import { StreakDots } from './StreakDots';
 import { FormBadges } from './FormBadges';
-import { leagueCountryName } from '../lib/headToHead';
+import {
+  leagueCountryName,
+  previousMeetingsForRow,
+} from '../lib/headToHead';
 
 interface Props {
   rows: TeamStatRow[];
@@ -120,6 +123,13 @@ export function ResultsTable({ rows, criteria }: Props) {
               className="z-30 w-[240px] min-w-[240px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
             >
               <SortHeader col="recommend" label={<>Recommend<br />(Latest/Season)</>} />
+            </th>
+            <th
+              rowSpan={2}
+              style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-30 w-[420px] min-w-[420px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
+            >
+              Head to head result
             </th>
             {(() => {
               const firstHalf = [
@@ -277,6 +287,17 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
+            <th
+              style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-20 w-[420px] min-w-[420px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
+            >
+              <input
+                value={filters.h2h}
+                onChange={(e) => setFilters({ ...filters, h2h: e.target.value })}
+                placeholder="search result…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
             {DISPLAY_METRIC_KEYS.map((k) => (
               <th key={k} className="bg-slate-50 px-1.5 py-1 border-l border-slate-100 first:border-l-0">
                 <input
@@ -405,6 +426,51 @@ export function ResultsTable({ rows, criteria }: Props) {
                   );
                 })()}
               </td>
+              <td
+                style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+                className="z-10 w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0 group-hover:bg-slate-50"
+              >
+                {(() => {
+                  const meetings = previousMeetingsForRow(r);
+                  return meetings.length > 0 ? (
+                    <div className="flex flex-col gap-0.5 text-xs text-slate-600">
+                      {meetings.map((m) => (
+                        <span
+                          key={`${m.date}-${m.homeTeam}-${m.awayTeam}`}
+                          className={
+                            m.homeTeam === r.teamName
+                              ? m.homeGoals > m.awayGoals
+                                ? 'text-qualify'
+                                : m.homeGoals < m.awayGoals
+                                  ? 'text-fail'
+                                  : 'text-slate-600'
+                              : m.awayTeam === r.teamName
+                                ? m.awayGoals > m.homeGoals
+                                  ? 'text-qualify'
+                                  : m.awayGoals < m.homeGoals
+                                    ? 'text-fail'
+                                    : 'text-slate-600'
+                                : 'text-slate-600'
+                          }
+                        >
+                          <span className="mr-1 text-slate-400">
+                            {new Date(m.date).toLocaleDateString('en-GB', {
+                              timeZone: 'Asia/Bangkok',
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                          </span>
+                          {m.homeTeam} (Home) {m.homeGoals}:{m.awayGoals}{' '}
+                          {m.awayTeam} (Away)
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  );
+                })()}
+              </td>
               {DISPLAY_METRIC_KEYS.map((k) => {
                 const stat = displayMetricStat(r, k, criteria);
                 const seasonStat = seasonStatFor(r, k, criteria);
@@ -469,7 +535,7 @@ export function ResultsTable({ rows, criteria }: Props) {
           {filtered.length === 0 && (
             <tr>
               <td
-                colSpan={3 + DISPLAY_METRIC_KEYS.length}
+                colSpan={4 + DISPLAY_METRIC_KEYS.length}
                 className="px-4 py-8 text-center text-slate-400"
               >
                 No teams match the current filters.

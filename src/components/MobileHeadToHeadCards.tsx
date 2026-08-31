@@ -178,7 +178,7 @@ function HeadToHeadCard({
               {pair.h2h.map((match) => (
                 <li
                   key={`${match.date}-${match.homeTeam}`}
-                  className="flex items-start gap-3 py-2 first:pt-0 last:pb-0"
+                  className="flex items-start gap-3 py-2 text-slate-600 first:pt-0 last:pb-0"
                 >
                   <time
                     dateTime={match.date}
@@ -186,7 +186,7 @@ function HeadToHeadCard({
                   >
                     {formatMatchDate(match.date, false)}
                   </time>
-                  <span className="min-w-0 break-words text-right text-xs text-slate-600">
+                  <span className="min-w-0 break-words text-right text-xs">
                     {match.homeTeam}{' '}
                     <strong className="text-slate-800">
                       {match.homeGoals}:{match.awayGoals}

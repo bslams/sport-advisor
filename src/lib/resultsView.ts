@@ -14,7 +14,12 @@ import {
   metricQualifies,
   recommendedMetrics,
 } from '../../shared/stats';
-import { formatRound, formatTeamWithRank, leagueById } from '../../shared/leagues';
+import {
+  formatRound,
+  formatTeamWithRank,
+  leagueById,
+  matchBelongsToLeaguePhase,
+} from '../../shared/leagues';
 
 export type CombinedMetricKey =
   | SharedCombinedMetricKey
@@ -133,6 +138,7 @@ export type ResultsFilters = {
   team: string;
   next: string;
   recommend: string;
+  h2h: string;
   metrics: Record<DisplayMetricKey, string>;
 };
 
@@ -141,6 +147,7 @@ export function emptyResultsFilters(): ResultsFilters {
     team: '',
     next: '',
     recommend: '',
+    h2h: '',
     metrics: DISPLAY_METRIC_KEYS.reduce(
       (acc, key) => ({ ...acc, [key]: '' }),
       {} as Record<DisplayMetricKey, string>,
@@ -213,6 +220,38 @@ function resultRecommendationSearchText(
   );
 }
 
+function resultHeadToHeadSearchText(row: TeamStatRow): string {
+  const fixture = row.nextFixture;
+  if (!fixture || !row.matchLog) return 'no head to head result';
+  const phase = fixture.phase ?? 'main';
+  const meetings = row.matchLog.filter(
+    (match) =>
+      matchBelongsToLeaguePhase(row.leagueId, phase, match.phase) &&
+      ((match.homeTeam === row.teamName && match.awayTeam === fixture.opponent) ||
+        (match.homeTeam === fixture.opponent && match.awayTeam === row.teamName)),
+  );
+  return searchableText(
+    ...meetings.flatMap((match) => [
+      formatFixtureDate(match.date),
+      match.date,
+      match.homeTeam,
+      match.awayTeam,
+      match.homeGoals,
+      match.awayGoals,
+      `${match.homeGoals}:${match.awayGoals}`,
+      match.homeGoals > match.awayGoals
+        ? match.homeTeam === row.teamName
+          ? 'win'
+          : 'loss'
+        : match.homeGoals < match.awayGoals
+          ? match.awayTeam === row.teamName
+            ? 'win'
+            : 'loss'
+          : 'draw',
+    ]),
+  );
+}
+
 function sortValue(
   row: TeamStatRow,
   column: ResultsSortColumn,
@@ -258,6 +297,12 @@ export function filterAndSortResults(
       !resultRecommendationSearchText(row, criteria).includes(
         filters.recommend.toLowerCase(),
       )
+    ) {
+      return false;
+    }
+    if (
+      filters.h2h &&
+      !resultHeadToHeadSearchText(row).includes(filters.h2h.toLowerCase())
     ) {
       return false;
     }
