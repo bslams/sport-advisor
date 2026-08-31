@@ -156,14 +156,8 @@ async function fetchLeagueTable(
           `${base()}/lookuptable.php?l=${tsdbLeagueId}&s=${seasonValue}`,
         );
         if (res.status === 429 || res.status === 403) {
-          if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
-            continue;
-          }
-          console.warn(
-            `[thesportsdb] league table rate-limited for ${tsdbLeagueId}`,
-          );
-          break;
+          console.warn(`[thesportsdb] league table rate-limited for ${tsdbLeagueId}; skipping`);
+          return new Map();
         }
         if (!res.ok) {
           console.warn(
@@ -337,13 +331,7 @@ async function fetchSeasonEvents(
       try {
         const res = await fetchWithRateLimit(url);
         if (res.status === 429 || res.status === 403) {
-          if (attempt < RATE_LIMIT_RETRIES) {
-            const backoffMs = 2000 * Math.pow(2, attempt); // 2s, 4s, 8s, 16s
-            console.warn(`[thesportsdb] rate limited (${res.status}), retrying in ${backoffMs}ms: ${url}`);
-            await new Promise((r) => setTimeout(r, backoffMs));
-            continue;
-          }
-          console.error(`[thesportsdb] still rate limited after retries, giving up: ${url}`);
+          console.warn(`[thesportsdb] rate limited (${res.status}); skipping target league request: ${url}`);
           return { events: null, limited: true };
         }
         if (!res.ok) return { events: null, limited: false };
@@ -367,13 +355,7 @@ async function fetchSeasonEvents(
       try {
         const res = await fetchWithRateLimit(url);
         if (res.status === 429 || res.status === 403) {
-          if (attempt < RATE_LIMIT_RETRIES) {
-            const backoffMs = 2000 * Math.pow(2, attempt);
-            console.warn(`[thesportsdb] schedule page rate limited (${res.status}), retrying in ${backoffMs}ms: ${url}`);
-            await new Promise((r) => setTimeout(r, backoffMs));
-            continue;
-          }
-          console.error(`[thesportsdb] schedule page still rate limited after retries: ${url}`);
+          console.warn(`[thesportsdb] schedule page rate limited (${res.status}); skipping target league request: ${url}`);
           return null;
         }
         if (!res.ok) return null;
@@ -396,9 +378,15 @@ async function fetchSeasonEvents(
   // already have a cached backfill for this league+season — the cached
   // round-pagination data is far more complete than this capped endpoint.
   let seasonStr = cacheMatchesSeason ? cached!.seasonStr : `${season}`;
+  let rateLimited = false;
   if (!cacheMatchesSeason) {
     for (const s of tsdbSeasons(season)) {
-      const { events } = await getEvents(`${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${s}`);
+      const result = await getEvents(`${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${s}`);
+      const { events } = result;
+      if (result.limited) {
+        rateLimited = true;
+        break;
+      }
       if (events && events.length) {
         add(events);
         seasonStr = s; // remember which format actually has data, for round pagination
@@ -409,14 +397,22 @@ async function fetchSeasonEvents(
 
   // Recent results + upcoming fixtures (free-tier friendly, fills gaps) —
   // cheap, always worth refreshing to pick up newly-scheduled fixtures.
-  add((await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`)).events);
-  add((await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`)).events);
+  if (!rateLimited) {
+    const past = await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`);
+    rateLimited = past.limited;
+    add(past.events);
+  }
+  if (!rateLimited) {
+    const next = await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`);
+    rateLimited = next.limited;
+    add(next.events);
+  }
 
   // Some free feeds need day-level supplementation because the round endpoint
   // can lag recently completed scores. Fill the recent and upcoming window by
   // day for the configured leagues.
   const dailySupplementDays = DAILY_SUPPLEMENT_DAYS_BY_LEAGUE[tsdbLeagueId];
-  if (apiKey() === '123' && dailySupplementDays !== undefined) {
+  if (!rateLimited && apiKey() === '123' && dailySupplementDays !== undefined) {
     const firstDay = new Date(now);
     firstDay.setUTCHours(0, 0, 0, 0);
     firstDay.setUTCDate(firstDay.getUTCDate() - dailySupplementDays);
@@ -445,7 +441,7 @@ async function fetchSeasonEvents(
   // of which API key is configured. We deliberately keep detailed API/day
   // results when the same event is already present.
   const scheduleSlug = UEFA_SCHEDULE_SLUGS[tsdbLeagueId];
-  if (scheduleSlug) {
+  if (!rateLimited && scheduleSlug) {
     const scheduleUrl =
       `https://www.thesportsdb.com/season/${tsdbLeagueId}-${scheduleSlug}/` +
       `${season}-${season + 1}&r=400`;
@@ -528,6 +524,7 @@ async function fetchSeasonEvents(
   // scheduled refresh will resume via the persisted cache above.
   const MAX_CONSECUTIVE_LIMITED = 3;
   while (
+    !rateLimited &&
     roundIndex < roundValues.length &&
     consecutiveEmpty < 2 &&
     consecutiveLimited < MAX_CONSECUTIVE_LIMITED
@@ -586,7 +583,7 @@ async function fetchSeasonEvents(
     : 0;
   let h2hComplete =
     h2hCacheMatchesSeason && cached?.h2hComplete === true;
-  let h2hRateLimited = false;
+  let h2hRateLimited = rateLimited;
 
   if (hasUpcomingFixture && !h2hComplete && !skipPreviousSeason) {
     if (!h2hSeasonStr) {

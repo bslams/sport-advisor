@@ -15,6 +15,7 @@ import {
   FDCOUK_SUPPORTED_LEAGUE_IDS,
 } from './footballDataCoUk.js';
 import { buildPayloadFromTheSportsDb } from './theSportsDb.js';
+import { ProviderRateLimitError } from './rateLimit.js';
 import {
   currentSeason,
   isUefaLeague,
@@ -191,7 +192,11 @@ async function buildLive(
       if (payload.rows.length > 0) primary = tagPayloadSource(payload);
       else console.warn('[data] API-Football returned 0 rows; trying fallbacks');
     } catch (err) {
-      if (err instanceof PlanRestrictedError) {
+      if (err instanceof ProviderRateLimitError) {
+        console.warn(
+          `[data] ${err.message}; skipping API-Football for this refresh and continuing with fallback providers`,
+        );
+      } else if (err instanceof PlanRestrictedError) {
         console.warn(
           `[data] API-Football plan restricted (${err.message}); trying fallbacks`,
         );
@@ -209,12 +214,23 @@ async function buildLive(
     );
 
     if (footballDataTargets.length > 0) {
-      const payload = await buildPayloadFromFootballData(
-        now,
-        footballDataTargets,
-        cachedPreviousLeagues['football-data'],
-      );
-      if (payload.rows.length > 0) {
+      let payload: ScanPayload | null = null;
+      try {
+        payload = await buildPayloadFromFootballData(
+          now,
+          footballDataTargets,
+          cachedPreviousLeagues['football-data'],
+        );
+      } catch (err) {
+        if (err instanceof ProviderRateLimitError) {
+          console.warn(
+            `[data] ${err.message}; skipping football-data for targeted leagues and continuing with fallback providers`,
+          );
+        } else {
+          throw err;
+        }
+      }
+      if (payload && payload.rows.length > 0) {
         const taggedPayload = tagPayloadSource(payload);
         primary = primary
           ? mergePayloads(primary, taggedPayload)
@@ -222,7 +238,7 @@ async function buildLive(
         console.info(
           `[data] football-data supplied ${payload.rows.length} rows for ${footballDataTargets.length} targeted league(s)`,
         );
-      } else {
+      } else if (payload) {
         console.warn('[data] football-data returned 0 rows; trying TheSportsDB');
       }
     }

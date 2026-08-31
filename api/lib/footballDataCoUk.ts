@@ -130,6 +130,10 @@ async function fetchText(url: string): Promise<string | null> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetchWithRateLimit(url);
+      if (res.status === 429 || res.status === 403) {
+        console.warn(`[football-data.co.uk] rate-limited; skipping ${url}`);
+        return null;
+      }
       if (res.status === 404) return null; // season/file not published (yet)
       if (!res.ok) {
         if (attempt === 0) {

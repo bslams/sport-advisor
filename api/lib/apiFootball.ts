@@ -18,7 +18,7 @@ import {
   TeamStatRow,
 } from '../../shared/types.js';
 import { fetchLeagueOdds, normalizeTeam, FixtureOdds } from './oddsApi.js';
-import { fetchWithRateLimit } from './rateLimit.js';
+import { fetchWithRateLimit, ProviderRateLimitError } from './rateLimit.js';
 
 /** Market-implied % per metric for a team's upcoming fixture (null if none). */
 export function impliedForTeam(
@@ -68,6 +68,9 @@ async function apiGet(path: string): Promise<any> {
   const res = await fetchWithRateLimit(`${BASE}${path}`, {
     headers: { 'x-apisports-key': key },
   });
+  if (res.status === 429 || res.status === 403) {
+    throw new ProviderRateLimitError('api-football', res.status);
+  }
   if (!res.ok) throw new Error(`API-Football ${path} → ${res.status}`);
   const json = (await res.json()) as { response?: unknown; errors?: Record<string, string> };
   if (json.errors && Object.keys(json.errors).length) {

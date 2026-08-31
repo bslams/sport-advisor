@@ -146,10 +146,8 @@ async function fetchMatches(
     for (let attempt = 0; attempt < 4; attempt++) {
       const res = await fetchWithRateLimit(url, { headers: { 'X-Auth-Token': key } });
       if (res.status === 429) {
-        const retryAfter = Number(res.headers.get('Retry-After')) || 6;
-        console.warn(`[football-data] ${code} rate-limited, waiting ${retryAfter}s`);
-        await new Promise((r) => setTimeout(r, retryAfter * 1000));
-        continue;
+        console.warn(`[football-data] ${code} rate-limited; skipping this league`);
+        return [];
       }
       if (res.status === 404) {
         // Season/competition not available on this plan → try the next URL.
@@ -183,10 +181,8 @@ async function fetchStandings(
     for (let attempt = 0; attempt < 4; attempt++) {
       const res = await fetchWithRateLimit(url, { headers: { 'X-Auth-Token': key } });
       if (res.status === 429) {
-        const retryAfter = Number(res.headers.get('Retry-After')) || 6;
-        console.warn(`[football-data] ${code} standings rate-limited, waiting ${retryAfter}s`);
-        await new Promise((r) => setTimeout(r, retryAfter * 1000));
-        continue;
+        console.warn(`[football-data] ${code} standings rate-limited; skipping standings`);
+        return new Map();
       }
       if (res.status === 404) {
         console.warn(
