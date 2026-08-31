@@ -2,6 +2,8 @@ import {
   MetricKey,
   METRIC_KEYS,
   METRIC_LABELS,
+  CombinedMetricKey as SharedCombinedMetricKey,
+  COMBINED_METRIC_LABELS,
   ScanCriteria,
   TeamStatRow,
 } from '../../shared/types';
@@ -15,12 +17,15 @@ import {
 import { formatRound, formatTeamWithRank, leagueById } from '../../shared/leagues';
 
 export type CombinedMetricKey =
-  | 'scoreBothH'
-  | 'noScoreBothH'
-  | 'cleanSheetBothH'
-  | 'noCleanSheetBothH'
+  | SharedCombinedMetricKey
   | 'score1HOver2H'
   | 'score2HOver1H';
+
+const DISPLAY_COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
+  ...COMBINED_METRIC_LABELS,
+  score1HOver2H: 'Score in 1st-half over than 2nd',
+  score2HOver1H: 'Score in 2nd-half over than 1st',
+};
 
 export type DisplayMetricKey = MetricKey | CombinedMetricKey;
 
@@ -35,15 +40,6 @@ export const HALF_COMPARISON_KEYS: CombinedMetricKey[] = [
   'score1HOver2H',
   'score2HOver1H',
 ];
-
-export const COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
-  scoreBothH: 'Score both halves',
-  noScoreBothH: 'No score both halves',
-  cleanSheetBothH: 'Clean sheet both halves',
-  noCleanSheetBothH: 'No clean sheet both halves',
-  score1HOver2H: 'Score in 1st-half over than 2nd',
-  score2HOver1H: 'Score in 2nd-half over than 1st',
-};
 
 export const DISPLAY_METRIC_KEYS: DisplayMetricKey[] = [
   ...METRIC_KEYS.slice(0, METRIC_KEYS.indexOf('bttsYes')),
@@ -61,8 +57,8 @@ const COMBINED_METRIC_SOURCE_KEYS: Partial<
 };
 
 export function displayMetricLabel(key: DisplayMetricKey): string {
-  return key in COMBINED_METRIC_LABELS
-    ? COMBINED_METRIC_LABELS[key as CombinedMetricKey]
+  return key in DISPLAY_COMBINED_METRIC_LABELS
+    ? DISPLAY_COMBINED_METRIC_LABELS[key as CombinedMetricKey]
     : METRIC_LABELS[key as MetricKey];
 }
 

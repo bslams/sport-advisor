@@ -8,6 +8,7 @@ import {
 import {
   aggregateMetric,
   defaultEnabledMetrics,
+  defaultEnabledCombinedMetrics,
   getCriteriaMetricStat,
   getMetricStat,
   isFixtureUpcomingWithinCalendarDays,
@@ -31,6 +32,7 @@ const EMAIL_CRITERIA: ScanCriteria = {
   lastN: 10,
   minMatchesPlayed: 3,
   enabledMetrics: defaultEnabledMetrics(),
+  enabledCombinedMetrics: defaultEnabledCombinedMetrics(),
 };
 
 type EmailScope = 'latest' | 'season';

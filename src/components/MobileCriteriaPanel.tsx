@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   METRIC_KEYS,
   METRIC_LABELS,
+  CombinedMetricKey,
+  COMBINED_METRIC_LABELS,
   ScanCriteria,
 } from '../../shared/types';
 
@@ -9,6 +11,7 @@ interface Props {
   criteria: ScanCriteria;
   onChange: (next: ScanCriteria) => void;
   onClear: () => void;
+  onReset: () => void;
   resultCount: number;
   active: boolean;
   daysAhead: number;
@@ -21,6 +24,7 @@ export function MobileCriteriaPanel({
   criteria,
   onChange,
   onClear,
+  onReset,
   resultCount,
   active,
   daysAhead,
@@ -32,7 +36,15 @@ export function MobileCriteriaPanel({
   const enabledMetricCount = METRIC_KEYS.filter(
     (key) => criteria.enabledMetrics[key],
   ).length;
-  const allMetricsEnabled = enabledMetricCount === METRIC_KEYS.length;
+  const combinedKeys = Object.keys(
+    COMBINED_METRIC_LABELS,
+  ) as CombinedMetricKey[];
+  const enabledCombinedMetricCount = combinedKeys.filter(
+    (key) => criteria.enabledCombinedMetrics[key],
+  ).length;
+  const allMetricsEnabled =
+    enabledMetricCount === METRIC_KEYS.length &&
+    enabledCombinedMetricCount === combinedKeys.length;
 
   return (
     <section
@@ -149,7 +161,8 @@ export function MobileCriteriaPanel({
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden">
             <span>Advanced filters and scan conditions</span>
             <span className="shrink-0 text-xs text-slate-400">
-              {enabledMetricCount}/{METRIC_KEYS.length} enabled
+              {enabledMetricCount + enabledCombinedMetricCount}/
+              {METRIC_KEYS.length + combinedKeys.length} enabled
             </span>
           </summary>
 
@@ -222,6 +235,13 @@ export function MobileCriteriaPanel({
                       }),
                       {} as ScanCriteria['enabledMetrics'],
                     ),
+                    enabledCombinedMetrics: combinedKeys.reduce(
+                      (enabled, key) => ({
+                        ...enabled,
+                        [key]: !allMetricsEnabled,
+                      }),
+                      {} as ScanCriteria['enabledCombinedMetrics'],
+                    ),
                   })
                 }
                 className="mt-2 min-h-11 w-full rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
@@ -253,6 +273,28 @@ export function MobileCriteriaPanel({
                     <span>{METRIC_LABELS[key]}</span>
                   </label>
                 ))}
+                {combinedKeys.map((key) => (
+                  <label
+                    key={key}
+                    className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={criteria.enabledCombinedMetrics[key]}
+                      onChange={(event) =>
+                        onChange({
+                          ...criteria,
+                          enabledCombinedMetrics: {
+                            ...criteria.enabledCombinedMetrics,
+                            [key]: event.currentTarget.checked,
+                          },
+                        })
+                      }
+                      className="h-5 w-5 shrink-0 accent-emerald-600"
+                    />
+                    <span>{COMBINED_METRIC_LABELS[key]}</span>
+                  </label>
+                ))}
               </div>
             </fieldset>
           </div>
@@ -265,6 +307,13 @@ export function MobileCriteriaPanel({
             className="min-h-11 w-full rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             Clear inputs
+          </button>
+          <button
+            type="button"
+            onClick={onReset}
+            className="min-h-11 w-full rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+          >
+            Reset default
           </button>
           <p className="text-center text-xs text-slate-400">
             {active

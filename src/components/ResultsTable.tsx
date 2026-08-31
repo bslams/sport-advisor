@@ -91,7 +91,7 @@ export function ResultsTable({ rows, criteria }: Props) {
           onClick={() => setShowTable((v) => !v)}
           className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
         >
-          {showTable ? 'Hide results' : 'Show results'}
+          {showTable ? 'Hide Search results' : 'Show Search results'}
         </button>
       </div>
 

@@ -23,6 +23,14 @@ export type MetricKey =
   | 'over25' // total goals over 2.5
   | 'under25'; // total goals under 2.5
 
+export type CombinedMetricKey =
+  | 'scoreBothH'
+  | 'noScoreBothH'
+  | 'cleanSheetBothH'
+  | 'noCleanSheetBothH';
+
+export type ScanMetricKey = MetricKey | CombinedMetricKey;
+
 export const METRIC_KEYS: MetricKey[] = [
   'score1H',
   'noScore1H',
@@ -67,6 +75,13 @@ export const METRIC_LABELS: Record<MetricKey, string> = {
   bttsNo: 'BTTS = No',
   over25: 'Over 2.5 goals',
   under25: 'Under 2.5 goals',
+};
+
+export const COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
+  scoreBothH: 'Score both halves',
+  noScoreBothH: 'No score both halves',
+  cleanSheetBothH: 'Clean sheet both halves',
+  noCleanSheetBothH: 'No clean sheet both halves',
 };
 
 /** Overall result of a single match from one team's perspective. */
@@ -218,4 +233,5 @@ export interface ScanCriteria {
   minMatchesPlayed: number;
   /** Which metrics participate in the OR match. */
   enabledMetrics: Record<MetricKey, boolean>;
+  enabledCombinedMetrics: Record<CombinedMetricKey, boolean>;
 }

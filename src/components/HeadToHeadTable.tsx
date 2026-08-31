@@ -37,6 +37,7 @@ export function HeadToHeadTable({
   scope = 'latest',
   from,
 }: Props) {
+  const [showTable, setShowTable] = useState(true);
   const [filters, setFilters] = useState({
     league: '',
     next: '',
@@ -86,16 +87,36 @@ export function HeadToHeadTable({
   return (
     <section
       aria-labelledby={headingId}
-      className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"
+      className={`rounded-xl border border-slate-200 bg-white shadow-sm ${
+        showTable ? 'max-h-[calc(100vh-24rem)] overflow-y-auto overflow-x-auto' : ''
+      }`}
     >
-      <div className="border-b border-slate-100 px-4 py-3">
-        <h2 id={headingId} className="font-semibold text-slate-800">
-          {title}
-        </h2>
-        <p className="text-xs text-slate-400">{description}</p>
+      <div className="sticky top-0 z-30 flex min-h-[68px] items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3">
+        <div className="min-w-0">
+          <h2 id={headingId} className="font-semibold text-slate-800">
+            {title}
+          </h2>
+          <p className="text-xs text-slate-400">{description}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowTable((visible) => !visible)}
+          aria-controls={`${headingId}-content`}
+          aria-expanded={showTable}
+          className="shrink-0 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm font-medium text-sky-700 hover:bg-sky-100"
+        >
+          {showTable
+            ? scope === 'season'
+              ? 'Hide H2H (full season)'
+              : 'Hide H2H'
+            : scope === 'season'
+              ? 'Show H2H (full season)'
+              : 'Show H2H'}
+        </button>
       </div>
+      <div id={`${headingId}-content`} hidden={!showTable}>
       <table className="min-w-full border-collapse text-sm border border-slate-100">
-        <thead>
+        <thead className="sticky top-[68px] z-20">
           <tr className="bg-slate-100 text-left">
             <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">League</th>
             <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">Next match</th>
@@ -232,6 +253,7 @@ export function HeadToHeadTable({
           )}
         </tbody>
       </table>
+      </div>
     </section>
   );
 }

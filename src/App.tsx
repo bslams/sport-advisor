@@ -38,6 +38,12 @@ export default function App() {
 
   const clearInputs = () =>
     setCriteria({ ...criteria, threshold: NaN, lastN: NaN, minMatchesPlayed: NaN });
+  const resetCriteria = () =>
+    setCriteria({
+      ...DEFAULT_CRITERIA,
+      enabledMetrics: { ...DEFAULT_CRITERIA.enabledMetrics },
+      enabledCombinedMetrics: { ...DEFAULT_CRITERIA.enabledCombinedMetrics },
+    });
 
   return (
     <div className="min-h-full">
@@ -68,6 +74,7 @@ export default function App() {
               criteria={criteria}
               onChange={setCriteria}
               onClear={clearInputs}
+              onReset={resetCriteria}
               resultCount={rows.length}
               active={active}
               daysAhead={daysAhead}
@@ -130,6 +137,7 @@ export default function App() {
           criteria={criteria}
           onChange={setCriteria}
           onClear={clearInputs}
+          onReset={resetCriteria}
           resultCount={rows.length}
           active={active}
           daysAhead={daysAhead}

@@ -11,6 +11,7 @@ interface Props {
   criteria: ScanCriteria;
   onChange: (next: ScanCriteria) => void;
   onClear: () => void;
+  onReset: () => void;
   resultCount: number;
   active: boolean;
   daysAhead: number;
@@ -29,6 +30,7 @@ export function MobileAppView({
   criteria,
   onChange,
   onClear,
+  onReset,
   resultCount,
   active,
   daysAhead,
@@ -78,6 +80,7 @@ export function MobileAppView({
           criteria={criteria}
           onChange={onChange}
           onClear={onClear}
+          onReset={onReset}
           resultCount={resultCount}
           active={active}
           daysAhead={daysAhead}

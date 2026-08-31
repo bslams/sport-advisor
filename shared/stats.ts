@@ -2,6 +2,7 @@ import {
   MatchResult,
   MatchOutcome,
   MetricKey,
+  CombinedMetricKey,
   MetricStat,
   METRIC_KEYS,
   ScanCriteria,
@@ -109,11 +110,21 @@ export function defaultEnabledMetrics(): Record<MetricKey, boolean> {
   );
 }
 
+export function defaultEnabledCombinedMetrics(): Record<CombinedMetricKey, boolean> {
+  return {
+    scoreBothH: true,
+    noScoreBothH: true,
+    cleanSheetBothH: true,
+    noCleanSheetBothH: true,
+  };
+}
+
 export const DEFAULT_CRITERIA: ScanCriteria = {
   threshold: 90,
   lastN: 10,
   minMatchesPlayed: 3,
   enabledMetrics: defaultEnabledMetrics(),
+  enabledCombinedMetrics: defaultEnabledCombinedMetrics(),
 };
 
 /**
@@ -150,11 +161,36 @@ export function rowQualifies(row: TeamStatRow, criteria: ScanCriteria): boolean 
     return false;
   }
 
-  return METRIC_KEYS.some(
+  const baseQualifies = METRIC_KEYS.some(
     (k) =>
       criteria.enabledMetrics[k] &&
       metricQualifies(getCriteriaMetricStat(row, k, criteria), criteria.threshold),
   );
+  if (baseQualifies) return true;
+
+  const combined: Array<[CombinedMetricKey, MetricKey, MetricKey]> = [
+    ['scoreBothH', 'score1H', 'score2H'],
+    ['noScoreBothH', 'noScore1H', 'noScore2H'],
+    ['cleanSheetBothH', 'cleanSheet1H', 'cleanSheet2H'],
+    ['noCleanSheetBothH', 'noCleanSheet1H', 'noCleanSheet2H'],
+  ];
+  return combined.some(([key, firstKey, secondKey]) => {
+    if (!criteria.enabledCombinedMetrics[key]) return false;
+    const first = getCriteriaMetricStat(row, firstKey, criteria);
+    const second = getCriteriaMetricStat(row, secondKey, criteria);
+    const secondByFixture = new Map(second.history.map((match) => [match.fixtureId, match]));
+    const history = first.history.map((match) => {
+      const counterpart = secondByFixture.get(match.fixtureId);
+      return {
+        ...match,
+        hit:
+          match.hit === null || counterpart?.hit === null || counterpart === undefined
+            ? null
+            : match.hit && counterpart.hit,
+      };
+    });
+    return metricQualifies(aggregateMetric(history, first.impliedPercent), criteria.threshold);
+  });
 }
 
 /** The list of metric keys a team row qualifies/is recommended for (the same

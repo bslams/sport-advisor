@@ -1,9 +1,16 @@
-import { METRIC_KEYS, METRIC_LABELS, ScanCriteria } from '../../shared/types';
+import {
+  METRIC_KEYS,
+  METRIC_LABELS,
+  CombinedMetricKey,
+  COMBINED_METRIC_LABELS,
+  ScanCriteria,
+} from '../../shared/types';
 
 interface Props {
   criteria: ScanCriteria;
   onChange: (next: ScanCriteria) => void;
   onClear: () => void;
+  onReset: () => void;
   resultCount: number;
   active: boolean;
   daysAhead: number;
@@ -16,6 +23,7 @@ export function CriteriaPanel({
   criteria,
   onChange,
   onClear,
+  onReset,
   resultCount,
   active,
   daysAhead,
@@ -128,12 +136,21 @@ export function CriteriaPanel({
         </label>
 
         <div className="flex items-end">
-          <button
-            onClick={onClear}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Clear inputs
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={onClear}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Clear inputs
+            </button>
+            <button
+              type="button"
+              onClick={onReset}
+              className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
+            >
+              Reset default
+            </button>
+          </div>
         </div>
 
         <div className="flex items-end justify-end text-sm text-slate-500">
@@ -149,12 +166,25 @@ export function CriteriaPanel({
           <button
             type="button"
             onClick={() => {
-              const allOn = METRIC_KEYS.every((k) => criteria.enabledMetrics[k]);
+              const allOn =
+                METRIC_KEYS.every((k) => criteria.enabledMetrics[k]) &&
+                Object.keys(criteria.enabledCombinedMetrics).every(
+                  (k) => criteria.enabledCombinedMetrics[k as CombinedMetricKey],
+                );
               onChange({
                 ...criteria,
                 enabledMetrics: METRIC_KEYS.reduce(
                   (acc, k) => ({ ...acc, [k]: !allOn }),
                   {} as ScanCriteria['enabledMetrics'],
+                ),
+                enabledCombinedMetrics: Object.keys(
+                  criteria.enabledCombinedMetrics,
+                ).reduce(
+                  (acc, k) => ({
+                    ...acc,
+                    [k]: !allOn,
+                  }),
+                  {} as ScanCriteria['enabledCombinedMetrics'],
                 ),
               });
             }}
@@ -184,6 +214,28 @@ export function CriteriaPanel({
                 className="h-4 w-4 accent-emerald-600"
               />
               {METRIC_LABELS[k]}
+            </label>
+          ))}
+          {(Object.keys(COMBINED_METRIC_LABELS) as CombinedMetricKey[]).map((k) => (
+            <label
+              key={k}
+              className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+            >
+              <input
+                type="checkbox"
+                checked={criteria.enabledCombinedMetrics[k]}
+                onChange={(e) =>
+                  onChange({
+                    ...criteria,
+                    enabledCombinedMetrics: {
+                      ...criteria.enabledCombinedMetrics,
+                      [k]: e.target.checked,
+                    },
+                  })
+                }
+                className="h-4 w-4 accent-emerald-600"
+              />
+              {COMBINED_METRIC_LABELS[k]}
             </label>
           ))}
         </div>
