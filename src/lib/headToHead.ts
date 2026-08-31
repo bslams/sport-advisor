@@ -281,6 +281,14 @@ export function buildHeadToHeadRows({
     addDirectionalFallback('win2H', 'loss2H');
     addDirectionalFallback('score1H', 'noCleanSheet1H');
     addDirectionalFallback('score2H', 'noCleanSheet2H');
+    addDirectionalFallback('loss1H', 'win1H');
+    addDirectionalFallback('loss2H', 'win2H');
+    addDirectionalFallback('noScore1H', 'score1H');
+    addDirectionalFallback('noScore2H', 'score2H');
+    addDirectionalFallback('noScoreFT', 'scoreFT');
+    addDirectionalFallback('noCleanSheet1H', 'cleanSheet1H');
+    addDirectionalFallback('noCleanSheet2H', 'cleanSheet2H');
+    addDirectionalFallback('noCleanSheetFT', 'cleanSheetFT');
 
     // Clean-sheet recommendations are also useful directionally when both
     // teams have at least one qualifying recommendation, even if they do not
