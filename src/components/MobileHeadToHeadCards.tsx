@@ -20,6 +20,7 @@ interface Props {
   allRows?: TeamStatRow[];
   daysAhead?: number;
   scope?: HeadToHeadScope;
+  from?: Date;
 }
 
 function formatMatchDate(date: string, withTime = true): string {
@@ -153,6 +154,7 @@ export function MobileHeadToHeadCards({
   allRows,
   daysAhead = 7,
   scope = 'latest',
+  from,
 }: Props) {
   const [showCards, setShowCards] = useState(true);
   const [filters, setFilters] = useState({
@@ -170,8 +172,9 @@ export function MobileHeadToHeadCards({
         allRows,
         daysAhead,
         scope,
+        from,
       }),
-    [rows, allRows, criteria, daysAhead, scope],
+    [rows, allRows, criteria, daysAhead, scope, from],
   );
 
   const filteredPairs = useMemo(() => {

@@ -13,6 +13,8 @@ interface Props {
   active: boolean;
   daysAhead: number;
   onDaysAheadChange: (next: number) => void;
+  upcomingFrom: Date;
+  onUpcomingFromChange: (next: Date) => void;
 }
 
 export function MobileCriteriaPanel({
@@ -23,6 +25,8 @@ export function MobileCriteriaPanel({
   active,
   daysAhead,
   onDaysAheadChange,
+  upcomingFrom,
+  onUpcomingFromChange,
 }: Props) {
   const [showFilters, setShowFilters] = useState(true);
   const enabledMetricCount = METRIC_KEYS.filter(
@@ -71,6 +75,31 @@ export function MobileCriteriaPanel({
         hidden={!showFilters}
       >
         <div className="grid grid-cols-2 gap-3">
+          <label className="min-w-0">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Upcoming from
+            </span>
+            <input
+              id="mobile-upcoming-from"
+              type="date"
+              value={`${upcomingFrom.getFullYear()}-${String(upcomingFrom.getMonth() + 1).padStart(2, '0')}-${String(upcomingFrom.getDate()).padStart(2, '0')}`}
+              onChange={(event) => {
+                if (!event.currentTarget.value) return;
+                const [year, month, day] = event.currentTarget.value
+                  .split('-')
+                  .map(Number);
+                if (![year, month, day].every(Number.isFinite)) return;
+                const next = new Date(upcomingFrom);
+                next.setFullYear(year, month - 1, day);
+                onUpcomingFromChange(next);
+              }}
+              className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+            />
+            <span className="mt-1 block text-xs leading-4 text-slate-400">
+              Uses the screen load time by default.
+            </span>
+          </label>
+
           <label className="min-w-0">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Threshold %

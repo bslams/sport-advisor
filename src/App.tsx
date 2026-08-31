@@ -18,6 +18,7 @@ export default function App() {
   // Screen-only "days ahead" filter (email keeps its own fixed now→end-of-
   // tomorrow window in shared/emailContent.ts — this never touches that).
   const [daysAhead, setDaysAhead] = useState<number>(2);
+  const [upcomingFrom, setUpcomingFrom] = useState(() => new Date());
 
   const active = criteriaAreActive(criteria);
   const days = Number.isFinite(daysAhead) && daysAhead > 0 ? Math.min(daysAhead, 7) : 7;
@@ -26,10 +27,14 @@ export default function App() {
     if (!payload || !active) return [];
     return payload.rows.filter(
       (r) =>
-        isFixtureUpcomingWithinCalendarDays(r.nextFixture?.date, days) &&
+        isFixtureUpcomingWithinCalendarDays(
+          r.nextFixture?.date,
+          days,
+          upcomingFrom,
+        ) &&
         rowQualifies(r, criteria),
     );
-  }, [payload, criteria, active, days]);
+  }, [payload, criteria, active, days, upcomingFrom]);
 
   const clearInputs = () =>
     setCriteria({ ...criteria, threshold: NaN, lastN: NaN, minMatchesPlayed: NaN });
@@ -67,6 +72,8 @@ export default function App() {
               active={active}
               daysAhead={daysAhead}
               onDaysAheadChange={setDaysAhead}
+              upcomingFrom={upcomingFrom}
+              onUpcomingFromChange={setUpcomingFrom}
             />
 
             {loading && (
@@ -89,12 +96,17 @@ export default function App() {
             {!loading && active && (
               <>
                 <ResultsTable rows={rows} criteria={criteria} />
-                <HeadToHeadTable rows={rows} criteria={criteria} />
+                <HeadToHeadTable
+                  rows={rows}
+                  criteria={criteria}
+                  from={upcomingFrom}
+                />
                 <HeadToHeadTable
                   rows={rows}
                   allRows={payload?.rows}
                   criteria={criteria}
                   daysAhead={days}
+                  from={upcomingFrom}
                   scope="season"
                 />
               </>
@@ -123,6 +135,8 @@ export default function App() {
           daysAhead={daysAhead}
           days={days}
           onDaysAheadChange={setDaysAhead}
+          upcomingFrom={upcomingFrom}
+          onUpcomingFromChange={setUpcomingFrom}
           rows={rows}
           allRows={payload?.rows}
         />

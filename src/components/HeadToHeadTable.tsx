@@ -18,6 +18,7 @@ interface Props {
   allRows?: TeamStatRow[];
   daysAhead?: number;
   scope?: 'latest' | 'season';
+  from?: Date;
 }
 
 /**
@@ -34,6 +35,7 @@ export function HeadToHeadTable({
   allRows,
   daysAhead = 7,
   scope = 'latest',
+  from,
 }: Props) {
   const [filters, setFilters] = useState({
     league: '',
@@ -50,8 +52,9 @@ export function HeadToHeadTable({
         allRows,
         daysAhead,
         scope,
+        from,
       }),
-    [rows, allRows, criteria, daysAhead, scope],
+    [rows, allRows, criteria, daysAhead, scope, from],
   );
 
   const filteredPairs = useMemo(() => {

@@ -16,6 +16,8 @@ interface Props {
   daysAhead: number;
   days: number;
   onDaysAheadChange: (next: number) => void;
+  upcomingFrom: Date;
+  onUpcomingFromChange: (next: Date) => void;
   rows: TeamStatRow[];
   allRows?: TeamStatRow[];
 }
@@ -32,6 +34,8 @@ export function MobileAppView({
   daysAhead,
   days,
   onDaysAheadChange,
+  upcomingFrom,
+  onUpcomingFromChange,
   rows,
   allRows,
 }: Props) {
@@ -78,6 +82,8 @@ export function MobileAppView({
           active={active}
           daysAhead={daysAhead}
           onDaysAheadChange={onDaysAheadChange}
+          upcomingFrom={upcomingFrom}
+          onUpcomingFromChange={onUpcomingFromChange}
         />
 
         {loading && (
@@ -139,12 +145,17 @@ export function MobileAppView({
               </div>
             </section>
 
-            <MobileHeadToHeadCards rows={rows} criteria={criteria} />
+            <MobileHeadToHeadCards
+              rows={rows}
+              criteria={criteria}
+              from={upcomingFrom}
+            />
             <MobileHeadToHeadCards
               rows={rows}
               allRows={allRows}
               criteria={criteria}
               daysAhead={days}
+              from={upcomingFrom}
               scope="season"
             />
           </div>

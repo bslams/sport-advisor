@@ -8,6 +8,8 @@ interface Props {
   active: boolean;
   daysAhead: number;
   onDaysAheadChange: (next: number) => void;
+  upcomingFrom: Date;
+  onUpcomingFromChange: (next: Date) => void;
 }
 
 export function CriteriaPanel({
@@ -18,10 +20,34 @@ export function CriteriaPanel({
   active,
   daysAhead,
   onDaysAheadChange,
+  upcomingFrom,
+  onUpcomingFromChange,
 }: Props) {
   return (
     <div className="sticky top-0 z-40 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-slate-700">
+            Upcoming from
+          </span>
+          <input
+            type="date"
+            value={`${upcomingFrom.getFullYear()}-${String(upcomingFrom.getMonth() + 1).padStart(2, '0')}-${String(upcomingFrom.getDate()).padStart(2, '0')}`}
+            onChange={(e) => {
+              if (!e.target.value) return;
+              const [year, month, day] = e.target.value.split('-').map(Number);
+              if (![year, month, day].every(Number.isFinite)) return;
+              const next = new Date(upcomingFrom);
+              next.setFullYear(year, month - 1, day);
+              onUpcomingFromChange(next);
+            }}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
+          />
+          <span className="text-xs text-slate-400">
+            Defaults to the screen load time.
+          </span>
+        </label>
+
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-slate-700">
             Qualify threshold %

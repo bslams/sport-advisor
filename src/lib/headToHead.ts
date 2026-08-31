@@ -114,12 +114,14 @@ export function buildHeadToHeadRows({
   allRows,
   daysAhead = 7,
   scope = 'latest',
+  from = new Date(),
 }: {
   rows: TeamStatRow[];
   criteria: ScanCriteria;
   allRows?: TeamStatRow[];
   daysAhead?: number;
   scope?: HeadToHeadScope;
+  from?: Date;
 }): HeadToHeadRow[] {
   const sourceRows =
     scope === 'season' && allRows
@@ -128,6 +130,7 @@ export function buildHeadToHeadRows({
             isFixtureUpcomingWithinCalendarDays(
               row.nextFixture?.date,
               daysAhead,
+              from,
             ) &&
             (!Number.isFinite(criteria.minMatchesPlayed) ||
               row.seasonMatchesPlayed >= criteria.minMatchesPlayed),
