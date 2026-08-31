@@ -186,12 +186,32 @@ function HeadToHeadCard({
                   >
                     {formatMatchDate(match.date, false)}
                   </time>
-                  <span className="min-w-0 break-words text-right text-xs">
-                    {match.homeTeam}{' '}
+                  <span className="min-w-0 break-words text-right text-xs text-slate-600">
+                    <span
+                      className={
+                        match.homeGoals > match.awayGoals
+                          ? 'text-qualify'
+                          : match.homeGoals < match.awayGoals
+                            ? 'text-fail'
+                            : 'text-slate-600'
+                      }
+                    >
+                      {match.homeTeam}
+                    </span>{' '}
                     <strong className="text-slate-800">
                       {match.homeGoals}:{match.awayGoals}
                     </strong>{' '}
-                    {match.awayTeam}
+                    <span
+                      className={
+                        match.awayGoals > match.homeGoals
+                          ? 'text-qualify'
+                          : match.awayGoals < match.homeGoals
+                            ? 'text-fail'
+                            : 'text-slate-600'
+                      }
+                    >
+                      {match.awayTeam}
+                    </span>
                   </span>
                 </li>
               ))}

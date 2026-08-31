@@ -602,8 +602,28 @@ function previousMeetingsHtml(
           : teamName === match.awayTeam
             ? match.awayGoals < match.homeGoals
             : false;
-      const color = teamWon ? '#16a34a' : teamLost ? '#dc2626' : '#6b7280';
-      return `<div style="font-size:12px;color:${color}">${when} — ${match.homeTeam} ${match.homeGoals}:${match.awayGoals} ${match.awayTeam}</div>`;
+      const homeColor = teamName
+        ? '#6b7280'
+        : match.homeGoals > match.awayGoals
+          ? '#16a34a'
+          : match.homeGoals < match.awayGoals
+            ? '#dc2626'
+            : '#6b7280';
+      const awayColor = teamName
+        ? '#6b7280'
+        : match.awayGoals > match.homeGoals
+          ? '#16a34a'
+          : match.awayGoals < match.homeGoals
+            ? '#dc2626'
+            : '#6b7280';
+      const lineColor = teamName
+        ? teamWon
+          ? '#16a34a'
+          : teamLost
+            ? '#dc2626'
+            : '#6b7280'
+        : '#6b7280';
+      return `<div style="font-size:12px;color:${lineColor}">${when} — <span style="color:${homeColor}">${match.homeTeam}</span> ${match.homeGoals}:${match.awayGoals} <span style="color:${awayColor}">${match.awayTeam}</span></div>`;
     })
     .join('');
 }
@@ -618,19 +638,7 @@ function headToHeadSection(
   const rowsHtml = pairs
     .map((pair, index) => {
       const bg = index % 2 === 0 ? '#ffffff' : '#f8fafc';
-      const h2hHtml =
-        pair.h2h.length > 0
-          ? pair.h2h
-              .map((match) => {
-                const when = new Date(match.date).toLocaleDateString('en-GB', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric',
-                });
-                return `<div style="font-size:12px;color:#6b7280">${when} — ${match.homeTeam} ${match.homeGoals}:${match.awayGoals} ${match.awayTeam}</div>`;
-              })
-              .join('')
-          : '<span style="color:#9ca3af">—</span>'
+      const h2hHtml = previousMeetingsHtml(pair.h2h);
 
       return `
         <tr style="background:${bg};border-bottom:1px solid #e5e7eb">
