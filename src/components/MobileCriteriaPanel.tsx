@@ -86,7 +86,7 @@ export function MobileCriteriaPanel({
         className="p-4"
         hidden={!showFilters}
       >
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3">
           <label className="min-w-0">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Upcoming from
