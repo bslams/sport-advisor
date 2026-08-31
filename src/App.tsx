@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CriteriaPanel } from './components/CriteriaPanel';
 import { ResultsTable } from './components/ResultsTable';
 import { HeadToHeadTable } from './components/HeadToHeadTable';
@@ -18,7 +18,8 @@ export default function App() {
   // Screen-only "days ahead" filter (email keeps its own fixed now→end-of-
   // tomorrow window in shared/emailContent.ts — this never touches that).
   const [daysAhead, setDaysAhead] = useState<number>(2);
-  const [upcomingFrom, setUpcomingFrom] = useState(() => new Date());
+  const initialUpcomingFrom = useRef(new Date());
+  const [upcomingFrom, setUpcomingFrom] = useState(initialUpcomingFrom.current);
 
   const active = criteriaAreActive(criteria);
   const days = Number.isFinite(daysAhead) && daysAhead > 0 ? Math.min(daysAhead, 7) : 7;
@@ -38,12 +39,15 @@ export default function App() {
 
   const clearInputs = () =>
     setCriteria({ ...criteria, threshold: NaN, lastN: NaN, minMatchesPlayed: NaN });
-  const resetCriteria = () =>
+  const resetCriteria = () => {
     setCriteria({
       ...DEFAULT_CRITERIA,
       enabledMetrics: { ...DEFAULT_CRITERIA.enabledMetrics },
       enabledCombinedMetrics: { ...DEFAULT_CRITERIA.enabledCombinedMetrics },
     });
+    setUpcomingFrom(new Date(initialUpcomingFrom.current));
+    setDaysAhead(2);
+  };
 
   return (
     <div className="min-h-full">

@@ -52,13 +52,18 @@ type CombinedMetricKey =
   | 'noScoreBothH'
   | 'cleanSheetBothH'
   | 'noCleanSheetBothH';
-type DisplayMetricKey = MetricKey | CombinedMetricKey;
+type HalfComparisonKey = 'score1HOver2H' | 'score2HOver1H';
+type DisplayMetricKey = MetricKey | CombinedMetricKey | HalfComparisonKey;
 
 const COMBINED_METRIC_KEYS: CombinedMetricKey[] = [
   'scoreBothH',
   'noScoreBothH',
   'cleanSheetBothH',
   'noCleanSheetBothH',
+];
+const HALF_COMPARISON_KEYS: HalfComparisonKey[] = [
+  'score1HOver2H',
+  'score2HOver1H',
 ];
 
 const COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
@@ -67,11 +72,15 @@ const COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
   cleanSheetBothH: 'Clean sheet both halves',
   noCleanSheetBothH: 'No clean sheet both halves',
 };
+const HALF_COMPARISON_LABELS: Record<HalfComparisonKey, string> = {
+  score1HOver2H: 'Score in 1st-half over than 2nd',
+  score2HOver1H: 'Score in 2nd-half over than 1st',
+};
 
 interface HeadToHeadPair {
   home: TeamStatRow;
   away: TeamStatRow;
-  matched: MetricKey[];
+  matched: string[];
   h2h: {
     date: string;
     homeTeam: string;
@@ -126,45 +135,29 @@ export function selectHighlights(
   return rowsForCriteria(payload, EMAIL_CRITERIA, now);
 }
 
-function statForScope(
-  row: TeamStatRow,
-  key: MetricKey,
-  criteria: ScanCriteria,
-  scope: EmailScope,
-) {
-  return scope === 'season'
-    ? getMetricStat(row.season, key)
-    : getCriteriaMetricStat(row, key, criteria);
-}
-
-function qualifyingMetrics(
-  row: TeamStatRow,
-  criteria: ScanCriteria,
-  scope: EmailScope,
-): MetricRecommendation[] {
-  return METRIC_KEYS.filter((key) => {
-    if (!criteria.enabledMetrics[key]) return false;
-    return metricQualifies(
-      statForScope(row, key, criteria, scope),
-      criteria.threshold,
-    );
-  }).map((key) => {
-    const stat = statForScope(row, key, criteria, scope);
-    return {
-      key,
-      percent: stat.percent as number,
-      sampleSize: stat.sampleSize,
-    };
-  });
-}
-
 function displayMetricStat(
   row: TeamStatRow,
   key: DisplayMetricKey,
   criteria: ScanCriteria,
 ) {
-  if (!COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)) {
+  if (
+    !COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey) &&
+    !HALF_COMPARISON_KEYS.includes(key as HalfComparisonKey)
+  ) {
     return getCriteriaMetricStat(row, key as MetricKey, criteria);
+  }
+  if (HALF_COMPARISON_KEYS.includes(key as HalfComparisonKey)) {
+    const source = getCriteriaMetricStat(row, 'score1H', criteria);
+    const history = source.history.map((match) => ({
+      ...match,
+      hit:
+        match.teamFirstHalfGoals == null || match.teamSecondHalfGoals == null
+          ? null
+          : key === 'score1HOver2H'
+            ? match.teamFirstHalfGoals > match.teamSecondHalfGoals
+            : match.teamSecondHalfGoals > match.teamFirstHalfGoals,
+    }));
+    return aggregateMetric(history, null);
   }
 
   const sourceKeys: Record<CombinedMetricKey, [MetricKey, MetricKey]> = {
@@ -193,9 +186,13 @@ function displayMetricStat(
 }
 
 function displayMetricLabel(key: DisplayMetricKey): string {
-  return COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)
-    ? COMBINED_METRIC_LABELS[key as CombinedMetricKey]
-    : METRIC_LABELS[key as MetricKey];
+  if (COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)) {
+    return COMBINED_METRIC_LABELS[key as CombinedMetricKey];
+  }
+  if (HALF_COMPARISON_KEYS.includes(key as HalfComparisonKey)) {
+    return HALF_COMPARISON_LABELS[key as HalfComparisonKey];
+  }
+  return METRIC_LABELS[key as MetricKey];
 }
 
 /** Mirrors the screen's Recommend column, including combined-half metrics. */
@@ -345,21 +342,122 @@ function headToHeadPairs(
     // Match the screen: only a fixture represented by exactly both teams.
     if (teamRows.length !== 2) continue;
     const [a, b] = teamRows;
-    const recA =
-      scope === 'season'
-        ? qualifyingMetrics(a, criteria, 'season').map((metric) => metric.key)
-        : recommendedMetrics(a, criteria);
-    const recB =
-      scope === 'season'
-        ? qualifyingMetrics(b, criteria, 'season').map((metric) => metric.key)
-        : recommendedMetrics(b, criteria);
-    const matched = METRIC_KEYS.filter(
-      (key) => recA.includes(key) && recB.includes(key),
-    );
-    if (matched.length === 0) continue;
-
     const home = a.nextFixture?.home ? a : b;
     const away = home === a ? b : a;
+    const scopedCriteria =
+      scope === 'season' ? { ...criteria, lastN: NaN } : criteria;
+    const recommendationMetrics = (row: TeamStatRow): DisplayMetricKey[] => [
+      ...METRIC_KEYS.filter(
+        (key) =>
+          criteria.enabledMetrics[key] &&
+          metricQualifies(
+            displayMetricStat(row, key, scopedCriteria),
+            criteria.threshold,
+          ),
+      ),
+      ...COMBINED_METRIC_KEYS.filter(
+        (key) =>
+          criteria.enabledCombinedMetrics[key] &&
+          metricQualifies(
+            displayMetricStat(row, key, scopedCriteria),
+            criteria.threshold,
+          ),
+      ),
+      ...HALF_COMPARISON_KEYS.filter((key) =>
+        metricQualifies(
+          displayMetricStat(row, key, scopedCriteria),
+          criteria.threshold,
+        ),
+      ),
+    ];
+    const recA = recommendationMetrics(a);
+    const recB = recommendationMetrics(b);
+    const homeRecs = recommendationMetrics(home);
+    const awayRecs = recommendationMetrics(away);
+    const qualifiesFor = (row: TeamStatRow, key: DisplayMetricKey) => {
+      if (
+        key in criteria.enabledMetrics &&
+        !criteria.enabledMetrics[key as MetricKey]
+      ) {
+        return false;
+      }
+      if (
+        key in criteria.enabledCombinedMetrics &&
+        !criteria.enabledCombinedMetrics[key as CombinedMetricKey]
+      ) {
+        return false;
+      }
+      return metricQualifies(
+        displayMetricStat(row, key, scopedCriteria),
+        criteria.threshold,
+      );
+    };
+    const specialMatches = new Set<string>();
+    const addBuddyLabels = (
+      homeMetric: DisplayMetricKey,
+      awayMetric: DisplayMetricKey,
+    ) => {
+      if (qualifiesFor(home, homeMetric) && qualifiesFor(away, awayMetric)) {
+        specialMatches.add(`${displayMetricLabel(homeMetric)} (home)`);
+        specialMatches.add(`${displayMetricLabel(awayMetric)} (away)`);
+      }
+      if (qualifiesFor(away, homeMetric) && qualifiesFor(home, awayMetric)) {
+        specialMatches.add(`${displayMetricLabel(homeMetric)} (away)`);
+        specialMatches.add(`${displayMetricLabel(awayMetric)} (home)`);
+      }
+    };
+    addBuddyLabels('win1H', 'loss1H');
+    addBuddyLabels('win2H', 'loss2H');
+    addBuddyLabels('score1H', 'noCleanSheet1H');
+    addBuddyLabels('score2H', 'noCleanSheet2H');
+    const addDirectionalFallback = (
+      metric: DisplayMetricKey,
+      buddyMetric: DisplayMetricKey,
+    ) => {
+      const hasOtherRecommendation = (recommendations: DisplayMetricKey[]) =>
+        recommendations.some(
+          (candidate) => candidate !== metric && candidate !== buddyMetric,
+        );
+      if (qualifiesFor(home, metric) && hasOtherRecommendation(awayRecs)) {
+        specialMatches.add(`${displayMetricLabel(metric)} (home)`);
+      }
+      if (qualifiesFor(away, metric) && hasOtherRecommendation(homeRecs)) {
+        specialMatches.add(`${displayMetricLabel(metric)} (away)`);
+      }
+    };
+    addDirectionalFallback('win1H', 'loss1H');
+    addDirectionalFallback('win2H', 'loss2H');
+    addDirectionalFallback('score1H', 'noCleanSheet1H');
+    addDirectionalFallback('score2H', 'noCleanSheet2H');
+    addDirectionalFallback('loss1H', 'win1H');
+    addDirectionalFallback('loss2H', 'win2H');
+    addDirectionalFallback('noScore1H', 'score1H');
+    addDirectionalFallback('noScore2H', 'score2H');
+    addDirectionalFallback('noScoreFT', 'scoreFT');
+    addDirectionalFallback('noCleanSheet1H', 'cleanSheet1H');
+    addDirectionalFallback('noCleanSheet2H', 'cleanSheet2H');
+    addDirectionalFallback('noCleanSheetFT', 'cleanSheetFT');
+    for (const metric of ['cleanSheet1H', 'cleanSheet2H', 'cleanSheetFT'] as const) {
+      if (qualifiesFor(home, metric) && awayRecs.length > 0) {
+        specialMatches.add(`${displayMetricLabel(metric)} (home)`);
+      }
+      if (qualifiesFor(away, metric) && homeRecs.length > 0) {
+        specialMatches.add(`${displayMetricLabel(metric)} (away)`);
+      }
+    }
+    const matched = Array.from(
+      new Set([
+        ...[...METRIC_KEYS, ...COMBINED_METRIC_KEYS, ...HALF_COMPARISON_KEYS]
+          .filter((key) => recA.includes(key) && recB.includes(key))
+          .map((key) => displayMetricLabel(key)),
+        ...specialMatches,
+      ]),
+    ).sort((x, y) => {
+      const order = (label: string) =>
+        label.endsWith(' (home)') ? 1 : label.endsWith(' (away)') ? 2 : 0;
+      return order(x) - order(y);
+    });
+    if (matched.length === 0) continue;
     const phase = home.nextFixture?.phase ?? 'main';
     const h2h = (home.matchLog ?? [])
       .filter(
@@ -425,7 +523,7 @@ function headToHeadSection(
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${pair.matched
             .map(
               (key) =>
-                `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ecfeff;color:#065f46;border:1px solid #bbf7d0;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${METRIC_LABELS[key]}</span>`,
+                `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ecfeff;color:#065f46;border:1px solid #bbf7d0;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${key}</span>`,
             )
             .join('')}</td>
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${h2hHtml}</td>
