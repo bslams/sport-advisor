@@ -11,6 +11,7 @@ import {
   headToHeadSearchText,
   leagueCountryName,
 } from '../lib/headToHead';
+import { FormBadges } from './FormBadges';
 
 interface Props {
   rows: TeamStatRow[];
@@ -205,6 +206,16 @@ export function HeadToHeadTable({
                           round: {nextRound}
                         </span>
                       )}
+                      <div className="mt-2 flex items-center gap-3 border-t border-slate-100 pt-2 text-[10px] font-normal text-slate-500">
+                        <span className="inline-flex items-center gap-1">
+                          <span>Home</span>
+                          <FormBadges form={p.home.form} />
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span>Away</span>
+                          <FormBadges form={p.away.form} />
+                        </span>
+                      </div>
                     </div>
                   </td>
                   <td className="min-w-[200px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0">

@@ -13,6 +13,7 @@ import {
   HeadToHeadScope,
   leagueCountryName,
 } from '../lib/headToHead';
+import { FormBadges } from './FormBadges';
 
 interface Props {
   rows: TeamStatRow[];
@@ -107,6 +108,17 @@ function HeadToHeadCard({ pair }: { pair: HeadToHeadRow }) {
       {nextRound && (
         <p className="mt-3 text-xs text-slate-500">Round: {nextRound}</p>
       )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-[10px] font-normal text-slate-500">
+        <span className="inline-flex items-center gap-1">
+          <span className="font-semibold uppercase tracking-wide">Home</span>
+          <FormBadges form={pair.home.form} />
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="font-semibold uppercase tracking-wide">Away</span>
+          <FormBadges form={pair.away.form} />
+        </span>
+      </div>
 
       <details className="mt-4 rounded-xl border border-slate-200">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">

@@ -317,10 +317,19 @@ function headToHeadFixtureLabel(pair: HeadToHeadPair): string {
   const roundHtml = round
     ? `<br /><span style="color:#9ca3af">round: ${round}</span>`
     : '';
+  const formHtml = `
+    <div style="margin-top:6px;padding-top:5px;border-top:1px solid #e5e7eb;font-size:10px;color:#6b7280">
+      <span style="display:inline-block;margin-right:10px;white-space:nowrap">
+        <span style="font-weight:700">Home</span> ${formBadgesHtml(pair.home.form)}
+      </span>
+      <span style="display:inline-block;white-space:nowrap">
+        <span style="font-weight:700">Away</span> ${formBadgesHtml(pair.away.form)}
+      </span>
+    </div>`;
   return `${formatTeamWithRank(pair.home.teamName, pair.home.teamRank)} (Home) vs ${formatTeamWithRank(
     pair.away.teamName,
     pair.away.teamRank,
-  )} (Away)<br /><span style="color:#6b7280">${when}</span>${roundHtml}`;
+  )} (Away)<br /><span style="color:#6b7280">${when}</span>${roundHtml}${formHtml}`;
 }
 
 function headToHeadPairs(
