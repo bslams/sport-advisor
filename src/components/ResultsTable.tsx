@@ -100,13 +100,25 @@ export function ResultsTable({ rows, criteria }: Props) {
           <table className="min-w-[1200px] w-max border-collapse text-sm border border-slate-100">
             <thead className="sticky top-0 z-20 bg-slate-100">
           <tr className="bg-slate-100 text-left">
-            <th rowSpan={2} className="px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
+            <th
+              rowSpan={2}
+              style={{ position: 'sticky', left: 0, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-30 w-[220px] min-w-[220px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
+            >
               <SortHeader col="team" label="Team" />
             </th>
-            <th rowSpan={2} className="max-w-[180px] px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
+            <th
+              rowSpan={2}
+              style={{ position: 'sticky', left: 220, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-30 w-[180px] min-w-[180px] px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
+            >
               <SortHeader col="next" label="Next match" />
             </th>
-            <th rowSpan={2} className="min-w-[240px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
+            <th
+              rowSpan={2}
+              style={{ position: 'sticky', left: 400, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-30 w-[240px] min-w-[240px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
+            >
               <SortHeader col="recommend" label={<>Recommend<br />(Latest/Season)</>} />
             </th>
             {(() => {
@@ -216,7 +228,10 @@ export function ResultsTable({ rows, criteria }: Props) {
           </tr>
 
           <tr className="bg-slate-50">
-            <th className="bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0">
+            <th
+              style={{ position: 'sticky', left: 0, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-20 w-[220px] min-w-[220px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
+            >
               <input
                 value={filters.team}
                 onChange={(e) => setFilters({ ...filters, team: e.target.value })}
@@ -224,7 +239,10 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
-            <th className="bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0">
+            <th
+              style={{ position: 'sticky', left: 220, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-20 w-[180px] min-w-[180px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
+            >
               <input
                 value={filters.next}
                 onChange={(e) => setFilters({ ...filters, next: e.target.value })}
@@ -232,7 +250,10 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
-            <th className="bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0">
+            <th
+              style={{ position: 'sticky', left: 400, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-20 w-[240px] min-w-[240px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
+            >
               <input
                 value={filters.recommend}
                 onChange={(e) => setFilters({ ...filters, recommend: e.target.value })}
@@ -268,7 +289,10 @@ export function ResultsTable({ rows, criteria }: Props) {
               key={`${r.leagueId}-${r.teamId}-${r.nextFixture?.phase ?? 'main'}`}
               className="group border-t border-slate-100 hover:bg-slate-50"
             >
-              <td className="bg-white px-3 py-2 align-top font-medium group-hover:bg-slate-50">
+              <td
+                style={{ position: 'sticky', left: 0, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+                className="z-10 w-[220px] min-w-[220px] bg-white px-3 py-2 align-top font-medium group-hover:bg-slate-50"
+              >
                 <div className="flex flex-col gap-0.5">
                   <span>{formatTeamWithRank(r.teamName, r.teamRank)}</span>
                   {r.nextFixture && (
@@ -299,7 +323,10 @@ export function ResultsTable({ rows, criteria }: Props) {
                   )
                 </span>
               </td>
-              <td className="max-w-[180px] px-3 py-2 align-top">
+              <td
+                style={{ position: 'sticky', left: 220, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+                className="z-10 w-[180px] min-w-[180px] px-3 py-2 align-top bg-white group-hover:bg-slate-50"
+              >
                 {r.nextFixture ? (
                   <div className="flex flex-col leading-tight">
                     <span className="text-slate-700">
@@ -327,7 +354,10 @@ export function ResultsTable({ rows, criteria }: Props) {
                   <span className="text-slate-400">—</span>
                 )}
               </td>
-              <td className="min-w-[240px] px-3 py-2 align-top">
+              <td
+                style={{ position: 'sticky', left: 400, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+                className="z-10 w-[240px] min-w-[240px] px-3 py-2 align-top bg-white group-hover:bg-slate-50"
+              >
                 {(() => {
                   const recommended = recommendedDisplayMetrics(r, criteria).map((k) => {
                     const latestStat = displayMetricStat(r, k, criteria);
