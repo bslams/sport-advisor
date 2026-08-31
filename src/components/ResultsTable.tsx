@@ -96,8 +96,8 @@ export function ResultsTable({ rows, criteria }: Props) {
       </div>
 
       {showTable && (
-        <div className="max-h-[calc(100vh-18rem)] overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <table className="min-w-full border-collapse text-sm border border-slate-100">
+        <div className="max-h-[calc(100vh-18rem)] overflow-y-auto overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+          <table className="min-w-[1200px] w-max border-collapse text-sm border border-slate-100">
             <thead className="sticky top-0 z-20 bg-slate-100">
           <tr className="bg-slate-100 text-left">
             <th rowSpan={2} className="px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
