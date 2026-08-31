@@ -38,7 +38,12 @@ export function CriteriaPanel({
               const [year, month, day] = e.target.value.split('-').map(Number);
               if (![year, month, day].every(Number.isFinite)) return;
               const next = new Date(upcomingFrom);
+              const isSameLocalDate =
+                next.getFullYear() === year &&
+                next.getMonth() === month - 1 &&
+                next.getDate() === day;
               next.setFullYear(year, month - 1, day);
+              if (!isSameLocalDate) next.setHours(0, 0, 0, 0);
               onUpcomingFromChange(next);
             }}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"

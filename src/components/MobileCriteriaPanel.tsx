@@ -90,7 +90,12 @@ export function MobileCriteriaPanel({
                   .map(Number);
                 if (![year, month, day].every(Number.isFinite)) return;
                 const next = new Date(upcomingFrom);
+                const isSameLocalDate =
+                  next.getFullYear() === year &&
+                  next.getMonth() === month - 1 &&
+                  next.getDate() === day;
                 next.setFullYear(year, month - 1, day);
+                if (!isSameLocalDate) next.setHours(0, 0, 0, 0);
                 onUpcomingFromChange(next);
               }}
               className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
