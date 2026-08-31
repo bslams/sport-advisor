@@ -326,6 +326,10 @@ function resultsFrom(m: Played, teamIsHome: boolean): Record<MetricKey, boolean 
     noScore2H: htAvailable ? (team2H as number) === 0 : null,
     cleanSheet2H: htAvailable ? (opp2H as number) === 0 : null,
     noCleanSheet2H: htAvailable ? (opp2H as number) >= 1 : null,
+    win1H: htAvailable ? teamHT > oppHT : null,
+    loss1H: htAvailable ? teamHT < oppHT : null,
+    win2H: htAvailable ? (team2H as number) > (opp2H as number) : null,
+    loss2H: htAvailable ? (team2H as number) < (opp2H as number) : null,
     scoreFT: teamFT >= 1,
     noScoreFT: teamFT === 0,
     cleanSheetFT: oppFT === 0,
@@ -579,6 +583,10 @@ export async function buildPayloadFromFootballDataCoUk(
             date: m.dateIso,
             opponent: home ? m.away : m.home,
             hit: results[k],
+            teamFirstHalfGoals: home ? m.hthg : m.htag,
+            opponentFirstHalfGoals: home ? m.htag : m.hthg,
+            teamSecondHalfGoals: home ? m.fthg - m.hthg : m.ftag - m.htag,
+            opponentSecondHalfGoals: home ? m.ftag - m.htag : m.fthg - m.hthg,
           });
         }
       }
@@ -598,6 +606,10 @@ export async function buildPayloadFromFootballDataCoUk(
             date: m.dateIso,
             opponent: home ? m.away : m.home,
             hit: results[k],
+            teamFirstHalfGoals: home ? m.hthg : m.htag,
+            opponentFirstHalfGoals: home ? m.htag : m.hthg,
+            teamSecondHalfGoals: home ? m.fthg - m.hthg : m.ftag - m.htag,
+            opponentSecondHalfGoals: home ? m.ftag - m.htag : m.fthg - m.hthg,
           });
         }
       }

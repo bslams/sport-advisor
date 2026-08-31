@@ -18,7 +18,9 @@ export type CombinedMetricKey =
   | 'scoreBothH'
   | 'noScoreBothH'
   | 'cleanSheetBothH'
-  | 'noCleanSheetBothH';
+  | 'noCleanSheetBothH'
+  | 'score1HOver2H'
+  | 'score2HOver1H';
 
 export type DisplayMetricKey = MetricKey | CombinedMetricKey;
 
@@ -29,11 +31,18 @@ export const COMBINED_METRIC_KEYS: CombinedMetricKey[] = [
   'noCleanSheetBothH',
 ];
 
+export const HALF_COMPARISON_KEYS: CombinedMetricKey[] = [
+  'score1HOver2H',
+  'score2HOver1H',
+];
+
 export const COMBINED_METRIC_LABELS: Record<CombinedMetricKey, string> = {
   scoreBothH: 'Score both halves',
   noScoreBothH: 'No score both halves',
   cleanSheetBothH: 'Clean sheet both halves',
   noCleanSheetBothH: 'No clean sheet both halves',
+  score1HOver2H: 'Score in 1st-half over than 2nd',
+  score2HOver1H: 'Score in 2nd-half over than 1st',
 };
 
 export const DISPLAY_METRIC_KEYS: DisplayMetricKey[] = [
@@ -42,9 +51,8 @@ export const DISPLAY_METRIC_KEYS: DisplayMetricKey[] = [
   ...METRIC_KEYS.slice(METRIC_KEYS.indexOf('bttsYes')),
 ];
 
-const COMBINED_METRIC_SOURCE_KEYS: Record<
-  CombinedMetricKey,
-  [MetricKey, MetricKey]
+const COMBINED_METRIC_SOURCE_KEYS: Partial<
+  Record<CombinedMetricKey, [MetricKey, MetricKey]>
 > = {
   scoreBothH: ['score1H', 'score2H'],
   noScoreBothH: ['noScore1H', 'noScore2H'],
@@ -63,12 +71,35 @@ export function displayMetricStat(
   key: DisplayMetricKey,
   criteria: ScanCriteria,
 ) {
-  if (!COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)) {
+  if (
+    !COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey) &&
+    !HALF_COMPARISON_KEYS.includes(key as CombinedMetricKey)
+  ) {
     return getCriteriaMetricStat(row, key as MetricKey, criteria);
   }
 
+  if (key === 'score1HOver2H' || key === 'score2HOver1H') {
+    const source = getCriteriaMetricStat(row, 'score1H', criteria);
+    const history = source.history.map((match) => {
+      const first = match.teamFirstHalfGoals;
+      const second = match.teamSecondHalfGoals;
+      return {
+        ...match,
+        hit:
+          first === null ||
+          first === undefined ||
+          second === null ||
+          second === undefined
+            ? null
+            : key === 'score1HOver2H'
+              ? first > second
+              : second > first,
+      };
+    });
+    return aggregateMetric(history, null);
+  }
   const [firstKey, secondKey] =
-    COMBINED_METRIC_SOURCE_KEYS[key as CombinedMetricKey];
+    COMBINED_METRIC_SOURCE_KEYS[key as CombinedMetricKey]!;
   const first = getCriteriaMetricStat(row, firstKey, criteria);
   const second = getCriteriaMetricStat(row, secondKey, criteria);
   const secondByFixture = new Map(
@@ -93,6 +124,9 @@ export function recommendedDisplayMetrics(
 ): DisplayMetricKey[] {
   return [
     ...recommendedMetrics(row, criteria),
+    ...HALF_COMPARISON_KEYS.filter((key) =>
+      metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold),
+    ),
     ...COMBINED_METRIC_KEYS.filter((key) =>
       metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold),
     ),

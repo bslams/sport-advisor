@@ -1051,6 +1051,10 @@ function resultsFrom(ev: TsdbEvent, teamIsHome: boolean): Record<MetricKey, bool
     noScore2H: htAvailable ? (team2H as number) === 0 : null,
     cleanSheet2H: htAvailable ? (opp2H as number) === 0 : null,
     noCleanSheet2H: htAvailable ? (opp2H as number) >= 1 : null,
+    win1H: htAvailable ? teamHT > oppHT : null,
+    loss1H: htAvailable ? teamHT < oppHT : null,
+    win2H: htAvailable ? (team2H as number) > (opp2H as number) : null,
+    loss2H: htAvailable ? (team2H as number) < (opp2H as number) : null,
     scoreFT: teamFT >= 1,
     noScoreFT: teamFT === 0,
     cleanSheetFT: oppFT === 0,
@@ -1303,6 +1307,14 @@ export async function buildPayloadFromTheSportsDb(
             date: eventIso(ev),
             opponent: home ? ev.strAwayTeam : ev.strHomeTeam,
             hit: results[k],
+            teamFirstHalfGoals: home ? Number(ev.intHomeScoreHT) : Number(ev.intAwayScoreHT),
+            opponentFirstHalfGoals: home ? Number(ev.intAwayScoreHT) : Number(ev.intHomeScoreHT),
+            teamSecondHalfGoals: home
+              ? Number(ev.intHomeScore) - Number(ev.intHomeScoreHT)
+              : Number(ev.intAwayScore) - Number(ev.intAwayScoreHT),
+            opponentSecondHalfGoals: home
+              ? Number(ev.intAwayScore) - Number(ev.intAwayScoreHT)
+              : Number(ev.intHomeScore) - Number(ev.intHomeScoreHT),
           });
         }
       }
@@ -1322,6 +1334,14 @@ export async function buildPayloadFromTheSportsDb(
             date: eventIso(ev),
             opponent: home ? ev.strAwayTeam : ev.strHomeTeam,
             hit: results[k],
+            teamFirstHalfGoals: home ? Number(ev.intHomeScoreHT) : Number(ev.intAwayScoreHT),
+            opponentFirstHalfGoals: home ? Number(ev.intAwayScoreHT) : Number(ev.intHomeScoreHT),
+            teamSecondHalfGoals: home
+              ? Number(ev.intHomeScore) - Number(ev.intHomeScoreHT)
+              : Number(ev.intAwayScore) - Number(ev.intAwayScoreHT),
+            opponentSecondHalfGoals: home
+              ? Number(ev.intAwayScore) - Number(ev.intAwayScoreHT)
+              : Number(ev.intHomeScore) - Number(ev.intHomeScoreHT),
           });
         }
       }

@@ -19,6 +19,7 @@ import {
 import { leagueCountryName } from '../lib/headToHead';
 import {
   COMBINED_METRIC_KEYS,
+  HALF_COMPARISON_KEYS,
   DISPLAY_METRIC_KEYS,
   displayMetricLabel,
   displayMetricStat,
@@ -45,11 +46,25 @@ interface MetricGroup {
 const MOBILE_METRIC_GROUPS: MetricGroup[] = [
   {
     label: '1st half',
-    keys: ['score1H', 'noScore1H', 'cleanSheet1H', 'noCleanSheet1H'],
+    keys: [
+      'score1H',
+      'noScore1H',
+      'cleanSheet1H',
+      'noCleanSheet1H',
+      'win1H',
+      'loss1H',
+    ],
   },
   {
     label: '2nd half',
-    keys: ['score2H', 'noScore2H', 'cleanSheet2H', 'noCleanSheet2H'],
+    keys: [
+      'score2H',
+      'noScore2H',
+      'cleanSheet2H',
+      'noCleanSheet2H',
+      'win2H',
+      'loss2H',
+    ],
   },
   {
     label: 'Full-time',
@@ -86,7 +101,9 @@ function seasonStatFor(
   key: DisplayMetricKey,
   criteria: ScanCriteria,
 ) {
-  return COMBINED_METRIC_KEYS.includes(key as (typeof COMBINED_METRIC_KEYS)[number])
+  return [...COMBINED_METRIC_KEYS, ...HALF_COMPARISON_KEYS].includes(
+    key as (typeof COMBINED_METRIC_KEYS)[number],
+  )
     ? displayMetricStat(row, key, { ...criteria, lastN: NaN })
     : getMetricStat(row.season, key as MetricKey);
 }

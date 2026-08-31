@@ -10,6 +10,10 @@ export type MetricKey =
   | 'noScore2H' // did NOT score in 2nd half
   | 'cleanSheet2H' // kept a clean sheet in 2nd half (opponent scored 0)
   | 'noCleanSheet2H' // conceded in 2nd half (no clean sheet kept in 2H)
+  | 'win1H' // scored more goals than the opponent in 1st half
+  | 'loss1H' // scored fewer goals than the opponent in 1st half
+  | 'win2H' // scored more goals than the opponent in 2nd half
+  | 'loss2H' // scored fewer goals than the opponent in 2nd half
   | 'scoreFT' // scored in full-time (90 min)
   | 'noScoreFT' // did NOT score in full-time
   | 'cleanSheetFT' // kept a clean sheet in full-time (opponent scored 0)
@@ -24,10 +28,14 @@ export const METRIC_KEYS: MetricKey[] = [
   'noScore1H',
   'cleanSheet1H',
   'noCleanSheet1H',
+  'win1H',
+  'loss1H',
   'score2H',
   'noScore2H',
   'cleanSheet2H',
   'noCleanSheet2H',
+  'win2H',
+  'loss2H',
   'scoreFT',
   'noScoreFT',
   'cleanSheetFT',
@@ -47,6 +55,10 @@ export const METRIC_LABELS: Record<MetricKey, string> = {
   noScore2H: 'No score in 2nd-half',
   cleanSheet2H: 'Clean sheet 2nd-half',
   noCleanSheet2H: 'No clean sheet 2nd-half',
+  win1H: 'Win 1st-half',
+  loss1H: 'Loss 1st-half',
+  win2H: 'Win 2nd-half',
+  loss2H: 'Loss 2nd-half',
   scoreFT: 'Score in full-time',
   noScoreFT: 'No score in full-time',
   cleanSheetFT: 'Clean sheet full-time',
@@ -84,6 +96,11 @@ export interface MatchResult {
   opponent: string;
   /** Whether the condition was met in this match. null = no data available. */
   hit: boolean | null;
+  /** Per-team half goals used by display-only half comparison metrics. */
+  teamFirstHalfGoals?: number | null;
+  opponentFirstHalfGoals?: number | null;
+  teamSecondHalfGoals?: number | null;
+  opponentSecondHalfGoals?: number | null;
 }
 
 /** Aggregated statistics for one metric for one team. */

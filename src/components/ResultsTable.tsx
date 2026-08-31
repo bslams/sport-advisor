@@ -18,6 +18,7 @@ import {
 } from '../../shared/stats';
 import {
   COMBINED_METRIC_KEYS,
+  HALF_COMPARISON_KEYS,
   DISPLAY_METRIC_KEYS,
   displayMetricLabel,
   displayMetricStat,
@@ -34,6 +35,18 @@ import { leagueCountryName } from '../lib/headToHead';
 interface Props {
   rows: TeamStatRow[];
   criteria: ScanCriteria;
+}
+
+function seasonStatFor(
+  row: TeamStatRow,
+  key: CombinedMetricKey | MetricKey,
+  criteria: ScanCriteria,
+) {
+  return [...COMBINED_METRIC_KEYS, ...HALF_COMPARISON_KEYS].includes(
+    key as CombinedMetricKey,
+  )
+    ? displayMetricStat(row, key, { ...criteria, lastN: NaN })
+    : getMetricStat(row.season, key as MetricKey);
 }
 
 export function ResultsTable({ rows, criteria }: Props) {
@@ -102,12 +115,16 @@ export function ResultsTable({ rows, criteria }: Props) {
                 'noScore1H',
                 'cleanSheet1H',
                 'noCleanSheet1H',
+                'win1H',
+                'loss1H',
               ] as const;
               const secondHalf = [
                 'score2H',
                 'noScore2H',
                 'cleanSheet2H',
                 'noCleanSheet2H',
+                'win2H',
+                'loss2H',
               ] as const;
               const fullTime = [
                 'scoreFT',
@@ -176,10 +193,14 @@ export function ResultsTable({ rows, criteria }: Props) {
                 'noScore1H',
                 'cleanSheet1H',
                 'noCleanSheet1H',
+                'win1H',
+                'loss1H',
                 'score2H',
                 'noScore2H',
                 'cleanSheet2H',
                 'noCleanSheet2H',
+                'win2H',
+                'loss2H',
                 'scoreFT',
                 'noScoreFT',
                 'cleanSheetFT',
@@ -310,9 +331,7 @@ export function ResultsTable({ rows, criteria }: Props) {
                 {(() => {
                   const recommended = recommendedDisplayMetrics(r, criteria).map((k) => {
                     const latestStat = displayMetricStat(r, k, criteria);
-                    const seasonStat = COMBINED_METRIC_KEYS.includes(k as CombinedMetricKey)
-                      ? displayMetricStat(r, k, { ...criteria, lastN: NaN })
-                      : getMetricStat(r.season, k as MetricKey);
+                    const seasonStat = seasonStatFor(r, k, criteria);
                     return {
                       key: k,
                       metricLabel: displayMetricLabel(k),
@@ -342,7 +361,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               </td>
               {DISPLAY_METRIC_KEYS.map((k) => {
                 const stat = displayMetricStat(r, k, criteria);
-                const seasonStat = getMetricStat(r.season, k as MetricKey);
+                const seasonStat = seasonStatFor(r, k, criteria);
                 const calculatedSeasonStat = aggregateMetric(
                   seasonStat.history,
                   seasonStat.impliedPercent,

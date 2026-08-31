@@ -1,8 +1,6 @@
 import {
-  getMetricStat,
   isFixtureUpcomingWithinCalendarDays,
   metricQualifies,
-  recommendedMetrics,
 } from '../../shared/stats';
 import {
   formatRound,
@@ -16,6 +14,13 @@ import {
   ScanCriteria,
   TeamStatRow,
 } from '../../shared/types';
+import {
+  COMBINED_METRIC_KEYS,
+  displayMetricLabel,
+  displayMetricStat,
+  HALF_COMPARISON_KEYS,
+  type DisplayMetricKey,
+} from './resultsView';
 
 export type HeadToHeadScope = 'latest' | 'season';
 
@@ -150,17 +155,34 @@ export function buildHeadToHeadRows({
     if (teamRows.length !== 2) continue;
     const [a, b] = teamRows;
 
-    const recommendationMetrics = (row: TeamStatRow) =>
-      scope === 'season'
-        ? METRIC_KEYS.filter(
-            (key) =>
-              criteria.enabledMetrics[key] &&
-              metricQualifies(
-                getMetricStat(row.season, key),
-                criteria.threshold,
-              ),
-          )
-        : recommendedMetrics(row, criteria);
+    const recommendationMetrics = (row: TeamStatRow): DisplayMetricKey[] => {
+      const baseMetrics = METRIC_KEYS.filter(
+        (key) =>
+          criteria.enabledMetrics[key] &&
+          metricQualifies(
+            displayMetricStat(
+              row,
+              key,
+              scope === 'season' ? { ...criteria, lastN: NaN } : criteria,
+            ),
+            criteria.threshold,
+          ),
+      );
+      const additionalMetrics = [
+        ...COMBINED_METRIC_KEYS,
+        ...HALF_COMPARISON_KEYS,
+      ].filter((key) =>
+        metricQualifies(
+          displayMetricStat(
+            row,
+            key,
+            scope === 'season' ? { ...criteria, lastN: NaN } : criteria,
+          ),
+          criteria.threshold,
+        ),
+      );
+      return [...baseMetrics, ...additionalMetrics];
+    };
 
     const recA = recommendationMetrics(a);
     const recB = recommendationMetrics(b);
@@ -170,6 +192,25 @@ export function buildHeadToHeadRows({
     const homeRecs = recommendationMetrics(home);
     const awayRecs = recommendationMetrics(away);
     const specialMatches = new Set<string>();
+    const qualifiesFor = (
+      row: TeamStatRow,
+      metric: DisplayMetricKey,
+    ): boolean => {
+      if (
+        metric in criteria.enabledMetrics &&
+        !criteria.enabledMetrics[metric as keyof typeof criteria.enabledMetrics]
+      ) {
+        return false;
+      }
+      return metricQualifies(
+        displayMetricStat(
+          row,
+          metric,
+          scope === 'season' ? { ...criteria, lastN: NaN } : criteria,
+        ),
+        criteria.threshold,
+      );
+    };
 
     if (
       homeRecs.includes('scoreFT') &&
@@ -185,11 +226,86 @@ export function buildHeadToHeadRows({
       specialMatches.add(`${METRIC_LABELS.scoreFT} (away)`);
       specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (home)`);
     }
+    const addBuddyLabels = (
+      homeMetric: DisplayMetricKey,
+      awayMetric: DisplayMetricKey,
+    ) => {
+      if (qualifiesFor(home, homeMetric) && qualifiesFor(away, awayMetric)) {
+        specialMatches.add(`${displayMetricLabel(homeMetric)} (home)`);
+        specialMatches.add(`${displayMetricLabel(awayMetric)} (away)`);
+      }
+      if (qualifiesFor(away, homeMetric) && qualifiesFor(home, awayMetric)) {
+        specialMatches.add(`${displayMetricLabel(homeMetric)} (away)`);
+        specialMatches.add(`${displayMetricLabel(awayMetric)} (home)`);
+      }
+    };
+
+    // Directional buddy recommendations are intentionally independent from
+    // shared same-key matches: one team can qualify for the scoring metric
+    // while the opponent qualifies for the conceding metric.
+    addBuddyLabels('win1H', 'loss1H');
+    addBuddyLabels('win2H', 'loss2H');
+    addBuddyLabels('score1H', 'noCleanSheet1H');
+    addBuddyLabels('score2H', 'noCleanSheet2H');
+
+    // Keep a directional recommendation when only one side has one of the
+    // four requested buddy metrics, but the opponent still qualifies for a
+    // different metric. This preserves the useful side-specific signal
+    // without incorrectly claiming the exact buddy combination.
+    const addDirectionalFallback = (
+      metric: DisplayMetricKey,
+      buddyMetric: DisplayMetricKey,
+    ) => {
+      const hasOtherRecommendation = (
+        recommendations: DisplayMetricKey[],
+      ) =>
+        recommendations.some(
+          (candidate) => candidate !== metric && candidate !== buddyMetric,
+        );
+
+      if (
+        qualifiesFor(home, metric) &&
+        hasOtherRecommendation(awayRecs)
+      ) {
+        specialMatches.add(`${displayMetricLabel(metric)} (home)`);
+      }
+      if (
+        qualifiesFor(away, metric) &&
+        hasOtherRecommendation(homeRecs)
+      ) {
+        specialMatches.add(`${displayMetricLabel(metric)} (away)`);
+      }
+    };
+
+    addDirectionalFallback('win1H', 'loss1H');
+    addDirectionalFallback('win2H', 'loss2H');
+    addDirectionalFallback('score1H', 'noCleanSheet1H');
+    addDirectionalFallback('score2H', 'noCleanSheet2H');
+
+    // Clean-sheet recommendations are also useful directionally when both
+    // teams have at least one qualifying recommendation, even if they do not
+    // share the same clean-sheet metric.
+    const addCleanSheetDirectionalLabels = (
+      metric: DisplayMetricKey,
+    ) => {
+      if (qualifiesFor(home, metric) && awayRecs.length > 0) {
+        specialMatches.add(`${displayMetricLabel(metric)} (home)`);
+      }
+      if (qualifiesFor(away, metric) && homeRecs.length > 0) {
+        specialMatches.add(`${displayMetricLabel(metric)} (away)`);
+      }
+    };
+
+    addCleanSheetDirectionalLabels('cleanSheet1H');
+    addCleanSheetDirectionalLabels('cleanSheet2H');
+    addCleanSheetDirectionalLabels('cleanSheetFT');
 
     const matched = Array.from(
       new Set([
-        ...METRIC_KEYS.filter((key) => recA.includes(key) && recB.includes(key)).map(
-          (key) => METRIC_LABELS[key],
+        ...[...METRIC_KEYS, ...COMBINED_METRIC_KEYS, ...HALF_COMPARISON_KEYS]
+          .filter((key) => recA.includes(key) && recB.includes(key))
+          .map(
+          (key) => displayMetricLabel(key),
         ),
         ...specialMatches,
       ]),

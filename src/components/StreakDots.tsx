@@ -7,9 +7,13 @@ interface Props {
 // we reverse it for display. Green = qualify, red = not qualify, grey = no data.
 export function StreakDots({ latest5 }: Props) {
   const ordered = [...latest5].reverse();
+  const padded = [
+    ...Array.from({ length: Math.max(0, 5 - ordered.length) }, () => null),
+    ...ordered,
+  ];
   return (
     <span className="inline-flex items-center gap-0.5">
-      {ordered.map((v, i) => {
+      {padded.map((v, i) => {
         const color =
           v === null ? 'bg-slate-300' : v ? 'bg-qualify' : 'bg-fail';
         const title = v === null ? 'no data' : v ? 'qualify' : 'not qualify';
@@ -21,10 +25,6 @@ export function StreakDots({ latest5 }: Props) {
           />
         );
       })}
-      {ordered.length === 0 && (
-        <span className="text-xs text-slate-400">—</span>
-      )}
     </span>
   );
 }
-

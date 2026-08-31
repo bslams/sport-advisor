@@ -151,6 +151,10 @@ function fixtureToResults(
     noScore2H: htAvailable ? (team2H as number) === 0 : null,
     cleanSheet2H: htAvailable ? (opp2H as number) === 0 : null,
     noCleanSheet2H: htAvailable ? (opp2H as number) >= 1 : null,
+    win1H: htAvailable ? teamHT > oppHT : null,
+    loss1H: htAvailable ? teamHT < oppHT : null,
+    win2H: htAvailable ? (team2H as number) > (opp2H as number) : null,
+    loss2H: htAvailable ? (team2H as number) < (opp2H as number) : null,
     scoreFT: teamFT >= 1,
     noScoreFT: teamFT === 0,
     cleanSheetFT: oppFT === 0,
@@ -416,6 +420,22 @@ export async function buildPayloadFromApi(
             date: fx.fixture.date,
             opponent: home ? fx.teams.away.name : fx.teams.home.name,
             hit: results[k],
+            teamFirstHalfGoals: home
+              ? fx.score.halftime.home
+              : fx.score.halftime.away,
+            opponentFirstHalfGoals: home
+              ? fx.score.halftime.away
+              : fx.score.halftime.home,
+            teamSecondHalfGoals:
+              fx.score.halftime.home !== null && fx.score.halftime.away !== null
+                ? (home ? fx.goals.home : fx.goals.away) -
+                  (home ? fx.score.halftime.home : fx.score.halftime.away)
+                : null,
+            opponentSecondHalfGoals:
+              fx.score.halftime.home !== null && fx.score.halftime.away !== null
+                ? (home ? fx.goals.away : fx.goals.home) -
+                  (home ? fx.score.halftime.away : fx.score.halftime.home)
+                : null,
           });
         }
       }
@@ -435,6 +455,18 @@ export async function buildPayloadFromApi(
             date: fx.fixture.date,
             opponent: home ? fx.teams.away.name : fx.teams.home.name,
             hit: results[k],
+            teamFirstHalfGoals: home ? fx.score.halftime.home : fx.score.halftime.away,
+            opponentFirstHalfGoals: home ? fx.score.halftime.away : fx.score.halftime.home,
+            teamSecondHalfGoals:
+              fx.score.halftime.home !== null && fx.score.halftime.away !== null
+                ? (home ? fx.goals.home : fx.goals.away) -
+                  (home ? fx.score.halftime.home : fx.score.halftime.away)
+                : null,
+            opponentSecondHalfGoals:
+              fx.score.halftime.home !== null && fx.score.halftime.away !== null
+                ? (home ? fx.goals.away : fx.goals.home) -
+                  (home ? fx.score.halftime.away : fx.score.halftime.home)
+                : null,
           });
         }
       }
