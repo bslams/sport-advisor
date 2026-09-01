@@ -693,7 +693,14 @@ export function mergeNormalizedMatchCache(
   payload: ScanPayload,
   now: Date = new Date(),
 ): NormalizedMatchCache {
-  const incomingMatches = normalizePayloadMatches(payload);
+  const sourcedPayload: ScanPayload = {
+    ...payload,
+    rows: payload.rows.map((row) => ({
+      ...row,
+      dataSource: row.dataSource ?? payload.source,
+    })),
+  };
+  const incomingMatches = normalizePayloadMatches(sourcedPayload);
   const mergedMatches = new Map<string, NormalizedMatch>();
   for (const item of existing?.matches ?? []) mergedMatches.set(item.key, item);
   for (const item of incomingMatches) {
@@ -713,14 +720,14 @@ export function mergeNormalizedMatchCache(
       new Date(item.date).getTime() <= cutoff,
   );
   const oldPayload =
-    existing?.payload && existing.payload.season === payload.season
+    existing?.payload && existing.payload.season === sourcedPayload.season
       ? existing.payload
       : null;
   const rows = new Map<string, TeamStatRow>();
   for (const row of oldPayload?.rows ?? []) {
     rows.set(dedupeRowKey(row), row);
   }
-  for (const row of payload.rows) {
+  for (const row of sourcedPayload.rows) {
     const key = dedupeRowKey(row);
     const old = rows.get(key);
     if (!old) {
@@ -734,7 +741,7 @@ export function mergeNormalizedMatchCache(
     );
   }
   const mergedPayload: ScanPayload = {
-    ...payload,
+    ...sourcedPayload,
     rows: [...rows.values()].map((row) =>
       enrichRowFromCachedMatches(row, matches, payload.source),
     ),

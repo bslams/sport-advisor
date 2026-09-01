@@ -524,9 +524,26 @@ async function fetchSeasonEvents(
   ) {
     await new Promise((r) => setTimeout(r, 1200));
     const round = roundValues[roundIndex];
-    const { events, limited } = await getEvents(
-      `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${round}&s=${seasonStr}`,
-    );
+    let events: TsdbEvent[] | null = null;
+    let limited = false;
+    const seasonStrCandidates = [
+      seasonStr,
+      ...tsdbSeasons(season).filter((candidate) => candidate !== seasonStr),
+    ];
+    for (const candidate of seasonStrCandidates) {
+      const result = await getEvents(
+        `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${round}&s=${candidate}`,
+      );
+      if (result.limited) {
+        limited = true;
+        break;
+      }
+      if (result.events && result.events.length > 0) {
+        events = result.events;
+        seasonStr = candidate;
+        break;
+      }
+    }
     roundIndex++;
     if (limited) {
       // Rate-limited even after retries — this round's data is unknown, NOT
