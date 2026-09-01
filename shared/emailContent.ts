@@ -389,6 +389,16 @@ function headToHeadRecommendationLabel(
   )})</span>`;
 }
 
+function fixtureSortValue(row: TeamStatRow) {
+  const fixture = row.nextFixture;
+  return {
+    date: fixture?.date ? new Date(fixture.date).getTime() : Number.MAX_SAFE_INTEGER,
+    fixtureId: fixture?.fixtureId ?? Number.MAX_SAFE_INTEGER,
+    homeOrder: fixture?.home ? 0 : 1,
+    teamName: row.teamName,
+  };
+}
+
 function headToHeadPairs(
   sourceRows: TeamStatRow[],
   criteria: ScanCriteria,
@@ -547,11 +557,14 @@ function headToHeadPairs(
     pairs.push({ home, away, matched, h2h });
   }
 
-  return pairs.sort(
-    (a, b) =>
-      new Date(a.home.nextFixture!.date).getTime() -
-      new Date(b.home.nextFixture!.date).getTime(),
-  );
+  return pairs.sort((a, b) => {
+    const aKey = fixtureSortValue(a.home);
+    const bKey = fixtureSortValue(b.home);
+    if (aKey.date !== bKey.date) return aKey.date - bKey.date;
+    if (aKey.fixtureId !== bKey.fixtureId) return aKey.fixtureId - bKey.fixtureId;
+    if (aKey.homeOrder !== bKey.homeOrder) return aKey.homeOrder - bKey.homeOrder;
+    return aKey.teamName.localeCompare(bKey.teamName);
+  });
 }
 
 function previousMeetingsForRow(row: TeamStatRow) {
@@ -711,11 +724,14 @@ function recommendationSection(
       };
     })
     .filter((entry) => entry.metrics.length > 0)
-    .sort(
-      (a, b) =>
-        new Date(a.row.nextFixture!.date).getTime() -
-        new Date(b.row.nextFixture!.date).getTime(),
-    );
+    .sort((a, b) => {
+      const aKey = fixtureSortValue(a.row);
+      const bKey = fixtureSortValue(b.row);
+      if (aKey.date !== bKey.date) return aKey.date - bKey.date;
+      if (aKey.fixtureId !== bKey.fixtureId) return aKey.fixtureId - bKey.fixtureId;
+      if (aKey.homeOrder !== bKey.homeOrder) return aKey.homeOrder - bKey.homeOrder;
+      return aKey.teamName.localeCompare(bKey.teamName);
+    });
 
   const rowsHtml = entries
     .map(
