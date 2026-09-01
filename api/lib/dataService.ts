@@ -166,7 +166,8 @@ function mergePayloads(
  * 1. API-Football (all 32 leagues/competitions) if API_FOOTBALL_KEY is set — but its FREE
  *    plan only allows seasons 2022–2024, so the current season yields a
  *    PlanRestrictedError; we then fall through to:
- * 2. football-data.org (major EU leagues, current season on the free tier) if
+ * 2. football-data.org (major EU leagues including the Championship, current
+ *    season on the free tier) if
  *    FOOTBALL_DATA_KEY is set, then
  * 3. football-data.co.uk (free, no key) supplies real HALF-TIME goals for
  *    Scotland + Turkey — the two fallback leagues TheSportsDB can't give

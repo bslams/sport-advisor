@@ -30,6 +30,7 @@ const BASE = 'https://api.football-data.org/v4';
 // API-Football league id → football-data.org competition code (free-tier subset).
 const COMP_CODES: Record<number, string> = {
   39: 'PL', // Premier League
+  40: 'ELC', // EFL Championship
   140: 'PD', // La Liga
   78: 'BL1', // Bundesliga
   135: 'SA', // Serie A

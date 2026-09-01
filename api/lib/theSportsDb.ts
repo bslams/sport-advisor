@@ -1,5 +1,5 @@
 // TheSportsDB integration — free backup source used to fill leagues that the
-// main route (football-data.org) does not cover. Requires THESPORTSDB_KEY
+// higher-priority providers do not cover. Requires THESPORTSDB_KEY
 // (defaults to the public test key "123"). Provides fixtures + full-time and
 // (where available) half-time scores — enough for all 6 scan metrics.
 // Docs: https://www.thesportsdb.com/api.php
