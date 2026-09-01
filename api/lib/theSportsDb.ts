@@ -378,13 +378,11 @@ async function fetchSeasonEvents(
   // already have a cached backfill for this league+season — the cached
   // round-pagination data is far more complete than this capped endpoint.
   let seasonStr = cacheMatchesSeason ? cached!.seasonStr : `${season}`;
-  let rateLimited = false;
   if (!cacheMatchesSeason) {
     for (const s of tsdbSeasons(season)) {
       const result = await getEvents(`${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${s}`);
       const { events } = result;
       if (result.limited) {
-        rateLimited = true;
         break;
       }
       if (events && events.length) {
@@ -397,22 +395,18 @@ async function fetchSeasonEvents(
 
   // Recent results + upcoming fixtures (free-tier friendly, fills gaps) —
   // cheap, always worth refreshing to pick up newly-scheduled fixtures.
-  if (!rateLimited) {
-    const past = await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`);
-    rateLimited = past.limited;
-    add(past.events);
-  }
-  if (!rateLimited) {
-    const next = await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`);
-    rateLimited = next.limited;
-    add(next.events);
-  }
+  // These endpoints are independent of the season endpoint above. A 429 on
+  // one must not suppress upcoming fixtures from another endpoint.
+  const past = await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`);
+  add(past.events);
+  const next = await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`);
+  add(next.events);
 
   // Some free feeds need day-level supplementation because the round endpoint
   // can lag recently completed scores. Fill the recent and upcoming window by
   // day for the configured leagues.
   const dailySupplementDays = DAILY_SUPPLEMENT_DAYS_BY_LEAGUE[tsdbLeagueId];
-  if (!rateLimited && apiKey() === '123' && dailySupplementDays !== undefined) {
+  if (apiKey() === '123' && dailySupplementDays !== undefined) {
     const firstDay = new Date(now);
     firstDay.setUTCHours(0, 0, 0, 0);
     firstDay.setUTCDate(firstDay.getUTCDate() - dailySupplementDays);
@@ -441,7 +435,7 @@ async function fetchSeasonEvents(
   // of which API key is configured. We deliberately keep detailed API/day
   // results when the same event is already present.
   const scheduleSlug = UEFA_SCHEDULE_SLUGS[tsdbLeagueId];
-  if (!rateLimited && scheduleSlug) {
+  if (scheduleSlug) {
     const scheduleUrl =
       `https://www.thesportsdb.com/season/${tsdbLeagueId}-${scheduleSlug}/` +
       `${season}-${season + 1}&r=400`;
@@ -524,7 +518,6 @@ async function fetchSeasonEvents(
   // scheduled refresh will resume via the persisted cache above.
   const MAX_CONSECUTIVE_LIMITED = 3;
   while (
-    !rateLimited &&
     roundIndex < roundValues.length &&
     consecutiveEmpty < 2 &&
     consecutiveLimited < MAX_CONSECUTIVE_LIMITED
@@ -583,7 +576,7 @@ async function fetchSeasonEvents(
     : 0;
   let h2hComplete =
     h2hCacheMatchesSeason && cached?.h2hComplete === true;
-  let h2hRateLimited = rateLimited;
+  let h2hRateLimited = false;
 
   if (hasUpcomingFixture && !h2hComplete && !skipPreviousSeason) {
     if (!h2hSeasonStr) {
