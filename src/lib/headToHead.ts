@@ -314,6 +314,25 @@ export function buildHeadToHeadRows({
     addDirectionalFallback('noCleanSheet2H', 'cleanSheet2H');
     addDirectionalFallback('noCleanSheetFT', 'cleanSheetFT');
 
+    // Keep directional labels for any metric that matters on one side when the
+    // opposing team still has at least one qualifying recommendation.
+    const addAnyDirectionalLabel = (metric: DisplayMetricKey) => {
+      if (qualifiesFor(home, metric) && awayRecs.length > 0) {
+        specialMatches.add(`${displayMetricLabel(metric)} (home)`);
+      }
+      if (qualifiesFor(away, metric) && homeRecs.length > 0) {
+        specialMatches.add(`${displayMetricLabel(metric)} (away)`);
+      }
+    };
+
+    for (const metric of [
+      ...METRIC_KEYS,
+      ...COMBINED_METRIC_KEYS,
+      ...HALF_COMPARISON_KEYS,
+    ]) {
+      addAnyDirectionalLabel(metric);
+    }
+
     // Clean-sheet recommendations are also useful directionally when both
     // teams have at least one qualifying recommendation, even if they do not
     // share the same clean-sheet metric.

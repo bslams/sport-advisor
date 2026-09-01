@@ -390,13 +390,18 @@ function headToHeadRecommendationLabel(
 }
 
 function groupedHeadToHeadRecommendations(pair: HeadToHeadPair) {
-  return {
-    shared: pair.matched.filter(
-      (label) => !label.endsWith(' (home)') && !label.endsWith(' (away)'),
-    ),
-    home: pair.matched.filter((label) => label.endsWith(' (home)')),
-    away: pair.matched.filter((label) => label.endsWith(' (away)')),
-  };
+  const shared = pair.matched.filter(
+    (label) => !label.endsWith(' (home)') && !label.endsWith(' (away)'),
+  );
+  const home = pair.matched.filter(
+    (label) =>
+      label.endsWith(' (home)') && !shared.includes(label.replace(' (home)', '')),
+  );
+  const away = pair.matched.filter(
+    (label) =>
+      label.endsWith(' (away)') && !shared.includes(label.replace(' (away)', '')),
+  );
+  return { shared, home, away };
 }
 
 function fixtureSortValue(row: TeamStatRow) {
@@ -523,6 +528,23 @@ function headToHeadPairs(
     addDirectionalFallback('noCleanSheet1H', 'cleanSheet1H');
     addDirectionalFallback('noCleanSheet2H', 'cleanSheet2H');
     addDirectionalFallback('noCleanSheetFT', 'cleanSheetFT');
+    const addAnyDirectionalLabel = (metric: DisplayMetricKey) => {
+      if (qualifiesFor(home, metric) && awayRecs.length > 0) {
+        specialMatches.add(`${displayMetricLabel(metric)} (home)`);
+      }
+      if (qualifiesFor(away, metric) && homeRecs.length > 0) {
+        specialMatches.add(`${displayMetricLabel(metric)} (away)`);
+      }
+    };
+
+    for (const metric of [
+      ...METRIC_KEYS,
+      ...COMBINED_METRIC_KEYS,
+      ...HALF_COMPARISON_KEYS,
+    ]) {
+      addAnyDirectionalLabel(metric);
+    }
+
     for (const metric of ['cleanSheet1H', 'cleanSheet2H', 'cleanSheetFT'] as const) {
       if (qualifiesFor(home, metric) && awayRecs.length > 0) {
         specialMatches.add(`${displayMetricLabel(metric)} (home)`);
@@ -531,6 +553,7 @@ function headToHeadPairs(
         specialMatches.add(`${displayMetricLabel(metric)} (away)`);
       }
     }
+
     const matched = Array.from(
       new Set([
         ...[...METRIC_KEYS, ...COMBINED_METRIC_KEYS, ...HALF_COMPARISON_KEYS]

@@ -129,11 +129,18 @@ export function HeadToHeadTable({
     );
   };
 
-  const groupRecommendationLabels = (labels: string[]) => ({
-    shared: labels.filter((label) => !label.endsWith(' (home)') && !label.endsWith(' (away)')),
-    home: labels.filter((label) => label.endsWith(' (home)')),
-    away: labels.filter((label) => label.endsWith(' (away)')),
-  });
+  const groupRecommendationLabels = (labels: string[]) => {
+    const shared = labels.filter(
+      (label) => !label.endsWith(' (home)') && !label.endsWith(' (away)'),
+    );
+    const home = labels.filter(
+      (label) => label.endsWith(' (home)') && !shared.includes(label.replace(' (home)', '')),
+    );
+    const away = labels.filter(
+      (label) => label.endsWith(' (away)') && !shared.includes(label.replace(' (away)', '')),
+    );
+    return { shared, home, away };
+  };
 
   return (
     <section
