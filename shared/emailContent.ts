@@ -389,6 +389,16 @@ function headToHeadRecommendationLabel(
   )})</span>`;
 }
 
+function groupedHeadToHeadRecommendations(pair: HeadToHeadPair) {
+  return {
+    shared: pair.matched.filter(
+      (label) => !label.endsWith(' (home)') && !label.endsWith(' (away)'),
+    ),
+    home: pair.matched.filter((label) => label.endsWith(' (home)')),
+    away: pair.matched.filter((label) => label.endsWith(' (away)')),
+  };
+}
+
 function fixtureSortValue(row: TeamStatRow) {
   const fixture = row.nextFixture;
   return {
@@ -653,24 +663,40 @@ function headToHeadSection(
       const bg = index % 2 === 0 ? '#ffffff' : '#f8fafc';
       const h2hHtml = previousMeetingsHtml(pair.h2h);
 
+      const grouped = groupedHeadToHeadRecommendations(pair);
+      const recommendationBlocks = [
+        { title: 'Shared by both teams', items: grouped.shared },
+        { title: 'Home', items: grouped.home },
+        { title: 'Away', items: grouped.away },
+      ]
+        .filter((section) => section.items.length > 0)
+        .map(
+          (section) => `
+            <div style="margin-bottom:6px">
+              <div style="font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;margin-bottom:4px">${section.title}</div>
+              <div>${section.items
+                .map(
+                  (key) =>
+                    `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ecfeff;color:#065f46;border:1px solid #bbf7d0;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${headToHeadRecommendationLabel(
+                      key,
+                      pair,
+                      scope,
+                    )}</span>`,
+                )
+                .join('')}</div>
+            </div>`,
+        )
+        .join('');
+
       return `
         <tr style="background:${bg};border-bottom:1px solid #e5e7eb">
           <td style="padding:6px;font-weight:600;color:#4b5563;overflow-wrap:anywhere;word-break:break-word">${leagueCell(
             pair.home,
           )}</td>
-          <td style="padding:6px;color:#6b7280;overflow-wrap:anywhere;word-break:break-word">${headToHeadFixtureLabel(
+          <td style="padding:6px;color:#6b7280;overflow-wrap:anywhere;word-break:word-break">${headToHeadFixtureLabel(
             pair,
           )}</td>
-          <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${pair.matched
-            .map(
-              (key) =>
-                `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#ecfeff;color:#065f46;border:1px solid #bbf7d0;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${headToHeadRecommendationLabel(
-                  key,
-                  pair,
-                  scope,
-                )}</span>`,
-            )
-            .join('')}</td>
+          <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${recommendationBlocks}</td>
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${h2hHtml}</td>
         </tr>`;
     })
