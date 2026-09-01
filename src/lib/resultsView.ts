@@ -317,7 +317,35 @@ export function filterAndSortResults(
   });
 
   const direction = sortDir === 'asc' ? 1 : -1;
+
   return result.sort((a, b) => {
+    if (sortColumn === 'next') {
+      const aDate = a.nextFixture?.date
+        ? new Date(a.nextFixture.date).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      const bDate = b.nextFixture?.date
+        ? new Date(b.nextFixture.date).getTime()
+        : Number.MAX_SAFE_INTEGER;
+
+      if (aDate !== bDate) {
+        return (aDate - bDate) * direction;
+      }
+
+      const aFixtureId = a.nextFixture?.fixtureId ?? Number.MAX_SAFE_INTEGER;
+      const bFixtureId = b.nextFixture?.fixtureId ?? Number.MAX_SAFE_INTEGER;
+      if (aFixtureId !== bFixtureId) {
+        return (aFixtureId - bFixtureId) * direction;
+      }
+
+      const aHomeOrder = a.nextFixture?.home ? 0 : 1;
+      const bHomeOrder = b.nextFixture?.home ? 0 : 1;
+      if (aHomeOrder !== bHomeOrder) {
+        return (aHomeOrder - bHomeOrder) * direction;
+      }
+
+      return a.teamName.localeCompare(b.teamName) * direction;
+    }
+
     const valueA = sortValue(a, sortColumn, criteria);
     const valueB = sortValue(b, sortColumn, criteria);
     const aMissing = valueA === null;

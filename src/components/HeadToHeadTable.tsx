@@ -129,6 +129,12 @@ export function HeadToHeadTable({
     );
   };
 
+  const groupRecommendationLabels = (labels: string[]) => ({
+    shared: labels.filter((label) => !label.endsWith(' (home)') && !label.endsWith(' (away)')),
+    home: labels.filter((label) => label.endsWith(' (home)')),
+    away: labels.filter((label) => label.endsWith(' (away)')),
+  });
+
   return (
     <section
       aria-labelledby={headingId}
@@ -262,13 +268,35 @@ export function HeadToHeadTable({
                       </div>
                     </div>
                   </td>
-                  <td className="min-w-[200px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0">
-                    <div className="flex flex-col gap-1">
-                      {p.matched.map((label) => (
-                        <span key={label} className="font-semibold text-qualify">
-                          {recommendationLabel(label, p)}
-                        </span>
-                      ))}
+                  <td className="min-w-[220px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0">
+                    <div className="space-y-2">
+                      {(() => {
+                        const grouped = groupRecommendationLabels(p.matched);
+                        const sections = [
+                          { title: 'Shared by both teams', items: grouped.shared },
+                          { title: 'Home', items: grouped.home },
+                          { title: 'Away', items: grouped.away },
+                        ];
+                        return sections
+                          .filter((section) => section.items.length > 0)
+                          .map((section) => (
+                            <div
+                              key={section.title}
+                              className="rounded-lg border border-slate-200 bg-slate-50/80 p-2"
+                            >
+                              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                                {section.title}
+                              </p>
+                              <div className="mt-1 flex flex-col gap-1">
+                                {section.items.map((label) => (
+                                  <span key={label} className="font-semibold text-qualify">
+                                    {recommendationLabel(label, p)}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          ));
+                      })()}
                     </div>
                   </td>
                   <td className="min-w-[220px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0">

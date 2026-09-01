@@ -88,6 +88,14 @@ function HeadToHeadCard({
     );
   };
 
+  const groupedRecommendationLabels = (labels: string[]) => ({
+    shared: labels.filter((label) => !label.endsWith(' (home)') && !label.endsWith(' (away)')),
+    home: labels.filter((label) => label.endsWith(' (home)')),
+    away: labels.filter((label) => label.endsWith(' (away)')),
+  });
+
+  const recommendationGroups = groupedRecommendationLabels(pair.matched);
+
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
@@ -134,20 +142,30 @@ function HeadToHeadCard({
         </div>
       </div>
 
-      <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Shared recommendation
-        </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {pair.matched.map((label) => (
-            <span
-              key={label}
-              className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-qualify shadow-sm"
-            >
-              {recommendationLabel(label)}
-            </span>
+      <div className="mt-4 space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3">
+        {[
+          { title: 'Shared by both teams', items: recommendationGroups.shared },
+          { title: 'Home', items: recommendationGroups.home },
+          { title: 'Away', items: recommendationGroups.away },
+        ]
+          .filter((section) => section.items.length > 0)
+          .map((section) => (
+            <div key={section.title}>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                {section.title}
+              </p>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {section.items.map((label) => (
+                  <span
+                    key={label}
+                    className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-qualify shadow-sm"
+                  >
+                    {recommendationLabel(label)}
+                  </span>
+                ))}
+              </div>
+            </div>
           ))}
-        </div>
       </div>
 
       {nextRound && (
