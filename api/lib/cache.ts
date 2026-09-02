@@ -11,7 +11,7 @@ import {
   type ScanPayload,
   type TeamStatRow,
 } from '../../shared/types.js';
-import { aggregateMetric } from '../../shared/stats.js';
+import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 
 const CACHE_KEY = 'sport-advisor:scan-payload';
 const CACHE_VERSION_KEY = 'sport-advisor:cache-version';
@@ -628,6 +628,16 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
   const previousIds = new Set(
     selectedPreviousSeason?.scoreFT?.history.map((item) => item.fixtureId) ?? [],
   );
+  const currentMatchLog = [...logs.values()]
+    .filter((item) => currentIds.has(item.fixtureId))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const form = currentMatchLog.slice(0, 5).map((item) => {
+    const teamIsHome = normalizeTeamName(item.homeTeam) === normalizeTeamName(preferred.teamName);
+    return outcomeFor(
+      teamIsHome ? item.homeGoals : item.awayGoals,
+      teamIsHome ? item.awayGoals : item.homeGoals,
+    );
+  });
   return {
     ...secondary,
     ...preferred,
@@ -640,7 +650,12 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
         : undefined,
     seasonMatchesPlayed: currentIds.size,
     previousSeasonMatchesPlayed: previousIds.size || undefined,
-    form: preferred.form.length > 0 ? preferred.form : secondary.form,
+    form:
+      form.length > 0
+        ? form
+        : preferred.form.length > 0
+          ? preferred.form
+          : secondary.form,
     matchLog: sourceChanged
       ? preferred.matchLog
       : [...logs.values()].sort((a, b) => b.date.localeCompare(a.date)),

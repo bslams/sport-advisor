@@ -562,10 +562,6 @@ async function fetchSeasonEvents(
     lastRoundFetched = round;
     add(events);
 
-    // Once a round's fixtures haven't kicked off yet, later rounds are all
-    // further in the future too — nothing more to backfill from the past.
-    const allUpcoming = events.every((e) => eventIso(e) > now.toISOString());
-    if (allUpcoming) break;
   }
   if (consecutiveLimited >= MAX_CONSECUTIVE_LIMITED) {
     console.warn(
