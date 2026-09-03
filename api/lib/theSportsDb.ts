@@ -42,7 +42,7 @@ function providerRequestBudget(): number | null {
   return Number.isInteger(budget) && budget > 0 ? budget : null;
 }
 
-async function providerRequest(
+export async function providerRequest(
   url: string,
   init?: RequestInit,
 ): Promise<Response> {
@@ -414,7 +414,6 @@ async function fetchSeasonEvents(
         console.warn(`[thesportsdb] fetch failed ${url}`, err);
         return { events: null, limited: false };
       }
-    }
   };
   const getHtml = async (url: string): Promise<string | null> => {
     try {
@@ -429,7 +428,6 @@ async function fetchSeasonEvents(
         console.warn(`[thesportsdb] schedule page fetch failed ${url}`, err);
         return null;
       }
-    }
   };
 
   // A premium V2 key can return the complete season in one request. Free V1
