@@ -233,7 +233,9 @@ const DAILY_SUPPLEMENT_DAYS_BY_LEAGUE: Record<string, number> = {
   5071: 7, // UEFA Europa Conference League
   4668: 7, // Saudi Pro League — round feeds can lag completed scores
   4406: 7, // Argentina Liga Profesional — round feeds can lag completed scores
+  5281: 7, // Leagues Cup — round feeds can omit recently completed knockouts
 };
+const RECENT_RESULT_RECHECK_DAYS = 2;
 const UEFA_SCHEDULE_SLUGS: Record<string, string> = {
   4480: 'uefa-champions-league',
   4481: 'uefa-europa-league',
@@ -405,7 +407,18 @@ async function fetchSeasonEvents(
   // Some free feeds need day-level supplementation because the round endpoint
   // can lag recently completed scores. Fill the recent and upcoming window by
   // day for the configured leagues.
-  const dailySupplementDays = DAILY_SUPPLEMENT_DAYS_BY_LEAGUE[tsdbLeagueId];
+  const configuredDailySupplementDays = DAILY_SUPPLEMENT_DAYS_BY_LEAGUE[tsdbLeagueId];
+  // Use a wider window only while bootstrapping a league cache. Once the
+  // historical event cache exists, refresh only the recent window because
+  // completed older fixtures are already retained locally.
+  const dailySupplementDays =
+    configuredDailySupplementDays === undefined
+      ? undefined
+      : cacheMatchesSeason
+        ? RECENT_RESULT_RECHECK_DAYS
+        : tsdbLeagueId === '5281'
+          ? Math.max(configuredDailySupplementDays, 40)
+          : configuredDailySupplementDays;
   if (apiKey() === '123' && dailySupplementDays !== undefined) {
     const firstDay = new Date(now);
     firstDay.setUTCHours(0, 0, 0, 0);
@@ -413,7 +426,10 @@ async function fetchSeasonEvents(
     const lastDay = new Date(firstDay);
     lastDay.setUTCDate(lastDay.getUTCDate() + dailySupplementDays + 7);
 
-    for (const day = new Date(firstDay); day <= lastDay; day.setUTCDate(day.getUTCDate() + 1)) {
+    // Fetch newest dates first so a rate-limited refresh still has the best
+    // chance of capturing recently completed knockout fixtures.
+    for (const day = new Date(lastDay); day >= firstDay; day.setUTCDate(day.getUTCDate() - 1)) {
+      await new Promise((r) => setTimeout(r, 1200));
       const date = day.toISOString().slice(0, 10);
       const result = await getEvents(
         `${base()}/eventsday.php?d=${date}&l=${tsdbLeagueId}`,
@@ -492,22 +508,44 @@ async function fetchSeasonEvents(
   // Backfill full match history round-by-round — this is what actually
   // rescues leagues (e.g. MLS) where the whole-season cap above leaves teams
   // with almost no real history. If we already have a cached backfill, only
-  // resume from the last round we fetched (re-checking it in case more
-  // fixtures were added since) instead of starting over from round 1.
-  const roundValues = ROUND_VALUES_BY_LEAGUE[tsdbLeagueId] ?? STANDARD_ROUNDS;
-  const cachedRoundIndex = cacheMatchesSeason
-    ? roundValues.indexOf(cached!.lastRoundFetched)
-    : -1;
-  // UEFA's round 400 is revisited on every refresh so newly-added qualifying
-  // fixtures are picked up even when an older cache recorded a later phase.
-  let roundIndex = ROUND_VALUES_BY_LEAGUE[tsdbLeagueId]
-    ? 0
-    : cachedRoundIndex >= 0
-      ? cachedRoundIndex
-      : 0;
+  // fetch the gap before the next known upcoming round instead of starting
+  // over from round 1.
+  const isUefaRoundLeague = Boolean(ROUND_VALUES_BY_LEAGUE[tsdbLeagueId]);
+  const roundValues = isUefaRoundLeague ? STANDARD_ROUNDS : ROUND_VALUES_BY_LEAGUE[tsdbLeagueId] ?? STANDARD_ROUNDS;
+  const cachedNormalRounds = cacheMatchesSeason
+    ? ((cached!.events as TsdbEvent[]) ?? [])
+        .map((event) => Number(event.intRound))
+        .filter((round) => Number.isInteger(round) && round >= 1 && round <= MAX_ROUNDS)
+    : [];
+  const cachedRoundIndex =
+    cachedNormalRounds.length > 0
+      ? roundValues.indexOf(Math.max(...cachedNormalRounds))
+      : -1;
+  // UEFA qualification is stored in round 400. Recheck only that special
+  // round every refresh, then use normal Redis round-gap fetching for rounds
+  // 1–40.
+  let roundIndex = cachedRoundIndex >= 0 ? cachedRoundIndex + 1 : 0;
   // Argentina reuses round numbers for each tournament in the same provider
   // season. Recheck from round 1 so a newly-started tournament is discovered.
   if (tsdbLeagueId === '4406') roundIndex = 0;
+  const upcomingRounds = [...byId.values()]
+    .filter((event) => !isFinished(event) && event.intRound !== null)
+    .map((event) => Number(event.intRound))
+    .filter((round) => Number.isInteger(round) && round > 0);
+  const nextKnownRound = upcomingRounds.length > 0
+    ? Math.min(...upcomingRounds)
+    : undefined;
+  const roundStopIndex =
+    cacheMatchesSeason &&
+    nextKnownRound !== undefined
+      ? Math.min(
+          roundValues.length,
+          Math.max(
+            roundIndex,
+            roundValues.findIndex((round) => round >= nextKnownRound),
+          ),
+        )
+      : roundValues.length;
   let lastRoundFetched = roundIndex > 0 ? roundValues[roundIndex - 1] : 0;
   let consecutiveEmpty = 0;
   let consecutiveLimited = 0;
@@ -517,8 +555,34 @@ async function fetchSeasonEvents(
   // and move on to the next one with whatever we already have. The next
   // scheduled refresh will resume via the persisted cache above.
   const MAX_CONSECUTIVE_LIMITED = 3;
+  if (isUefaRoundLeague) {
+    const qualificationRound = 400;
+    let qualificationLimited = false;
+    for (const candidate of [
+      seasonStr,
+      ...tsdbSeasons(season).filter((value) => value !== seasonStr),
+    ]) {
+      const result = await getEvents(
+        `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${qualificationRound}&s=${candidate}`,
+      );
+      if (result.limited) {
+        qualificationLimited = true;
+        break;
+      }
+      if (result.events && result.events.length > 0) {
+        seasonStr = candidate;
+        add(result.events);
+        break;
+      }
+    }
+    if (qualificationLimited) {
+      console.warn(
+        `[thesportsdb] qualification round 400 rate-limited for ${tsdbLeagueId}`,
+      );
+    }
+  }
   while (
-    roundIndex < roundValues.length &&
+    roundIndex < roundStopIndex &&
     consecutiveEmpty < 2 &&
     consecutiveLimited < MAX_CONSECUTIVE_LIMITED
   ) {
@@ -1098,9 +1162,16 @@ export async function buildPayloadFromTheSportsDb(
   const matches: NormalizedMatch[] = [];
   const upcomingMatches: NormalizedMatch[] = [];
 
-  const entries = Object.entries(TSDB_LEAGUE_IDS).filter(
-    ([leagueIdStr]) => !onlyLeagueIds || onlyLeagueIds.includes(Number(leagueIdStr)),
-  );
+  const entries = Object.entries(TSDB_LEAGUE_IDS)
+    .filter(
+      ([leagueIdStr]) =>
+        !onlyLeagueIds || onlyLeagueIds.includes(Number(leagueIdStr)),
+    )
+    .sort(([a], [b]) => {
+      const aIsUefa = a === '2' || a === '3' || a === '848';
+      const bIsUefa = b === '2' || b === '3' || b === '848';
+      return Number(aIsUefa) - Number(bIsUefa);
+    });
 
   let first = true;
   for (const [leagueIdStr, tsdbId] of entries) {
@@ -1113,13 +1184,23 @@ export async function buildPayloadFromTheSportsDb(
     const league = leagueById(leagueId);
     if (!league) continue;
 
+    const leagueStartedAt = Date.now();
+    console.info(
+      `[thesportsdb] starting league ${league.name} (${leagueId}, provider ${tsdbId})`,
+    );
     const events = await fetchSeasonEvents(
       tsdbId,
       season,
       now,
       cachedPreviousLeagues?.has(leagueId),
     );
-    if (events.length === 0) continue;
+    if (events.length === 0) {
+      console.info(
+        `[thesportsdb] completed league ${league.name} (${leagueId}): no events ` +
+          `(${Date.now() - leagueStartedAt}ms)`,
+      );
+      continue;
+    }
     const competitionStart = latestCompetitionStart(tsdbId, events, now);
 
     interface TeamAgg {
@@ -1350,6 +1431,11 @@ export async function buildPayloadFromTheSportsDb(
               : Number(ev.intHomeScore) - Number(ev.intHomeScoreHT),
           });
         }
+        console.info(
+          `[thesportsdb] completed league ${league.name} (${leagueId}): ` +
+            `${events.length} events, ${rows.filter((row) => row.leagueId === leagueId).length} rows ` +
+            `(${Date.now() - leagueStartedAt}ms)`,
+        );
       }
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
