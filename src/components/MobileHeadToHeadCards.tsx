@@ -149,7 +149,7 @@ function HeadToHeadCard({
         </div>
       </div>
 
-      <div className="mt-4 space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3">
+      <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-transparent p-3">
         {[
           { title: 'Shared by both teams', items: recommendationGroups.shared },
           { title: 'Home', items: recommendationGroups.home },
@@ -302,16 +302,16 @@ export function MobileHeadToHeadCards({
       ? {
           container: 'border-violet-200 bg-violet-50/70',
           divider: 'border-violet-200',
-          title: 'text-violet-950',
+          title: 'text-sky-950',
           button:
-            'border-violet-300 text-violet-800 hover:bg-violet-100',
+            'border-sky-300 text-sky-800 hover:bg-sky-100',
         }
       : {
           container: 'border-emerald-200 bg-emerald-50/70',
           divider: 'border-emerald-200',
-          title: 'text-emerald-950',
+          title: 'text-sky-950',
           button:
-            'border-emerald-300 text-emerald-800 hover:bg-emerald-100',
+            'border-sky-300 text-sky-800 hover:bg-sky-100',
         };
 
   return (
@@ -324,7 +324,7 @@ export function MobileHeadToHeadCards({
         onClick={() => setShowCards((visible) => !visible)}
         aria-controls={cardsId}
         aria-expanded={showCards}
-        className={`flex w-full cursor-pointer items-center justify-between gap-3 border-b p-4 text-left hover:bg-white/30 focus:outline-none focus:ring-2 focus:ring-inset ${headerClasses.divider}`}
+        className={`flex w-full cursor-pointer items-center justify-between gap-3 border-b border-sky-200 bg-sky-50/70 p-4 text-left hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-inset ${headerClasses.divider}`}
       >
         <span className="min-w-0">
           <span
@@ -336,7 +336,7 @@ export function MobileHeadToHeadCards({
             Head to head: shared recommendations
             {scope === 'season' ? ' (full current season)' : ''}
           </span>
-          <span className="mt-1 block text-xs leading-5 text-slate-600">
+          <span className="mt-1 block text-xs leading-5 text-slate-500">
             {scope === 'season'
               ? 'Fixtures where both teams qualify for the same metric using all current-season matches.'
               : 'Fixtures where both opposing teams independently qualify for the same metric.'}

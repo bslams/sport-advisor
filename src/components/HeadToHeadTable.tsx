@@ -161,7 +161,7 @@ export function HeadToHeadTable({
           onClick={() => setShowTable((visible) => !visible)}
           aria-controls={`${headingId}-content`}
           aria-expanded={showTable}
-          className="shrink-0 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-sm font-medium text-sky-700 hover:bg-sky-100"
+          className="shrink-0 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700"
         >
           {showTable
             ? scope === 'season'
@@ -223,7 +223,7 @@ export function HeadToHeadTable({
               const flagCode = countryFlagCode(leagueById(p.leagueId)?.country ?? '');
               const nextRound = formatRound(p.home.nextFixture?.round);
               return (
-                <tr key={p.fixtureId} className="hover:bg-slate-50">
+                <tr key={p.fixtureId}>
                   <td className="px-4 py-3 align-top text-slate-600 whitespace-nowrap border-l border-slate-100 first:border-l-0">
                     {p.leagueName}
                     {flagCode && (
@@ -289,7 +289,7 @@ export function HeadToHeadTable({
                           .map((section) => (
                             <div
                               key={section.title}
-                              className="rounded-lg border border-slate-200 bg-slate-50/80 p-2"
+                              className="rounded-lg border border-slate-200 bg-transparent p-2"
                             >
                               <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                                 {section.title}

@@ -10,6 +10,7 @@ body,
 
 body {
   @apply bg-slate-50 text-slate-900 antialiased;
+  color-scheme: dark;
 }
 
 .mobile-app-shell {
@@ -27,4 +28,112 @@ body {
     padding-right: max(1.5rem, env(safe-area-inset-right));
     padding-left: max(1.5rem, env(safe-area-inset-left));
   }
+}
+
+/* Shared dark theme overrides for both responsive app surfaces. */
+body {
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.bg-white {
+  background-color: #111827 !important;
+}
+
+.bg-slate-50 {
+  background-color: #0f172a !important;
+}
+
+.bg-slate-100 {
+  background-color: #1e293b !important;
+}
+
+.bg-slate-200 {
+  background-color: #334155 !important;
+}
+
+.bg-sky-50\/70 {
+  background-color: rgb(14 116 144 / 0.2) !important;
+}
+
+.bg-emerald-50 {
+  background-color: rgb(6 78 59 / 0.35) !important;
+}
+
+.bg-red-50 {
+  background-color: rgb(127 29 29 / 0.35) !important;
+}
+
+.border-slate-100 {
+  border-color: #334155 !important;
+}
+
+.border-slate-200,
+.border-slate-300 {
+  border-color: #475569 !important;
+}
+
+.border-sky-200,
+.border-sky-300 {
+  border-color: #0e7490 !important;
+}
+
+.border-emerald-300 {
+  border-color: #10b981 !important;
+}
+
+.border-red-200 {
+  border-color: #f87171 !important;
+}
+
+.text-slate-400,
+.text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+.text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+.text-slate-700 {
+  color: #e2e8f0 !important;
+}
+
+.text-slate-800,
+.text-slate-900 {
+  color: #f1f5f9 !important;
+}
+
+.text-sky-800,
+.text-sky-950 {
+  color: #a5f3fc !important;
+}
+
+.text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+
+.text-red-700 {
+  color: #fca5a5 !important;
+}
+
+input,
+select,
+textarea {
+  color: #e2e8f0;
+  background-color: #1e293b;
+  border-color: #475569;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #94a3b8;
+}
+
+button:hover {
+  filter: brightness(1.15);
+}
+
+table {
+  color: #e2e8f0;
 }

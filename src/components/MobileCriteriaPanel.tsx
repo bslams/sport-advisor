@@ -56,18 +56,18 @@ export function MobileCriteriaPanel({
         onClick={() => setShowFilters((visible) => !visible)}
         aria-controls="mobile-scan-filters-content"
         aria-expanded={showFilters}
-        className="flex w-full cursor-pointer items-center justify-between gap-3 bg-amber-50/70 p-4 text-left hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-amber-300"
+        className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-sky-200 bg-sky-50/70 p-4 text-left hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-300"
       >
         <span className="min-w-0">
           <span
             id="mobile-scan-filters"
             role="heading"
             aria-level={2}
-            className="block font-semibold text-amber-950"
+            className="block font-semibold text-sky-950"
           >
             Scan filters
           </span>
-          <span className="mt-1 block text-xs leading-5 text-slate-600">
+          <span className="mt-1 block text-xs leading-5 text-slate-500">
             Find teams that meet at least one enabled condition.
           </span>
         </span>
@@ -75,7 +75,7 @@ export function MobileCriteriaPanel({
           <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
             {active ? `${resultCount} teams` : 'Set criteria'}
           </span>
-          <span className="min-h-11 rounded-xl border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800">
+          <span className="min-h-11 rounded-xl border border-sky-300 px-3 py-2 text-xs font-semibold text-sky-800">
             {showFilters ? 'Hide' : 'Show'}
           </span>
         </span>

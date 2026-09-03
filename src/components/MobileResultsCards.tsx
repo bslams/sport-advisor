@@ -306,7 +306,7 @@ function ResultsCard({
               return (
                 <div
                   key={key}
-                  className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2"
+                  className="rounded-xl border border-slate-200 bg-transparent px-3 py-2"
                 >
                   <p className="break-words text-sm font-semibold text-qualify">
                     {displayMetricLabel(key)}

@@ -76,7 +76,7 @@ export function ResultsTable({ rows, criteria }: Props) {
     <button
       type="button"
       onClick={() => toggleSort(col)}
-      className="flex items-center gap-1 font-semibold hover:text-emerald-700"
+      className="flex items-center gap-1 font-semibold"
       title={`Sort by ${label}`}
     >
       {label}
@@ -92,7 +92,7 @@ export function ResultsTable({ rows, criteria }: Props) {
         <button
           type="button"
           onClick={() => setShowTable((v) => !v)}
-          className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-100"
+          className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700"
         >
           {showTable ? 'Hide Search results' : 'Show Search results'}
         </button>
@@ -106,28 +106,28 @@ export function ResultsTable({ rows, criteria }: Props) {
             <th
               rowSpan={2}
               style={{ position: 'sticky', left: 0, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-              className="z-30 w-[220px] min-w-[220px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
+              className="z-30 w-[220px] min-w-[220px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100"
             >
               <SortHeader col="team" label="Team" />
             </th>
             <th
               rowSpan={2}
               style={{ position: 'sticky', left: 220, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-              className="z-30 w-[180px] min-w-[180px] px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
+              className="z-30 w-[180px] min-w-[180px] px-3 py-2 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0 bg-slate-100"
             >
               <SortHeader col="next" label="Next match" />
             </th>
             <th
               rowSpan={2}
               style={{ position: 'sticky', left: 400, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-              className="z-30 w-[240px] min-w-[240px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
+              className="z-30 w-[240px] min-w-[240px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100"
             >
               <SortHeader col="recommend" label={<>Recommend<br />(Latest/Season)</>} />
             </th>
             <th
               rowSpan={2}
               style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-              className="z-30 w-[420px] min-w-[420px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100 hover:bg-slate-200"
+              className="z-30 w-[420px] min-w-[420px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100"
             >
               Head to head result
             </th>
@@ -201,7 +201,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               DISPLAY_METRIC_KEYS.forEach((k) => {
                 if (!groupedKeys.has(k)) {
                   elems.push(
-                    <th key={`group-${k}`} rowSpan={2} className="px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
+                    <th key={`group-${k}`} rowSpan={2} className="px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0">
                       {COMBINED_METRIC_KEYS.includes(k as CombinedMetricKey) ? (
                         <SortHeader col={k} label={displayMetricLabel(k)} />
                       ) : (
@@ -246,7 +246,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               ];
               if (!grouped.includes(k)) return null;
               return (
-                <th key={k} className="min-w-[100px] px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0 hover:bg-slate-200">
+                <th key={k} className="min-w-[100px] px-2 py-2 font-semibold border-l border-slate-100 first:border-l-0">
                   <SortHeader col={k} label={displayMetricLabel(k)} />
                 </th>
               );
@@ -324,11 +324,11 @@ export function ResultsTable({ rows, criteria }: Props) {
             return (
             <tr
               key={`${r.leagueId}-${r.teamId}-${r.nextFixture?.phase ?? 'main'}`}
-              className="group border-t border-slate-100 hover:bg-slate-50"
+              className="border-t border-slate-100"
             >
               <td
                 style={{ position: 'sticky', left: 0, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-                className="z-10 w-[220px] min-w-[220px] bg-white px-3 py-2 align-top font-medium group-hover:bg-slate-50"
+                className="z-10 w-[220px] min-w-[220px] bg-white px-3 py-2 align-top font-medium"
               >
                 <div className="flex flex-col gap-0.5">
                   <span>{formatTeamWithRank(r.teamName, r.teamRank)}</span>
@@ -362,7 +362,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               </td>
               <td
                 style={{ position: 'sticky', left: 220, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-                className="z-10 w-[180px] min-w-[180px] px-3 py-2 align-top bg-white group-hover:bg-slate-50"
+                className="z-10 w-[180px] min-w-[180px] px-3 py-2 align-top bg-white"
               >
                 {r.nextFixture ? (
                   <div className="flex flex-col leading-tight">
@@ -393,7 +393,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               </td>
               <td
                 style={{ position: 'sticky', left: 400, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-                className="z-10 w-[240px] min-w-[240px] px-3 py-2 align-top bg-white group-hover:bg-slate-50"
+                className="z-10 w-[240px] min-w-[240px] px-3 py-2 align-top bg-white"
               >
                 {(() => {
                   const recommended = recommendedDisplayMetrics(r, criteria).map((k) => {
@@ -428,7 +428,7 @@ export function ResultsTable({ rows, criteria }: Props) {
               </td>
               <td
                 style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-                className="z-10 w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0 group-hover:bg-slate-50"
+                className="z-10 w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
               >
                 {(() => {
                   const meetings = previousMeetingsForRow(r);
