@@ -32,6 +32,80 @@ function apiKey(): string {
   return process.env.THESPORTSDB_KEY?.trim() || '123';
 }
 const base = () => `https://www.thesportsdb.com/api/v1/json/${apiKey()}`;
+const RATE_LIMIT_WAIT_MS = 61_000;
+let providerRequestCount = 0;
+
+function providerRequestBudget(): number | null {
+  const raw = process.env.THESPORTSDB_MAX_REQUESTS?.trim();
+  if (!raw) return null;
+  const budget = Number(raw);
+  return Number.isInteger(budget) && budget > 0 ? budget : null;
+}
+
+async function providerRequest(
+  url: string,
+  init?: RequestInit,
+): Promise<Response> {
+  const startedAt = Date.now();
+  const budget = providerRequestBudget();
+  if (budget !== null && providerRequestCount >= budget) {
+    console.warn(
+      `[thesportsdb] request budget reached (${budget}); stopping before ${url}`,
+    );
+    return new Response(null, { status: 429, statusText: 'Request budget reached' });
+  }
+  providerRequestCount += 1;
+  try {
+    const response = await fetchWithRateLimit(url, init);
+    console.info(
+      `[thesportsdb] request ${response.status} ${url} (${Date.now() - startedAt}ms)`,
+    );
+    if (response.status === 429 || response.status === 403) {
+      console.warn(
+        '[thesportsdb] rate limited; waiting 61s before the next request',
+      );
+      await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_WAIT_MS));
+    }
+    return response;
+  } catch (err) {
+    console.warn(
+      `[thesportsdb] request failed ${url} (${Date.now() - startedAt}ms)`,
+      err,
+    );
+    throw err;
+  }
+}
+
+function v2ApiKey(): string | null {
+  const key =
+    process.env.THESPORTSDB_V2_KEY?.trim() ||
+    (apiKey() !== '123' ? apiKey() : '');
+  return key && key !== '123' ? key : null;
+}
+
+async function fetchFullLeagueSeason(
+  tsdbLeagueId: string,
+  seasonString: string,
+): Promise<TsdbEvent[] | null> {
+  const key = v2ApiKey();
+  if (!key) return null;
+
+  const response = await providerRequest(
+    `https://www.thesportsdb.com/api/v2/json/schedule/league/${tsdbLeagueId}/${seasonString}`,
+    { headers: { 'X-API-KEY': key } },
+  );
+  if (!response.ok) {
+    console.warn(
+      `[thesportsdb] full league schedule ${tsdbLeagueId}/${seasonString} → ${response.status}`,
+    );
+    return null;
+  }
+
+  const body = (await response.json()) as
+    | { schedule?: TsdbEvent[] | null; events?: TsdbEvent[] | null }
+    | TsdbEvent[];
+  return Array.isArray(body) ? body : body.schedule ?? body.events ?? null;
+}
 
 // API-Football league id → TheSportsDB league id (idLeague from all_leagues.php).
 // IDs verified live against the API (Aug 2026).
@@ -152,7 +226,7 @@ async function fetchLeagueTable(
   for (const seasonValue of tsdbSeasons(season)) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const res = await fetchWithRateLimit(
+        const res = await providerRequest(
           `${base()}/lookuptable.php?l=${tsdbLeagueId}&s=${seasonValue}`,
         );
         if (res.status === 429 || res.status === 403) {
@@ -324,14 +398,11 @@ async function fetchSeasonEvents(
   // the same public test key, not just our own request pace. A naive
   // "treat any failed fetch as no data" turns a transient rate-limit into a
   // silent, permanent loss of an entire league's rows (this happened to J1 /
-  // K League in production). So: distinguish "rate limited — retry" from
-  // "request genuinely returned zero events" and retry the former with
-  // backoff instead of giving up.
-  const RATE_LIMIT_RETRIES = 2;
+  // K League in production). Rate-limited URLs are skipped once per run;
+  // providerRequest waits before the caller sends any subsequent request.
   const getEvents = async (url: string): Promise<{ events: TsdbEvent[] | null; limited: boolean }> => {
-    for (let attempt = 0; attempt <= RATE_LIMIT_RETRIES; attempt++) {
-      try {
-        const res = await fetchWithRateLimit(url);
+    try {
+        const res = await providerRequest(url);
         if (res.status === 429 || res.status === 403) {
           console.warn(`[thesportsdb] rate limited (${res.status}); skipping target league request: ${url}`);
           return { events: null, limited: true };
@@ -340,22 +411,14 @@ async function fetchSeasonEvents(
         const json = (await res.json()) as { events?: TsdbEvent[] | null };
         return { events: json.events ?? null, limited: false };
       } catch (err) {
-        if (attempt < RATE_LIMIT_RETRIES) {
-          const backoffMs = 2000 * Math.pow(2, attempt);
-          console.warn(`[thesportsdb] fetch error, retrying in ${backoffMs}ms: ${url}`, err);
-          await new Promise((r) => setTimeout(r, backoffMs));
-          continue;
-        }
         console.warn(`[thesportsdb] fetch failed ${url}`, err);
         return { events: null, limited: false };
       }
     }
-    return { events: null, limited: false };
   };
   const getHtml = async (url: string): Promise<string | null> => {
-    for (let attempt = 0; attempt <= RATE_LIMIT_RETRIES; attempt++) {
-      try {
-        const res = await fetchWithRateLimit(url);
+    try {
+        const res = await providerRequest(url);
         if (res.status === 429 || res.status === 403) {
           console.warn(`[thesportsdb] schedule page rate limited (${res.status}); skipping target league request: ${url}`);
           return null;
@@ -363,34 +426,44 @@ async function fetchSeasonEvents(
         if (!res.ok) return null;
         return await res.text();
       } catch (err) {
-        if (attempt < RATE_LIMIT_RETRIES) {
-          const backoffMs = 2000 * Math.pow(2, attempt);
-          console.warn(`[thesportsdb] schedule page fetch error, retrying in ${backoffMs}ms: ${url}`, err);
-          await new Promise((r) => setTimeout(r, backoffMs));
-          continue;
-        }
         console.warn(`[thesportsdb] schedule page fetch failed ${url}`, err);
         return null;
       }
     }
-    return null;
   };
 
-  // Full-season history (best on a paid key; capped on free). Skip if we
-  // already have a cached backfill for this league+season — the cached
-  // round-pagination data is far more complete than this capped endpoint.
+  // A premium V2 key can return the complete season in one request. Free V1
+  // eventsseason responses are capped, so cached leagues continue incrementally.
   let seasonStr = cacheMatchesSeason ? cached!.seasonStr : `${season}`;
+  let fullSeasonScheduleLoaded = false;
   if (!cacheMatchesSeason) {
-    for (const s of tsdbSeasons(season)) {
-      const result = await getEvents(`${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${s}`);
-      const { events } = result;
-      if (result.limited) {
-        break;
+    if (v2ApiKey()) {
+      for (const s of tsdbSeasons(season)) {
+        const events = await fetchFullLeagueSeason(tsdbLeagueId, s);
+        if (events && events.length > 0) {
+          add(events);
+          seasonStr = s;
+          fullSeasonScheduleLoaded = true;
+          console.info(
+            `[thesportsdb] full league schedule ${tsdbLeagueId}/${s}: ` +
+              `${events.length} events (V2 bootstrap)`,
+          );
+          break;
+        }
       }
-      if (events && events.length) {
-        add(events);
-        seasonStr = s; // remember which format actually has data, for round pagination
-        break; // first season format that returns data wins
+    }
+    if (!fullSeasonScheduleLoaded) {
+      for (const s of tsdbSeasons(season)) {
+        const result = await getEvents(`${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${s}`);
+        const { events } = result;
+        if (result.limited) {
+          break;
+        }
+        if (events && events.length) {
+          add(events);
+          seasonStr = s; // remember which format actually has data, for round pagination
+          break; // first season format that returns data wins
+        }
       }
     }
   }
@@ -437,9 +510,9 @@ async function fetchSeasonEvents(
       add(result.events);
       if (result.limited) {
         console.warn(
-          `[thesportsdb] stopping daily supplementation for ${tsdbLeagueId} after rate limiting`,
+          `[thesportsdb] continuing daily supplementation for ${tsdbLeagueId} after rate limiting`,
         );
-        break;
+        continue;
       }
     }
   }
@@ -567,7 +640,7 @@ async function fetchSeasonEvents(
       );
       if (result.limited) {
         qualificationLimited = true;
-        break;
+        continue;
       }
       if (result.events && result.events.length > 0) {
         seasonStr = candidate;
@@ -580,6 +653,9 @@ async function fetchSeasonEvents(
         `[thesportsdb] qualification round 400 rate-limited for ${tsdbLeagueId}`,
       );
     }
+  }
+  if (fullSeasonScheduleLoaded) {
+    roundIndex = roundStopIndex;
   }
   while (
     roundIndex < roundStopIndex &&
@@ -1152,6 +1228,7 @@ export async function buildPayloadFromTheSportsDb(
   onlyLeagueIds?: number[],
   cachedPreviousLeagues?: Set<number>,
 ): Promise<ScanPayload> {
+  providerRequestCount = 0;
   const season = currentSeason(now);
   const fromIso = now.toISOString();
   const toDate = new Date(now);
@@ -1431,11 +1508,6 @@ export async function buildPayloadFromTheSportsDb(
               : Number(ev.intHomeScore) - Number(ev.intHomeScoreHT),
           });
         }
-        console.info(
-          `[thesportsdb] completed league ${league.name} (${leagueId}): ` +
-            `${events.length} events, ${rows.filter((row) => row.leagueId === leagueId).length} rows ` +
-            `(${Date.now() - leagueStartedAt}ms)`,
-        );
       }
 
       const implied = impliedForTeam(oddsMap, t.next, t.name);
@@ -1491,6 +1563,11 @@ export async function buildPayloadFromTheSportsDb(
         },
       });
     }
+    console.info(
+      `[thesportsdb] completed league ${league.name} (${leagueId}): ` +
+        `${events.length} events, ${rows.filter((row) => row.leagueId === leagueId).length} rows ` +
+        `(${Date.now() - leagueStartedAt}ms)`,
+    );
   }
 
   return {
