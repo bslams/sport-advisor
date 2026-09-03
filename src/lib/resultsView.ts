@@ -179,13 +179,30 @@ function searchableText(...values: Array<string | number | undefined | null>): s
   return values
     .filter((value) => value !== undefined && value !== null)
     .join(' ')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+}
+
+function normalizeSearchQuery(value: string): string {
+  return searchableText(value);
+}
+
+function teamSearchAliases(teamName: string): string[] {
+  const normalized = teamName
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  if (normalized === 'america') return ['club america'];
+  if (normalized === 'monterrey') return ['montarrey'];
+  return [];
 }
 
 function resultTeamSearchText(row: TeamStatRow): string {
   return searchableText(
     formatTeamWithRank(row.teamName, row.teamRank),
     row.teamName,
+    ...teamSearchAliases(row.teamName),
     row.teamRank,
     row.leagueName,
     leagueById(row.leagueId)?.country,
@@ -200,6 +217,7 @@ function resultNextMatchSearchText(row: TeamStatRow): string {
   return searchableText(
     `vs ${formatTeamWithRank(fixture.opponent, fixture.opponentRank)}`,
     fixture.opponent,
+    ...teamSearchAliases(fixture.opponent),
     fixture.opponentRank,
     fixture.home ? 'home' : 'away',
     formatFixtureDate(fixture.date),
@@ -283,26 +301,26 @@ export function filterAndSortResults(
   const result = rows.filter((row) => {
     if (
       filters.team &&
-      !resultTeamSearchText(row).includes(filters.team.toLowerCase())
+      !resultTeamSearchText(row).includes(normalizeSearchQuery(filters.team))
     ) {
       return false;
     }
     if (filters.next) {
-      if (!resultNextMatchSearchText(row).includes(filters.next.toLowerCase())) {
+      if (!resultNextMatchSearchText(row).includes(normalizeSearchQuery(filters.next))) {
         return false;
       }
     }
     if (
       filters.recommend &&
       !resultRecommendationSearchText(row, criteria).includes(
-        filters.recommend.toLowerCase(),
+        normalizeSearchQuery(filters.recommend),
       )
     ) {
       return false;
     }
     if (
       filters.h2h &&
-      !resultHeadToHeadSearchText(row).includes(filters.h2h.toLowerCase())
+      !resultHeadToHeadSearchText(row).includes(normalizeSearchQuery(filters.h2h))
     ) {
       return false;
     }
