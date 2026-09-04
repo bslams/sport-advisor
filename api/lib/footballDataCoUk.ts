@@ -24,6 +24,7 @@ import {
 } from '../../shared/types.js';
 import { fetchLeagueOdds } from './oddsApi.js';
 import { impliedForTeam } from './apiFootball.js';
+import { fetchWithRateLimit } from './rateLimit.js';
 
 const BASE = 'https://www.football-data.co.uk';
 
