@@ -489,9 +489,9 @@ export async function buildPayloadFromFootballDataCoUk(
       const home = teams.get(f.home);
       const away = teams.get(f.away);
       if (home && !home.next)
-        home.next = { fixtureId: f.id, date: f.dateIso, opponent: f.away, home: true, round };
+        home.next = { fixtureId: f.id, date: f.dateIso, opponent: f.away, home: true };
       if (away && !away.next)
-        away.next = { fixtureId: f.id, date: f.dateIso, opponent: f.home, home: false, round };
+        away.next = { fixtureId: f.id, date: f.dateIso, opponent: f.home, home: false };
     }
 
     const oddsMap = await fetchLeagueOdds(leagueId);

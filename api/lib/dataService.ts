@@ -88,12 +88,18 @@ function hasFreshLeagueData(
       sameLeague(row.leagueId, row.leagueName) &&
       row.nextFixture !== undefined,
   );
-  const hasHistory = (payload.matches ?? []).some(
-    (match) =>
-      sameLeague(match.leagueId) &&
-      match.season === season &&
-      match.status === 'finished',
-  );
+  const hasHistory =
+    (payload.matches ?? []).some(
+      (match) =>
+        sameLeague(match.leagueId) &&
+        match.season === season &&
+        match.status === 'finished',
+    ) ||
+    payload.rows.some(
+      (row) =>
+        sameLeague(row.leagueId, row.leagueName) &&
+        (row.matchLog ?? []).some((match) => match.season === season),
+    );
   return hasUpcoming && hasHistory;
 }
 
@@ -204,6 +210,9 @@ async function buildLive(
     );
 
     if (footballDataTargets.length > 0) {
+      console.info(
+        `[data] football-data targets: ${footballDataTargets.join(', ')}`,
+      );
       let payload: ScanPayload | null = null;
       try {
         payload = await buildPayloadFromFootballData(
@@ -243,6 +252,9 @@ async function buildLive(
     currentSeason(now),
   );
   if (fdcoukTargets.length > 0) {
+    console.info(
+      `[data] football-data.co.uk targets: ${fdcoukTargets.join(', ')}`,
+    );
     try {
       const fdcouk = await buildPayloadFromFootballDataCoUk(
         now,
@@ -268,6 +280,11 @@ async function buildLive(
     LEAGUE_IDS.filter((id) => hasFreshLeagueData(primary, id, currentSeason(now))),
   );
   const missingLeagues = LEAGUE_IDS.filter((id) => !coveredLeagues.has(id));
+  console.info(
+    missingLeagues.length > 0
+      ? `[data] TheSportsDB targets: ${missingLeagues.join(', ')}`
+      : '[data] TheSportsDB targets: none',
+  );
 
   if (missingLeagues.length > 0) {
     try {
