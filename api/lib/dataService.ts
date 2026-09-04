@@ -18,27 +18,16 @@ import { buildPayloadFromTheSportsDb } from './theSportsDb.js';
 import { ProviderRateLimitError } from './rateLimit.js';
 import {
   currentSeason,
-  isUefaLeague,
   leagueById,
   LEAGUE_IDS,
-  UEFA_LEAGUE_IDS,
 } from '../../shared/leagues.js';
-import type {
-  CompetitionPhase,
-  DataSource,
-  ScanPayload,
-  TeamStatRow,
-} from '../../shared/types.js';
+import type { DataSource, ScanPayload } from '../../shared/types.js';
 
 function tagPayloadSource(payload: ScanPayload): ScanPayload {
   return {
     ...payload,
     rows: payload.rows.map((row) => ({ ...row, dataSource: payload.source })),
   };
-}
-
-function rowPhase(row: TeamStatRow): CompetitionPhase {
-  return row.nextFixture?.phase ?? 'main';
 }
 
 function normalizeLeagueName(name: string): string {
@@ -272,46 +261,28 @@ async function buildLive(
     }
   }
 
-  // TheSportsDB is always available (defaults to the public "123" key). Use it
-  // to fill leagues the primary source didn't cover, and also supplement UEFA
-  // qualification rows when a primary source only returned main-stage rows.
-  const primaryRows = primary?.rows ?? [];
+  // TheSportsDB is always available (defaults to the public "123" key), but
+  // only fetch leagues whose higher-priority data is missing either current
+  // season history or an upcoming fixture.
   const coveredLeagues = new Set(
     LEAGUE_IDS.filter((id) => hasFreshLeagueData(primary, id, currentSeason(now))),
   );
   const missingLeagues = LEAGUE_IDS.filter((id) => !coveredLeagues.has(id));
-  const missingUefaQualification = UEFA_LEAGUE_IDS.filter(
-    (id) =>
-      !primaryRows.some(
-        (row) => row.leagueId === id && rowPhase(row) === 'qualification',
-      ),
-  );
-  const backupLeagueIds = [...new Set([...missingLeagues, ...missingUefaQualification])];
 
-  if (backupLeagueIds.length > 0) {
+  if (missingLeagues.length > 0) {
     try {
       const backup = await buildPayloadFromTheSportsDb(
         now,
-        backupLeagueIds,
+        missingLeagues,
         cachedPreviousLeagues.thesportsdb,
       );
       if (backup.rows.length > 0) {
         if (!primary) return tagPayloadSource(backup);
         const taggedBackup = tagPayloadSource(backup);
         console.warn(
-          `[data] TheSportsDB filled ${backup.rows.length} rows for ${backupLeagueIds.length} missing league/phase target(s)`,
+          `[data] TheSportsDB filled ${backup.rows.length} rows for ${missingLeagues.length} missing league(s)`,
         );
-        const backupRows = taggedBackup.rows.filter((row) => {
-          // If the primary source already covers a UEFA league, retain only
-          // TheSportsDB's qualification rows; main-stage rows stay primary.
-          if (!isUefaLeague(row.leagueId)) return true;
-          if (!coveredLeagues.has(row.leagueId)) return true;
-          return rowPhase(row) === 'qualification';
-        });
-        return mergePayloads(primary, {
-          ...taggedBackup,
-          rows: backupRows,
-        });
+        return mergePayloads(primary, taggedBackup);
       }
     } catch (err) {
       console.error('[data] TheSportsDB backup failed', err);

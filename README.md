@@ -126,6 +126,7 @@ Copy `.env.example` → `.env` and fill in:
 | `THESPORTSDB_KEY` | TheSportsDB key for the free backup provider (defaults to `123`). Premium keys remove V1 response caps. |
 | `THESPORTSDB_V2_KEY` | Optional premium V2 key. Enables the full league-season schedule endpoint during empty-cache bootstrap; a premium `THESPORTSDB_KEY` is reused when this is unset. |
 | `THESPORTSDB_MAX_REQUESTS` | Optional per-process TheSportsDB request cap; UEFA jobs default to 10. |
+| `THESPORTSDB_ROUND_REQUESTS_PER_LEAGUE` / `THESPORTSDB_H2H_ROUND_REQUESTS_PER_LEAGUE` | Optional per-run backfill limits (defaults 8 / 4); unfinished history resumes from Redis on the next run. |
 | `ODDS_API_KEY` | The Odds API key for market-implied Over/Under 2.5 (optional). |
 | `UPSTASH_REDIS_REST_URL` / `..._TOKEN` | Upstash Redis cache (falls back to in-memory). |
 | `GMAIL_USER` / `GMAIL_APP_PASSWORD` | Gmail sender (App Password, not login password). |

@@ -33,7 +33,10 @@ function apiKey(): string {
 }
 const base = () => `https://www.thesportsdb.com/api/v1/json/${apiKey()}`;
 const RATE_LIMIT_WAIT_MS = 61_000;
+const DEFAULT_ROUND_REQUESTS_PER_LEAGUE = 8;
+const DEFAULT_H2H_ROUND_REQUESTS_PER_LEAGUE = 4;
 let providerRequestCount = 0;
+let providerRateLimitTripped = false;
 
 function providerRequestBudget(): number | null {
   const raw = process.env.THESPORTSDB_MAX_REQUESTS?.trim();
@@ -42,12 +45,23 @@ function providerRequestBudget(): number | null {
   return Number.isInteger(budget) && budget > 0 ? budget : null;
 }
 
+function configuredPositiveInt(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
 export async function providerRequest(
   url: string,
   init?: RequestInit,
 ): Promise<Response> {
   const startedAt = Date.now();
   const budget = providerRequestBudget();
+  if (providerRateLimitTripped) {
+    return new Response(null, {
+      status: 429,
+      statusText: 'Provider cooldown active',
+    });
+  }
   if (budget !== null && providerRequestCount >= budget) {
     console.warn(
       `[thesportsdb] request budget reached (${budget}); stopping before ${url}`,
@@ -65,6 +79,10 @@ export async function providerRequest(
         '[thesportsdb] rate limited; waiting 61s before the next request',
       );
       await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_WAIT_MS));
+      // Do not spend another 61 seconds per league while the shared provider
+      // limit is still active. The current refresh keeps cached data and
+      // resumes on the next scheduled run.
+      providerRateLimitTripped = true;
     }
     return response;
   } catch (err) {
@@ -450,20 +468,9 @@ async function fetchSeasonEvents(
         }
       }
     }
-    if (!fullSeasonScheduleLoaded) {
-      for (const s of tsdbSeasons(season)) {
-        const result = await getEvents(`${base()}/eventsseason.php?id=${tsdbLeagueId}&s=${s}`);
-        const { events } = result;
-        if (result.limited) {
-          break;
-        }
-        if (events && events.length) {
-          add(events);
-          seasonStr = s; // remember which format actually has data, for round pagination
-          break; // first season format that returns data wins
-        }
-      }
-    }
+    // The free V1 eventsseason endpoint is capped at about 15 events and
+    // cannot bootstrap a complete league. Round pagination below is the
+    // reliable path, while premium V2 uses the full-season schedule above.
   }
 
   // Recent results + upcoming fixtures (free-tier friendly, fills gaps) —
@@ -583,14 +590,17 @@ async function fetchSeasonEvents(
   // over from round 1.
   const isUefaRoundLeague = Boolean(ROUND_VALUES_BY_LEAGUE[tsdbLeagueId]);
   const roundValues = isUefaRoundLeague ? STANDARD_ROUNDS : ROUND_VALUES_BY_LEAGUE[tsdbLeagueId] ?? STANDARD_ROUNDS;
-  const cachedNormalRounds = cacheMatchesSeason
+  // Use only finished cached events as the history cursor. Upcoming events
+  // can have a much higher round number and must not make us skip the gap.
+  const cachedHistoryRounds = cacheMatchesSeason
     ? ((cached!.events as TsdbEvent[]) ?? [])
+        .filter(isFinished)
         .map((event) => Number(event.intRound))
         .filter((round) => Number.isInteger(round) && round >= 1 && round <= MAX_ROUNDS)
     : [];
   const cachedRoundIndex =
-    cachedNormalRounds.length > 0
-      ? roundValues.indexOf(Math.max(...cachedNormalRounds))
+    cachedHistoryRounds.length > 0
+      ? roundValues.indexOf(Math.max(...cachedHistoryRounds))
       : -1;
   // UEFA qualification is stored in round 400. Recheck only that special
   // round every refresh, then use normal Redis round-gap fetching for rounds
@@ -607,16 +617,33 @@ async function fetchSeasonEvents(
     ? Math.min(...upcomingRounds)
     : undefined;
   const roundStopIndex =
-    cacheMatchesSeason &&
     nextKnownRound !== undefined
-      ? Math.min(
-          roundValues.length,
-          Math.max(
-            roundIndex,
-            roundValues.findIndex((round) => round >= nextKnownRound),
-          ),
-        )
+      ? (() => {
+          const upcomingIndex = roundValues.findIndex(
+            (round) => round >= nextKnownRound,
+          );
+          return upcomingIndex >= 0
+            ? Math.max(roundIndex, upcomingIndex)
+            : roundValues.length;
+        })()
       : roundValues.length;
+  if (
+    cacheMatchesSeason &&
+    nextKnownRound !== undefined &&
+    roundStopIndex > roundIndex
+  ) {
+    console.info(
+      `[thesportsdb] round gap ${tsdbLeagueId}: ` +
+        `cached history ${roundValues[roundIndex - 1] ?? 'none'} → ` +
+        `upcoming ${nextKnownRound}; fetching ` +
+        `${roundValues.slice(roundIndex, roundStopIndex).join(', ')}`,
+    );
+  }
+  const roundRunLimit = configuredPositiveInt(
+    'THESPORTSDB_ROUND_REQUESTS_PER_LEAGUE',
+    DEFAULT_ROUND_REQUESTS_PER_LEAGUE,
+  );
+  const roundRunStopIndex = Math.min(roundStopIndex, roundIndex + roundRunLimit);
   let lastRoundFetched = roundIndex > 0 ? roundValues[roundIndex - 1] : 0;
   let consecutiveEmpty = 0;
   let consecutiveLimited = 0;
@@ -656,7 +683,7 @@ async function fetchSeasonEvents(
     roundIndex = roundStopIndex;
   }
   while (
-    roundIndex < roundStopIndex &&
+    roundIndex < roundRunStopIndex &&
     consecutiveEmpty < 2 &&
     consecutiveLimited < MAX_CONSECUTIVE_LIMITED
   ) {
@@ -755,11 +782,19 @@ async function fetchSeasonEvents(
         : -1;
       let h2hRoundIndex =
         cachedH2hRoundIndex >= 0 ? cachedH2hRoundIndex + 1 : 0;
+      const h2hRunLimit = configuredPositiveInt(
+        'THESPORTSDB_H2H_ROUND_REQUESTS_PER_LEAGUE',
+        DEFAULT_H2H_ROUND_REQUESTS_PER_LEAGUE,
+      );
+      const h2hRunStopIndex = Math.min(
+        h2hRoundValues.length,
+        h2hRoundIndex + h2hRunLimit,
+      );
       let h2hConsecutiveEmpty = 0;
       let h2hConsecutiveLimited = 0;
 
       while (
-        h2hRoundIndex < h2hRoundValues.length &&
+        h2hRoundIndex < h2hRunStopIndex &&
         h2hConsecutiveEmpty < 2 &&
         h2hConsecutiveLimited < MAX_CONSECUTIVE_LIMITED
       ) {
@@ -1227,6 +1262,7 @@ export async function buildPayloadFromTheSportsDb(
   cachedPreviousLeagues?: Set<number>,
 ): Promise<ScanPayload> {
   providerRequestCount = 0;
+  providerRateLimitTripped = false;
   const season = currentSeason(now);
   const fromIso = now.toISOString();
   const toDate = new Date(now);
