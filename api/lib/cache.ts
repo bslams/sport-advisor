@@ -10,6 +10,7 @@ import {
   type NormalizedMatch,
   type ScanPayload,
   type TeamStatRow,
+  type DataSource,
 } from '../../shared/types.js';
 import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
 
@@ -208,17 +209,42 @@ function writeMatchFileCache(cache: NormalizedMatchCache): void {
 let matchMemoryCache: NormalizedMatchCache | null = null;
 
 function sanitizeNormalizedMatchCache(cache: NormalizedMatchCache): NormalizedMatchCache {
-  const realMatches = (cache.matches ?? []).filter(
-    (match) => match.source !== 'mock',
-  );
-  const realUpcoming = (cache.upcoming ?? []).filter(
-    (match) => match.source !== 'mock',
-  );
+  const sanitizedPayload = cache.payload
+    ? sanitizeScanPayload(cache.payload)
+    : undefined;
+  const owners = providerOwnersByLeague(sanitizedPayload);
+  const matchSourcesByLeague = new Map<number, Set<DataSource>>();
+  for (const match of cache.matches ?? []) {
+    if (!isRealDataSource(match.source)) continue;
+    const sources = matchSourcesByLeague.get(match.leagueId) ?? new Set<DataSource>();
+    sources.add(match.source);
+    matchSourcesByLeague.set(match.leagueId, sources);
+  }
+  const ownedMatches = (cache.matches ?? []).filter((match) => {
+    const owner = owners.get(match.leagueId);
+    return (
+      !owner ||
+      match.source === owner ||
+      !(matchSourcesByLeague.get(match.leagueId)?.has(owner) ?? false)
+    );
+  });
+  const ownedUpcoming = (cache.upcoming ?? []).filter((match) => {
+    const owner = owners.get(match.leagueId);
+    return (
+      !owner ||
+      match.source === owner ||
+      !(matchSourcesByLeague.get(match.leagueId)?.has(owner) ?? false)
+    );
+  });
   return {
     ...cache,
-    matches: dedupeMatches(realMatches),
-    upcoming: dedupeMatches(realUpcoming),
-    payload: cache.payload ? sanitizeScanPayload(cache.payload) : cache.payload,
+    matches: dedupeMatches(
+      ownedMatches.filter((match) => match.source !== 'mock'),
+    ),
+    upcoming: dedupeMatches(
+      ownedUpcoming.filter((match) => match.source !== 'mock'),
+    ),
+    payload: sanitizedPayload,
   };
 }
 
@@ -291,7 +317,7 @@ function matchKey(
 }
 
 function normalizeTeamName(value: string): string {
-  return value
+  const normalized = value
     .trim()
     .toLowerCase()
     .replace(/\s*\([^)]*\)/g, '')
@@ -306,6 +332,11 @@ function normalizeTeamName(value: string): string {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  const aliases: Record<string, string> = {
+    'olympique lyonnais': 'lyon',
+    'aj auxerre': 'auxerre',
+  };
+  return aliases[normalized] ?? normalized;
 }
 
 function sourcePriority(source?: string): number {
@@ -320,6 +351,21 @@ function sourcePriority(source?: string): number {
   );
 }
 
+function providerOwnersByLeague(
+  payload: ScanPayload | undefined,
+): Map<number, DataSource> {
+  const owners = new Map<number, DataSource>();
+  for (const row of payload?.rows ?? []) {
+    const source = row.dataSource;
+    if (!isRealDataSource(source)) continue;
+    const current = owners.get(row.leagueId);
+    if (!current || sourcePriority(source) > sourcePriority(current)) {
+      owners.set(row.leagueId, source);
+    }
+  }
+  return owners;
+}
+
 function isRealDataSource(source?: string): boolean {
   return (
     source === 'api-football' ||
@@ -330,7 +376,9 @@ function isRealDataSource(source?: string): boolean {
 }
 
 function rowQualityScore(row: TeamStatRow): number {
-  let score = sourcePriority(row.dataSource) * 100;
+  // Provider ownership is intentional: a richer lower-priority snapshot must
+  // not resurrect a duplicate league row over the selected provider.
+  let score = sourcePriority(row.dataSource) * 1000;
   score += row.teamRank !== undefined ? 30 : 0;
   score += row.nextFixture?.opponentRank !== undefined ? 15 : 0;
   score += row.nextFixture ? 25 : 0;
@@ -419,6 +467,11 @@ function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
     (row) => isRealDataSource(row.dataSource),
   );
   const distinctRows = dedupeRows(realRows, now);
+  const owners = providerOwnersByLeague({ ...payload, rows: distinctRows });
+  const ownedRows = distinctRows.filter((row) => {
+    const owner = owners.get(row.leagueId);
+    return !owner || row.dataSource === owner;
+  });
   const distinctMatches = new Map<string, NormalizedMatch>();
   for (const item of (payload.matches ?? []).filter(
     (match) => match.source !== 'mock',
@@ -436,7 +489,7 @@ function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
   }
   return {
     ...payload,
-    rows: distinctRows,
+    rows: ownedRows,
     matches: [...distinctMatches.values()].filter((match) => match.status === 'finished'),
     upcomingMatches: [...distinctMatches.values()].filter(
       (match) => match.status !== 'finished',
