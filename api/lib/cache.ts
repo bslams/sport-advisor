@@ -317,7 +317,7 @@ function matchKey(
 }
 
 function normalizeTeamName(value: string): string {
-  const normalized = value
+  return value
     .trim()
     .toLowerCase()
     .replace(/\s*\([^)]*\)/g, '')
@@ -332,11 +332,6 @@ function normalizeTeamName(value: string): string {
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  const aliases: Record<string, string> = {
-    'olympique lyonnais': 'lyon',
-    'aj auxerre': 'auxerre',
-  };
-  return aliases[normalized] ?? normalized;
 }
 
 function sourcePriority(source?: string): number {
@@ -400,8 +395,7 @@ function matchQualityScore(match: NormalizedMatch): number {
 
 function dedupeRowKey(row: Pick<TeamStatRow, 'leagueId' | 'teamId' | 'teamName' | 'nextFixture'>): string {
   const phase = row.nextFixture?.phase ?? 'main';
-  const team = normalizeTeamName(row.teamName);
-  return `${row.leagueId}|${phase}|${team}`;
+  return `${row.leagueId}|${phase}|team:${normalizeTeamName(row.teamName)}`;
 }
 
 function dedupeMatchKey(
@@ -421,7 +415,10 @@ function dedupeRows(rows: TeamStatRow[], now = new Date()): TeamStatRow[] {
   const merged = new Map<string, TeamStatRow>();
   for (const row of rows) {
     const key = dedupeRowKey(row);
-    const existing = merged.get(key);
+    const existingKey = [...merged.entries()].find(([, existingRow]) =>
+      rowsRepresentSameFixture(existingRow, row),
+    )?.[0];
+    const existing = existingKey ? merged.get(existingKey) : merged.get(key);
     if (!existing) {
       merged.set(key, row);
       continue;
@@ -432,11 +429,49 @@ function dedupeRows(rows: TeamStatRow[], now = new Date()): TeamStatRow[] {
     });
     const preferIncoming = rowQualityScore(row) >= rowQualityScore(existing);
     merged.set(
-      key,
+      existingKey ?? key,
       preferIncoming ? mergeRow(existing, row, now) : mergeRow(row, existing, now),
     );
   }
   return [...merged.values()];
+}
+
+function namesLikelySame(left: string, right: string): boolean {
+  const leftTokens = normalizeTeamName(left).split(' ').filter(Boolean);
+  const rightTokens = normalizeTeamName(right).split(' ').filter(Boolean);
+  if (leftTokens.length === 0 || rightTokens.length === 0) return false;
+  return leftTokens.every((leftToken) =>
+    rightTokens.some(
+      (rightToken) =>
+        leftToken === rightToken ||
+        (leftToken.length >= 4 &&
+          rightToken.length >= 4 &&
+          (leftToken.startsWith(rightToken) || rightToken.startsWith(leftToken))),
+    ),
+  ) || rightTokens.every((rightToken) =>
+    leftTokens.some(
+      (leftToken) =>
+        leftToken === rightToken ||
+        (leftToken.length >= 4 &&
+          rightToken.length >= 4 &&
+          (leftToken.startsWith(rightToken) || rightToken.startsWith(leftToken))),
+    ),
+  );
+}
+
+function rowsRepresentSameFixture(
+  left: TeamStatRow,
+  right: TeamStatRow,
+): boolean {
+  if (!left.nextFixture || !right.nextFixture) return false;
+  return (
+    left.leagueId === right.leagueId &&
+    (left.nextFixture.phase ?? 'main') === (right.nextFixture.phase ?? 'main') &&
+    left.nextFixture.home === right.nextFixture.home &&
+    left.nextFixture.date.slice(0, 16) === right.nextFixture.date.slice(0, 16) &&
+    namesLikelySame(left.teamName, right.teamName) &&
+    namesLikelySame(left.nextFixture.opponent, right.nextFixture.opponent)
+  );
 }
 
 function dedupeMatches(matches: NormalizedMatch[]): NormalizedMatch[] {
