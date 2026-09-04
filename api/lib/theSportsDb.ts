@@ -360,6 +360,10 @@ async function fetchSeasonEvents(
 ): Promise<TsdbEvent[]> {
   const byId = new Map<string, TsdbEvent>();
   const h2hById = new Map<string, TsdbEvent>();
+  const upcomingWindowEnd = new Date(now);
+  upcomingWindowEnd.setUTCDate(upcomingWindowEnd.getUTCDate() + 7);
+  const nowIso = now.toISOString();
+  const upcomingWindowEndIso = upcomingWindowEnd.toISOString();
 
   const addTo = (
     target: Map<string, TsdbEvent>,
@@ -598,19 +602,23 @@ async function fetchSeasonEvents(
         .map((event) => Number(event.intRound))
         .filter((round) => Number.isInteger(round) && round >= 1 && round <= MAX_ROUNDS)
     : [];
-  const cachedRoundIndex =
-    cachedHistoryRounds.length > 0
-      ? roundValues.indexOf(Math.max(...cachedHistoryRounds))
-      : -1;
+  const cachedHistoryRoundSet = new Set(cachedHistoryRounds);
+  const firstMissingRoundIndex = roundValues.findIndex(
+    (round) => !cachedHistoryRoundSet.has(round),
+  );
   // UEFA qualification is stored in round 400. Recheck only that special
   // round every refresh, then use normal Redis round-gap fetching for rounds
   // 1–40.
-  let roundIndex = cachedRoundIndex >= 0 ? cachedRoundIndex + 1 : 0;
+  let roundIndex = firstMissingRoundIndex >= 0 ? firstMissingRoundIndex : roundValues.length;
   // Argentina reuses round numbers for each tournament in the same provider
   // season. Recheck from round 1 so a newly-started tournament is discovered.
   if (tsdbLeagueId === '4406') roundIndex = 0;
   const upcomingRounds = [...byId.values()]
     .filter((event) => !isFinished(event) && event.intRound !== null)
+    .filter((event) => {
+      const iso = eventIso(event);
+      return iso >= nowIso && iso <= upcomingWindowEndIso;
+    })
     .map((event) => Number(event.intRound))
     .filter((round) => Number.isInteger(round) && round > 0);
   const nextKnownRound = upcomingRounds.length > 0
@@ -627,6 +635,10 @@ async function fetchSeasonEvents(
             : roundValues.length;
         })()
       : roundValues.length;
+  const upcomingRoundIndex =
+    nextKnownRound !== undefined
+      ? roundValues.findIndex((round) => round >= nextKnownRound)
+      : -1;
   if (
     cacheMatchesSeason &&
     nextKnownRound !== undefined &&
@@ -687,6 +699,10 @@ async function fetchSeasonEvents(
     consecutiveEmpty < 2 &&
     consecutiveLimited < MAX_CONSECUTIVE_LIMITED
   ) {
+    if (cacheMatchesSeason && cachedHistoryRoundSet.has(roundValues[roundIndex])) {
+      roundIndex++;
+      continue;
+    }
     await new Promise((r) => setTimeout(r, 1200));
     const round = roundValues[roundIndex];
     let events: TsdbEvent[] | null = null;
@@ -727,6 +743,30 @@ async function fetchSeasonEvents(
     lastRoundFetched = round;
     add(events);
 
+  }
+  // eventsnextleague.php may return only one fixture from an upcoming
+  // matchday. Recheck that matchday separately so the other fixtures (for
+  // example Fredrikstad–Bodø/Glimt alongside Aalesund–Start) are not missed.
+  if (
+    upcomingRoundIndex >= 0 &&
+    upcomingRoundIndex < roundValues.length
+  ) {
+    const upcomingRound = roundValues[upcomingRoundIndex];
+    const candidates = [
+      seasonStr,
+      ...tsdbSeasons(season).filter((candidate) => candidate !== seasonStr),
+    ];
+    for (const candidate of candidates) {
+      const result = await getEvents(
+        `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${upcomingRound}&s=${candidate}`,
+      );
+      if (result.limited) break;
+      if (result.events && result.events.length > 0) {
+        seasonStr = candidate;
+        add(result.events);
+        break;
+      }
+    }
   }
   if (consecutiveLimited >= MAX_CONSECUTIVE_LIMITED) {
     console.warn(
