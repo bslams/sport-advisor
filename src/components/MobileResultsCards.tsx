@@ -18,7 +18,6 @@ import {
 } from '../../shared/stats';
 import {
   leagueCountryName,
-  latestMatchesForRow,
   previousMeetingsForRow,
 } from '../lib/headToHead';
 import {
@@ -100,6 +99,25 @@ function formatMatchDate(date: string, withTime = true): string {
       ? { hour: '2-digit', minute: '2-digit' }
       : {}),
   });
+}
+
+function allMatchesForRow(row: TeamStatRow) {
+  const matches = row.matchLog ?? [];
+  const currentSeason = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+
+  return matches
+    .filter((match) => match.season === currentSeason)
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .map((match) => ({
+      date: match.date,
+      homeTeam: match.homeTeam,
+      awayTeam: match.awayTeam,
+      homeGoals: match.homeGoals,
+      awayGoals: match.awayGoals,
+    }));
 }
 
 function seasonStatFor(
@@ -189,21 +207,23 @@ function FormHistoryDetails({
   title: string;
   row?: TeamStatRow;
 }) {
-  const latestMatches = row ? latestMatchesForRow(row) : [];
+  const formMatches = row ? allMatchesForRow(row) : [];
 
   return (
     <details className="mt-4 rounded-xl border border-slate-200">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
         <span>{title}</span>
         <span className="text-xs font-normal text-slate-400">
-          {latestMatches.length} found
+          {formMatches.length} found
         </span>
       </summary>
       <div className="p-3">
-        {latestMatches.length > 0 ? (
+        {formMatches.length > 0 ? (
           <ul className="space-y-1">
-            {latestMatches.map((match) => {
-              const teamIsHome = row && match.homeTeam === row.teamName;
+            {formMatches.map((match) => {
+              const teamIsHome =
+                row && normalizeTeamForMatch(match.homeTeam) ===
+                  normalizeTeamForMatch(row.teamName);
               const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
               const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
               const resultClass =
@@ -379,7 +399,7 @@ function ResultsCard({
       </div>
 
           <FormHistoryDetails title="Team Form" row={row} />
-          <FormHistoryDetails title="Oppossing Form" row={opponentRow} />
+          <FormHistoryDetails title="Opposing Form" row={opponentRow} />
 
           <details className="mt-4 rounded-xl border border-slate-200">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
@@ -393,11 +413,13 @@ function ResultsCard({
                 <ul className="space-y-1">
                   {headToHead.map((meeting) => {
                     const won =
-                      meeting.homeTeam === row.teamName
+                      normalizeTeamForMatch(meeting.homeTeam) ===
+                      normalizeTeamForMatch(row.teamName)
                         ? meeting.homeGoals > meeting.awayGoals
                         : meeting.awayGoals > meeting.homeGoals;
                     const lost =
-                      meeting.homeTeam === row.teamName
+                      normalizeTeamForMatch(meeting.homeTeam) ===
+                      normalizeTeamForMatch(row.teamName)
                         ? meeting.homeGoals < meeting.awayGoals
                         : meeting.awayGoals < meeting.homeGoals;
                     return (

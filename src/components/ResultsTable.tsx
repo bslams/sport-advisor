@@ -117,7 +117,9 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
       <>
         <div className="flex flex-col gap-0.5 text-xs text-slate-600">
           {matches.map((m) => {
-            const teamIsHome = m.homeTeam === row.teamName;
+            const teamIsHome =
+              normalizeTeamForMatch(m.homeTeam) ===
+              normalizeTeamForMatch(row.teamName);
             const teamGoals = teamIsHome ? m.homeGoals : m.awayGoals;
             const opponentGoals = teamIsHome ? m.awayGoals : m.homeGoals;
             const resultClass =
@@ -740,7 +742,9 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                       new Date(b.date).getTime() - new Date(a.date).getTime(),
                   )
                   .map((match) => {
-                    const teamIsHome = match.homeTeam === formModalRow.teamName;
+                    const teamIsHome =
+                      normalizeTeamForMatch(match.homeTeam) ===
+                      normalizeTeamForMatch(formModalRow.teamName);
                     const teamGoals = teamIsHome
                       ? match.homeGoals
                       : match.awayGoals;

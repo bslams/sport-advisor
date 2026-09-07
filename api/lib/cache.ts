@@ -501,7 +501,10 @@ function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
   const realRows = payload.rows.filter(
     (row) => isRealDataSource(row.dataSource),
   );
-  const distinctRows = dedupeRows(realRows, now);
+  const distinctRows = dedupeRows(realRows, now).map((row) => {
+    const form = formFromMatchLog(row.teamName, row.matchLog);
+    return form.length > 0 ? { ...row, form } : row;
+  });
   const owners = providerOwnersByLeague({ ...payload, rows: distinctRows });
   const ownedRows = distinctRows.filter((row) => {
     const owner = owners.get(row.leagueId);
@@ -675,6 +678,42 @@ function mergeHistory(
   return aggregateMetric(history, newer?.impliedPercent ?? older?.impliedPercent ?? null);
 }
 
+function matchLogKey(match: NonNullable<TeamStatRow['matchLog']>[number]): string {
+  return [
+    match.season,
+    match.date.slice(0, 10),
+    normalizeTeamName(match.homeTeam),
+    normalizeTeamName(match.awayTeam),
+  ].join('|');
+}
+
+function currentSeasonMatches(
+  matchLog: TeamStatRow['matchLog'],
+): NonNullable<TeamStatRow['matchLog']> {
+  const matches = matchLog ?? [];
+  const currentSeason = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+  return matches
+    .filter((match) => match.season === currentSeason)
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function formFromMatchLog(
+  teamName: string,
+  matchLog: TeamStatRow['matchLog'],
+): TeamStatRow['form'] {
+  return currentSeasonMatches(matchLog).slice(0, 5).map((item) => {
+    const teamIsHome =
+      normalizeTeamName(item.homeTeam) === normalizeTeamName(teamName);
+    return outcomeFor(
+      teamIsHome ? item.homeGoals : item.awayGoals,
+      teamIsHome ? item.awayGoals : item.homeGoals,
+    );
+  });
+}
+
 function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRow {
   const preferred = rowQualityScore(newer) >= rowQualityScore(older) ? newer : older;
   const secondary = preferred === newer ? older : newer;
@@ -702,9 +741,9 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
 
     return acc;
   }, {} as TeamStatRow['lastN']);
-  const logs = new Map<number, NonNullable<TeamStatRow['matchLog']>[number]>();
-  for (const item of older.matchLog ?? []) logs.set(item.fixtureId, item);
-  for (const item of newer.matchLog ?? []) logs.set(item.fixtureId, item);
+  const logs = new Map<string, NonNullable<TeamStatRow['matchLog']>[number]>();
+  for (const item of older.matchLog ?? []) logs.set(matchLogKey(item), item);
+  for (const item of newer.matchLog ?? []) logs.set(matchLogKey(item), item);
   const next =
     newer.nextFixture && new Date(newer.nextFixture.date).getTime() >= now.getTime()
       ? newer.nextFixture
@@ -713,23 +752,14 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
         : undefined;
   const selectedSeason = sourceChanged ? preferred.season : season;
   const selectedPreviousSeason = sourceChanged ? preferred.previousSeason : previousSeason;
-  const currentSeasonNumber = Math.max(
-    ...[...logs.values()].map((item) => item.season),
+  const mergedMatchLog = [...logs.values()].sort((a, b) =>
+    b.date.localeCompare(a.date),
   );
-  const currentMatchLog = [...logs.values()]
-    .filter((item) => item.season === currentSeasonNumber)
-    .sort((a, b) => b.date.localeCompare(a.date));
-  const currentIds = new Set(currentMatchLog.map((item) => item.fixtureId));
+  const currentMatchLog = currentSeasonMatches(mergedMatchLog);
   const previousIds = new Set(
     selectedPreviousSeason?.scoreFT?.history.map((item) => item.fixtureId) ?? [],
   );
-  const form = currentMatchLog.slice(0, 5).map((item) => {
-    const teamIsHome = normalizeTeamName(item.homeTeam) === normalizeTeamName(preferred.teamName);
-    return outcomeFor(
-      teamIsHome ? item.homeGoals : item.awayGoals,
-      teamIsHome ? item.awayGoals : item.homeGoals,
-    );
-  });
+  const form = formFromMatchLog(preferred.teamName, currentMatchLog);
   return {
     ...secondary,
     ...preferred,
@@ -740,7 +770,7 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
       : Object.keys(previousSeason).length > 0
         ? previousSeason
         : undefined,
-    seasonMatchesPlayed: currentIds.size,
+    seasonMatchesPlayed: currentMatchLog.length,
     previousSeasonMatchesPlayed: previousIds.size || undefined,
     form:
       form.length > 0
@@ -748,9 +778,7 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
         : preferred.form.length > 0
           ? preferred.form
           : secondary.form,
-    matchLog: sourceChanged
-      ? preferred.matchLog
-      : [...logs.values()].sort((a, b) => b.date.localeCompare(a.date)),
+    matchLog: mergedMatchLog,
     nextFixture: next,
   };
 }
@@ -785,19 +813,12 @@ function enrichRowFromCachedMatches(
     }));
   if (cachedLog.length === 0) return row;
 
-  const byId = new Map<number, NonNullable<TeamStatRow['matchLog']>[number]>();
-  for (const item of row.matchLog ?? []) byId.set(item.fixtureId, item);
-  for (const item of cachedLog) byId.set(item.fixtureId, item);
+  const byId = new Map<string, NonNullable<TeamStatRow['matchLog']>[number]>();
+  for (const item of row.matchLog ?? []) byId.set(matchLogKey(item), item);
+  for (const item of cachedLog) byId.set(matchLogKey(item), item);
   const mergedLog = [...byId.values()].sort((a, b) => b.date.localeCompare(a.date));
-  const currentSeason = Math.max(...mergedLog.map((item) => item.season));
-  const currentMatches = mergedLog.filter((item) => item.season === currentSeason);
-  const form = currentMatches.slice(0, 5).map((item) => {
-    const teamIsHome = normalizeTeamName(item.homeTeam) === normalizeTeamName(row.teamName);
-    return outcomeFor(
-      teamIsHome ? item.homeGoals : item.awayGoals,
-      teamIsHome ? item.awayGoals : item.homeGoals,
-    );
-  });
+  const currentMatches = currentSeasonMatches(mergedLog);
+  const form = formFromMatchLog(row.teamName, currentMatches);
   return {
     ...row,
     seasonMatchesPlayed: currentMatches.length,
