@@ -74,8 +74,15 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
   };
 
   const filtered = useMemo(() => {
-    return filterAndSortResults(rows, criteria, filters, sortColumn, sortDir);
-  }, [rows, filters, sortColumn, sortDir, criteria]);
+    return filterAndSortResults(
+      rows,
+      criteria,
+      filters,
+      sortColumn,
+      sortDir,
+      allRows,
+    );
+  }, [rows, allRows, filters, sortColumn, sortDir, criteria]);
   const teamSearchOptions = useMemo(
     () =>
       [...new Set(rows.map((row) => row.leagueName).filter(Boolean))].sort(
@@ -356,7 +363,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                 onChange={(e) => setFilters({ ...filters, team: e.target.value })}
                 list="desktop-team-search-options"
                 placeholder="search team or league…"
-                className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
               <datalist id="desktop-team-search-options">
                 {teamSearchOptions.map((leagueName) => (
@@ -372,7 +379,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                 value={filters.next}
                 onChange={(e) => setFilters({ ...filters, next: e.target.value })}
                 placeholder="opponent…"
-                className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
             <th
@@ -414,7 +421,16 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
             </th>
             <th
               className="w-[420px] min-w-[420px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
-            />
+            >
+              <input
+                value={filters.opposingForm}
+                onChange={(e) =>
+                  setFilters({ ...filters, opposingForm: e.target.value })
+                }
+                placeholder="search form…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
             {DISPLAY_METRIC_KEYS.map((k) => (
               <th key={k} className="bg-slate-50 px-1.5 py-1 border-l border-slate-100 first:border-l-0">
                 <input

@@ -140,6 +140,7 @@ export type ResultsFilters = {
   recommend: string;
   h2h: string;
   form: string;
+  opposingForm: string;
   metrics: Record<DisplayMetricKey, string>;
 };
 
@@ -150,6 +151,7 @@ export function emptyResultsFilters(): ResultsFilters {
     recommend: '',
     h2h: '',
     form: '',
+    opposingForm: '',
     metrics: DISPLAY_METRIC_KEYS.reduce(
       (acc, key) => ({ ...acc, [key]: '' }),
       {} as Record<DisplayMetricKey, string>,
@@ -306,6 +308,32 @@ function resultFormSearchText(row: TeamStatRow): string {
   );
 }
 
+function resultOpposingFormSearchText(
+  row: TeamStatRow,
+  allRows: TeamStatRow[],
+): string {
+  const fixture = row.nextFixture;
+  if (!fixture) return 'no opposing form';
+
+  const opponentRow =
+    allRows.find(
+      (candidate) =>
+        candidate.leagueId === row.leagueId &&
+        candidate.nextFixture?.fixtureId === fixture.fixtureId &&
+        candidate.teamId !== row.teamId,
+    ) ??
+    allRows.find(
+      (candidate) =>
+        candidate.leagueId === row.leagueId &&
+        normalizeTeamForMatch(candidate.teamName) ===
+          normalizeTeamForMatch(fixture.opponent),
+    );
+
+  return opponentRow
+    ? resultFormSearchText(opponentRow)
+    : 'no opposing form';
+}
+
 function sortValue(
   row: TeamStatRow,
   column: ResultsSortColumn,
@@ -333,6 +361,7 @@ export function filterAndSortResults(
   filters: ResultsFilters,
   sortColumn: ResultsSortColumn,
   sortDir: 'asc' | 'desc',
+  allRows: TeamStatRow[] = rows,
 ): TeamStatRow[] {
   const result = rows.filter((row) => {
     if (
@@ -363,6 +392,14 @@ export function filterAndSortResults(
     if (
       filters.form &&
       !resultFormSearchText(row).includes(normalizeSearchQuery(filters.form))
+    ) {
+      return false;
+    }
+    if (
+      filters.opposingForm &&
+      !resultOpposingFormSearchText(row, allRows).includes(
+        normalizeSearchQuery(filters.opposingForm),
+      )
     ) {
       return false;
     }
