@@ -98,6 +98,67 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
     </button>
   );
 
+  const FormHistory = ({ row }: { row?: TeamStatRow }) => {
+    if (!row) return <span className="text-slate-400">—</span>;
+
+    const matches = latestMatchesForRow(row);
+    const allMatches = row.matchLog ?? [];
+    const currentSeason = allMatches.reduce(
+      (latest, match) => Math.max(latest, match.season),
+      Number.NEGATIVE_INFINITY,
+    );
+    const allCurrentSeasonMatches = allMatches.filter(
+      (match) => match.season === currentSeason,
+    );
+
+    if (matches.length === 0) return <span className="text-slate-400">—</span>;
+
+    return (
+      <>
+        <div className="flex flex-col gap-0.5 text-xs text-slate-600">
+          {matches.map((m) => {
+            const teamIsHome = m.homeTeam === row.teamName;
+            const teamGoals = teamIsHome ? m.homeGoals : m.awayGoals;
+            const opponentGoals = teamIsHome ? m.awayGoals : m.homeGoals;
+            const resultClass =
+              teamGoals > opponentGoals
+                ? 'text-qualify'
+                : teamGoals < opponentGoals
+                  ? 'text-fail'
+                  : 'text-slate-600';
+            return (
+              <span
+                key={`${m.date}-${m.homeTeam}-${m.awayTeam}`}
+                className={resultClass}
+              >
+                <span className="mr-1 text-slate-400 italic">
+                  {new Date(m.date).toLocaleDateString('en-GB', {
+                    timeZone: 'Asia/Bangkok',
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </span>
+                {m.homeTeam} (Home){' '}
+                <strong>{m.homeGoals}:{m.awayGoals}</strong>{' '}
+                {m.awayTeam} (Away)
+              </span>
+            );
+          })}
+        </div>
+        {allCurrentSeasonMatches.length > 5 && (
+          <button
+            type="button"
+            onClick={() => setFormModalRow(row)}
+            className="mt-2 text-left text-xs font-semibold text-slate-600 underline"
+          >
+            More
+          </button>
+        )}
+      </>
+    );
+  };
+
   return (
     <div className="space-y-2">
       <div className="flex justify-end gap-2">
@@ -119,7 +180,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
 
       {showTable && (
         <div className="max-h-[calc(100vh-18rem)] overflow-y-auto overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-          <table className="min-w-[1200px] w-max border-collapse text-sm border border-slate-100">
+          <table className="min-w-[1900px] w-max border-collapse text-sm border border-slate-100">
             <thead className="sticky top-0 z-20 bg-slate-100">
           <tr className="bg-slate-100 text-left">
             <th
@@ -145,17 +206,21 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
             </th>
             <th
               rowSpan={2}
-              style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-              className="z-30 w-[420px] min-w-[420px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100"
+              className="w-[420px] min-w-[420px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100"
             >
               Head to head result
             </th>
             <th
               rowSpan={2}
-              style={{ position: 'sticky', left: 1060, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-              className="z-30 w-[420px] min-w-[420px] bg-slate-100 px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0"
+              className="w-[420px] min-w-[420px] bg-slate-100 px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0"
             >
-              Form
+              Team Form
+            </th>
+            <th
+              rowSpan={2}
+              className="w-[420px] min-w-[420px] bg-slate-100 px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0"
+            >
+              Oppossing Form
             </th>
             {(() => {
               const firstHalf = [
@@ -326,8 +391,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
               </datalist>
             </th>
             <th
-              style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-              className="z-20 w-[420px] min-w-[420px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
+              className="w-[420px] min-w-[420px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
             >
               <input
                 value={filters.h2h}
@@ -337,8 +401,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
               />
             </th>
             <th
-              style={{ position: 'sticky', left: 1060, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-              className="z-20 w-[420px] min-w-[420px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
+              className="w-[420px] min-w-[420px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
             >
               <input
                 value={filters.form}
@@ -347,6 +410,9 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                 className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
+            <th
+              className="w-[420px] min-w-[420px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
+            />
             {DISPLAY_METRIC_KEYS.map((k) => (
               <th key={k} className="bg-slate-50 px-1.5 py-1 border-l border-slate-100 first:border-l-0">
                 <input
@@ -499,8 +565,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                 })()}
               </td>
               <td
-                style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-                className="z-10 w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
+                className="w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
               >
                 {(() => {
                   const meetings = previousMeetingsForRow(r);
@@ -545,66 +610,14 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                 })()}
               </td>
               <td
-                style={{ position: 'sticky', left: 1060, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
-                className="z-10 w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
+                className="w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
               >
-                {(() => {
-                  const matches = latestMatchesForRow(r);
-                  const allMatches = r.matchLog ?? [];
-                  const currentSeason = allMatches.reduce(
-                    (latest, match) => Math.max(latest, match.season),
-                    Number.NEGATIVE_INFINITY,
-                  );
-                  const allCurrentSeasonMatches = allMatches.filter(
-                    (match) => match.season === currentSeason,
-                  );
-                  return matches.length > 0 ? (
-                    <>
-                    <div className="flex flex-col gap-0.5 text-xs text-slate-600">
-                      {matches.map((m) => {
-                        const teamIsHome = m.homeTeam === r.teamName;
-                        const teamGoals = teamIsHome ? m.homeGoals : m.awayGoals;
-                        const opponentGoals = teamIsHome ? m.awayGoals : m.homeGoals;
-                        const resultClass =
-                          teamGoals > opponentGoals
-                            ? 'text-qualify'
-                            : teamGoals < opponentGoals
-                              ? 'text-fail'
-                              : 'text-slate-600';
-                        return (
-                          <span
-                            key={`${m.date}-${m.homeTeam}-${m.awayTeam}`}
-                            className={resultClass}
-                          >
-                            <span className="mr-1 text-slate-400 italic">
-                              {new Date(m.date).toLocaleDateString('en-GB', {
-                                timeZone: 'Asia/Bangkok',
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                              })}
-                            </span>
-                            {m.homeTeam} (Home){' '}
-                            <strong>{m.homeGoals}:{m.awayGoals}</strong>{' '}
-                            {m.awayTeam} (Away)
-                          </span>
-                        );
-                      })}
-                    </div>
-                    {allCurrentSeasonMatches.length > 5 && (
-                      <button
-                        type="button"
-                        onClick={() => setFormModalRow(r)}
-                        className="mt-2 text-left text-xs font-semibold text-slate-600 underline"
-                      >
-                        More
-                      </button>
-                    )}
-                    </>
-                  ) : (
-                    <span className="text-slate-400">—</span>
-                  );
-                })()}
+                <FormHistory row={r} />
+              </td>
+              <td
+                className="w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
+              >
+                <FormHistory row={opponentRow} />
               </td>
               {DISPLAY_METRIC_KEYS.map((k) => {
                 const stat = displayMetricStat(r, k, criteria);
@@ -670,7 +683,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
           {filtered.length === 0 && (
             <tr>
               <td
-                colSpan={5 + DISPLAY_METRIC_KEYS.length}
+                colSpan={6 + DISPLAY_METRIC_KEYS.length}
                 className="px-4 py-8 text-center text-slate-400"
               >
                 No teams match the current filters.

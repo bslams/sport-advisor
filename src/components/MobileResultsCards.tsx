@@ -182,6 +182,64 @@ function MetricStatRow({
   );
 }
 
+function FormHistoryDetails({
+  title,
+  row,
+}: {
+  title: string;
+  row?: TeamStatRow;
+}) {
+  const latestMatches = row ? latestMatchesForRow(row) : [];
+
+  return (
+    <details className="mt-4 rounded-xl border border-slate-200">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+        <span>{title}</span>
+        <span className="text-xs font-normal text-slate-400">
+          {latestMatches.length} found
+        </span>
+      </summary>
+      <div className="p-3">
+        {latestMatches.length > 0 ? (
+          <ul className="space-y-1">
+            {latestMatches.map((match) => {
+              const teamIsHome = row && match.homeTeam === row.teamName;
+              const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+              const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+              const resultClass =
+                teamGoals > opponentGoals
+                  ? 'text-qualify'
+                  : teamGoals < opponentGoals
+                    ? 'text-fail'
+                    : 'text-slate-500';
+              return (
+                <li
+                  key={`${match.date}-${match.homeTeam}-${match.awayTeam}`}
+                  className="flex items-start gap-2 py-0.5 text-xs"
+                >
+                  <time
+                    dateTime={match.date}
+                    className="shrink-0 italic text-slate-400"
+                  >
+                    {formatMatchDate(match.date, false)}
+                  </time>
+                  <span className={`min-w-0 break-words text-right ${resultClass}`}>
+                    {match.homeTeam}{' '}
+                    <strong>{match.homeGoals}:{match.awayGoals}</strong>{' '}
+                    {match.awayTeam}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-slate-400">No form matches found.</p>
+        )}
+      </div>
+    </details>
+  );
+}
+
 function ResultsCard({
   row,
   criteria,
@@ -196,7 +254,6 @@ function ResultsCard({
   const nextRound = formatRound(row.nextFixture?.round);
   const recommended = recommendedDisplayMetrics(row, criteria);
   const headToHead = previousMeetingsForRow(row);
-  const latestMatches = latestMatchesForRow(row);
   const opponentRow = row.nextFixture
     ? allRows.find(
         (candidate) =>
@@ -321,51 +378,8 @@ function ResultsCard({
         )}
       </div>
 
-          <details className="mt-4 rounded-xl border border-slate-200">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
-              <span>Form</span>
-              <span className="text-xs font-normal text-slate-400">
-                {latestMatches.length} found
-              </span>
-            </summary>
-            <div className="p-3">
-              {latestMatches.length > 0 ? (
-                <ul className="space-y-1">
-                  {latestMatches.map((match) => {
-                    const teamIsHome = match.homeTeam === row.teamName;
-                    const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
-                    const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
-                    const resultClass =
-                      teamGoals > opponentGoals
-                        ? 'text-qualify'
-                        : teamGoals < opponentGoals
-                          ? 'text-fail'
-                          : 'text-slate-500';
-                    return (
-                      <li
-                        key={`${match.date}-${match.homeTeam}-${match.awayTeam}`}
-                        className="flex items-start gap-2 py-0.5 text-xs"
-                      >
-                        <time
-                          dateTime={match.date}
-                          className="shrink-0 italic text-slate-400"
-                        >
-                          {formatMatchDate(match.date, false)}
-                        </time>
-                        <span className={`min-w-0 break-words text-right ${resultClass}`}>
-                          {match.homeTeam}{' '}
-                          <strong>{match.homeGoals}:{match.awayGoals}</strong>{' '}
-                          {match.awayTeam}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="text-sm text-slate-400">No form matches found.</p>
-              )}
-            </div>
-          </details>
+          <FormHistoryDetails title="Team Form" row={row} />
+          <FormHistoryDetails title="Oppossing Form" row={opponentRow} />
 
           <details className="mt-4 rounded-xl border border-slate-200">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">

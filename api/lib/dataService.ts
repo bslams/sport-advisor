@@ -144,6 +144,18 @@ function mergePayloads(
   );
   return {
     ...higherPriority,
+    incompleteLeagueIds: [
+      ...new Set([
+        ...(higherPriority.incompleteLeagueIds ?? []),
+        ...(fallback.incompleteLeagueIds ?? []),
+      ]),
+    ],
+    fetchedLeagueIds: [
+      ...new Set([
+        ...(higherPriority.fetchedLeagueIds ?? []),
+        ...(fallback.fetchedLeagueIds ?? []),
+      ]),
+    ],
     rows: [...higherPriority.rows, ...fallbackRows],
     matches: [
       ...(higherPriority.matches ?? []),
@@ -295,13 +307,22 @@ async function buildLive(
         missingLeagues,
         cachedPreviousLeagues.thesportsdb,
       );
-      if (backup.rows.length > 0) {
-        if (!primary) return tagPayloadSource(backup);
-        const taggedBackup = tagPayloadSource(backup);
-        console.warn(
-          `[data] TheSportsDB filled ${backup.rows.length} rows for ${missingLeagues.length} missing league(s)`,
-        );
-        return mergePayloads(primary, taggedBackup);
+      if (
+        backup.rows.length > 0 ||
+        (backup.fetchedLeagueIds?.length ?? 0) > 0 ||
+        (backup.incompleteLeagueIds?.length ?? 0) > 0
+      ) {
+        if (!primary) {
+          return tagPayloadSource(backup);
+        } else {
+          const taggedBackup = tagPayloadSource(backup);
+          if (backup.rows.length > 0) {
+            console.warn(
+              `[data] TheSportsDB filled ${backup.rows.length} rows for ${missingLeagues.length} missing league(s)`,
+            );
+          }
+          return mergePayloads(primary, taggedBackup);
+        }
       }
     } catch (err) {
       console.error('[data] TheSportsDB backup failed', err);
@@ -359,6 +380,11 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   const previousStatus =
     cachedPayload?.refreshStatus?.date === date ? cachedPayload.refreshStatus : undefined;
   const completedBefore = new Set(previousStatus?.completedLeagueIds ?? []);
+  for (const leagueId of completedBefore) {
+    console.info(
+      `[data] league ${leagueById(leagueId)?.name ?? leagueId} already completed fetching for today; skipping provider requests`,
+    );
+  }
   const targetLeagueIds = LEAGUE_IDS.filter((id) => !completedBefore.has(id));
   if (targetLeagueIds.length === 0 && cachedPayload) {
     return {
@@ -388,9 +414,45 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
         .map((match) => match.leagueId),
     );
   }
-  const payload = await buildLive(now, cachedPreviousLeagues, targetLeagueIds);
+  let payload: ScanPayload;
+  try {
+    payload = await buildLive(now, cachedPreviousLeagues, targetLeagueIds);
+  } catch (err) {
+    if (
+      !(err instanceof Error) ||
+      err.message !== 'No real provider returned usable data' ||
+      !isRealPayload(cachedPayload)
+    ) {
+      throw err;
+    }
+
+    // Keep serving the last real snapshot when every targeted provider is
+    // unavailable, while leaving today's refresh explicitly incomplete so the
+    // failed leagues are retried on the next run.
+    const fallbackPayload: ScanPayload = {
+      ...cachedPayload,
+      incompleteLeagueIds: targetLeagueIds,
+      refreshStatus: {
+        date,
+        attemptedLeagueIds: targetLeagueIds,
+        completedLeagueIds: [...completedBefore],
+        failedLeagueIds: targetLeagueIds,
+        complete: false,
+        skipped: false,
+      },
+    };
+    console.warn(
+      '[data] no provider returned usable data; preserving the last real cached payload',
+    );
+    await writePayload(fallbackPayload);
+    return fallbackPayload;
+  }
   const completedThisRun = targetLeagueIds.filter((id) =>
-    hasFreshLeagueData(payload, id, currentSeason(now)),
+    !payload.incompleteLeagueIds?.includes(id) &&
+    (
+      hasFreshLeagueData(payload, id, currentSeason(now)) ||
+      payload.fetchedLeagueIds?.includes(id)
+    ),
   );
   const completedLeagueIds = [...new Set([...completedBefore, ...completedThisRun])];
   const failedLeagueIds = targetLeagueIds.filter((id) => !completedThisRun.includes(id));
@@ -399,7 +461,7 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
     attemptedLeagueIds: targetLeagueIds,
     completedLeagueIds,
     failedLeagueIds,
-    complete: completedLeagueIds.length === LEAGUE_IDS.length,
+    complete: LEAGUE_IDS.every((id) => completedLeagueIds.includes(id)),
     skipped: false,
   };
   const normalized = mergeNormalizedMatchCache(

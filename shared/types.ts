@@ -221,6 +221,10 @@ export interface ScanPayload {
   matches?: NormalizedMatch[];
   /** All scheduled events in the next seven days, when supplied by a provider. */
   upcomingMatches?: NormalizedMatch[];
+  /** Provider leagues that could not be fully refreshed in this run. */
+  incompleteLeagueIds?: number[];
+  /** Provider leagues whose refresh completed without a rate-limit response. */
+  fetchedLeagueIds?: number[];
   refreshStatus?: {
     date: string;
     attemptedLeagueIds: number[];

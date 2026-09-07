@@ -32,7 +32,6 @@ function apiKey(): string {
   return process.env.THESPORTSDB_KEY?.trim() || '123';
 }
 const base = () => `https://www.thesportsdb.com/api/v1/json/${apiKey()}`;
-const RATE_LIMIT_WAIT_MS = 61_000;
 const DEFAULT_ROUND_REQUESTS_PER_LEAGUE = 8;
 const DEFAULT_H2H_ROUND_REQUESTS_PER_LEAGUE = 4;
 let providerRequestCount = 0;
@@ -76,12 +75,10 @@ export async function providerRequest(
     );
     if (response.status === 429 || response.status === 403) {
       console.warn(
-        '[thesportsdb] rate limited; waiting 61s before the next request',
+        '[thesportsdb] rate limited; stopping further requests for this refresh',
       );
-      await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_WAIT_MS));
-      // Do not spend another 61 seconds per league while the shared provider
-      // limit is still active. The current refresh keeps cached data and
-      // resumes on the next scheduled run.
+      // Do not retry after a provider rate limit. The current refresh keeps
+      // cached data and resumes on the next scheduled run.
       providerRateLimitTripped = true;
     }
     return response;
@@ -240,6 +237,7 @@ interface TsdbTableRow {
 async function fetchLeagueTable(
   tsdbLeagueId: string,
   season: number,
+  onRateLimited?: () => void,
 ): Promise<Map<string, number>> {
   for (const seasonValue of tsdbSeasons(season)) {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -248,6 +246,7 @@ async function fetchLeagueTable(
           `${base()}/lookuptable.php?l=${tsdbLeagueId}&s=${seasonValue}`,
         );
         if (res.status === 429 || res.status === 403) {
+          onRateLimited?.();
           console.warn(`[thesportsdb] league table rate-limited for ${tsdbLeagueId}; skipping`);
           return new Map();
         }
@@ -358,7 +357,8 @@ async function fetchSeasonEvents(
   season: number,
   now: Date,
   skipPreviousSeason: boolean,
-): Promise<TsdbEvent[]> {
+): Promise<{ events: TsdbEvent[]; rateLimited: boolean }> {
+  let rateLimited = false;
   const byId = new Map<string, TsdbEvent>();
   const h2hById = new Map<string, TsdbEvent>();
   const upcomingWindowEnd = new Date(now);
@@ -427,6 +427,7 @@ async function fetchSeasonEvents(
     try {
         const res = await providerRequest(url);
         if (res.status === 429 || res.status === 403) {
+          rateLimited = true;
           console.warn(`[thesportsdb] rate limited (${res.status}); skipping target league request: ${url}`);
           return { events: null, limited: true };
         }
@@ -442,6 +443,7 @@ async function fetchSeasonEvents(
     try {
         const res = await providerRequest(url);
         if (res.status === 429 || res.status === 403) {
+          rateLimited = true;
           console.warn(`[thesportsdb] schedule page rate limited (${res.status}); skipping target league request: ${url}`);
           return null;
         }
@@ -510,7 +512,9 @@ async function fetchSeasonEvents(
     lastDay.setUTCDate(lastDay.getUTCDate() + dailySupplementDays + 7);
 
     // Fetch newest dates first so a rate-limited refresh still has the best
-    // chance of capturing recently completed knockout fixtures.
+    // chance of capturing recently completed knockout fixtures. Once the
+    // provider rejects a request, stop this date loop rather than issuing
+    // guaranteed 429 requests for every remaining day.
     for (const day = new Date(lastDay); day >= firstDay; day.setUTCDate(day.getUTCDate() - 1)) {
       await new Promise((r) => setTimeout(r, 1200));
       const date = day.toISOString().slice(0, 10);
@@ -520,9 +524,9 @@ async function fetchSeasonEvents(
       add(result.events);
       if (result.limited) {
         console.warn(
-          `[thesportsdb] continuing daily supplementation for ${tsdbLeagueId} after rate limiting`,
+          `[thesportsdb] stopping daily supplementation for ${tsdbLeagueId} after rate limiting`,
         );
-        continue;
+        break;
       }
     }
   }
@@ -739,11 +743,10 @@ async function fetchSeasonEvents(
     roundIndex++;
     if (limited) {
       // Rate-limited even after retries — this round's data is unknown, NOT
-      // confirmed empty. Do not count it toward "end of season" detection
-      // (that would silently truncate/drop the league's history); just move
-      // on to the next round so at least later rounds get a chance.
+      // confirmed empty. Do not request the next round after the provider
+      // rejects this one; the league will resume from the cache next refresh.
       consecutiveLimited++;
-      continue;
+      break;
     }
     consecutiveLimited = 0;
     if (!events || events.length === 0) {
@@ -922,7 +925,7 @@ async function fetchSeasonEvents(
     h2hEvents,
   });
 
-  return allEvents;
+  return { events: allEvents, rateLimited };
 }
 
 function decodeHtml(value: string): string {
@@ -1323,6 +1326,8 @@ export async function buildPayloadFromTheSportsDb(
   const rows: TeamStatRow[] = [];
   const matches: NormalizedMatch[] = [];
   const upcomingMatches: NormalizedMatch[] = [];
+  const incompleteLeagueIds: number[] = [];
+  const fetchedLeagueIds: number[] = [];
 
   const entries = Object.entries(TSDB_LEAGUE_IDS)
     .filter(
@@ -1350,13 +1355,16 @@ export async function buildPayloadFromTheSportsDb(
     console.info(
       `[thesportsdb] starting league ${league.name} (${leagueId}, provider ${tsdbId})`,
     );
-    const events = await fetchSeasonEvents(
+    const result = await fetchSeasonEvents(
       tsdbId,
       season,
       now,
       cachedPreviousLeagues?.has(leagueId),
     );
+    const events = result.events;
+    fetchedLeagueIds.push(leagueId);
     if (events.length === 0) {
+      if (result.rateLimited) incompleteLeagueIds.push(leagueId);
       console.info(
         `[thesportsdb] completed league ${league.name} (${leagueId}): no events ` +
           `(${Date.now() - leagueStartedAt}ms)`,
@@ -1528,7 +1536,9 @@ export async function buildPayloadFromTheSportsDb(
       return canUseLeagueRanking(leagueId, ev.intRound, phase);
     });
     const standings = rankingNeeded
-      ? await fetchLeagueTable(tsdbId, season)
+      ? await fetchLeagueTable(tsdbId, season, () => {
+          result.rateLimited = true;
+        })
       : new Map<string, number>();
 
     const oddsMap = await fetchLeagueOdds(leagueId);
@@ -1648,6 +1658,7 @@ export async function buildPayloadFromTheSportsDb(
         },
       });
     }
+    if (result.rateLimited) incompleteLeagueIds.push(leagueId);
     console.info(
       `[thesportsdb] completed league ${league.name} (${leagueId}): ` +
         `${events.length} events, ${rows.filter((row) => row.leagueId === leagueId).length} rows ` +
@@ -1662,5 +1673,7 @@ export async function buildPayloadFromTheSportsDb(
     rows,
     matches,
     upcomingMatches,
+    incompleteLeagueIds,
+    fetchedLeagueIds,
   };
 }
