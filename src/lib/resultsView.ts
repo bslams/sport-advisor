@@ -139,6 +139,7 @@ export type ResultsFilters = {
   next: string;
   recommend: string;
   h2h: string;
+  form: string;
   metrics: Record<DisplayMetricKey, string>;
 };
 
@@ -148,6 +149,7 @@ export function emptyResultsFilters(): ResultsFilters {
     next: '',
     recommend: '',
     h2h: '',
+    form: '',
     metrics: DISPLAY_METRIC_KEYS.reduce(
       (acc, key) => ({ ...acc, [key]: '' }),
       {} as Record<DisplayMetricKey, string>,
@@ -270,6 +272,32 @@ function resultHeadToHeadSearchText(row: TeamStatRow): string {
   );
 }
 
+function resultFormSearchText(row: TeamStatRow): string {
+  const matches = row.matchLog ?? [];
+  const currentSeason = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+  return searchableText(
+    ...(row.form ?? []).flatMap((outcome) => [
+      outcome,
+      outcome === 'W' ? 'win' : outcome === 'L' ? 'loss' : 'draw',
+    ]),
+    ...matches
+      .filter((match) => match.season === currentSeason)
+      .slice(0, 5)
+      .flatMap((match) => [
+        formatFixtureDate(match.date),
+        match.date,
+        match.homeTeam,
+        match.awayTeam,
+        match.homeGoals,
+        match.awayGoals,
+        `${match.homeGoals}:${match.awayGoals}`,
+      ]),
+  );
+}
+
 function sortValue(
   row: TeamStatRow,
   column: ResultsSortColumn,
@@ -321,6 +349,12 @@ export function filterAndSortResults(
     if (
       filters.h2h &&
       !resultHeadToHeadSearchText(row).includes(normalizeSearchQuery(filters.h2h))
+    ) {
+      return false;
+    }
+    if (
+      filters.form &&
+      !resultFormSearchText(row).includes(normalizeSearchQuery(filters.form))
     ) {
       return false;
     }

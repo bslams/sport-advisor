@@ -207,7 +207,7 @@ function HeadToHeadCard({
                 >
                   <time
                     dateTime={match.date}
-                    className="shrink-0 text-xs text-slate-400"
+                    className="shrink-0 text-xs italic text-slate-400"
                   >
                     {formatMatchDate(match.date, false)}
                   </time>

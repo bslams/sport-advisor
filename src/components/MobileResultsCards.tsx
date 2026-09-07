@@ -18,6 +18,7 @@ import {
 } from '../../shared/stats';
 import {
   leagueCountryName,
+  latestMatchesForRow,
   previousMeetingsForRow,
 } from '../lib/headToHead';
 import {
@@ -191,6 +192,7 @@ function ResultsCard({
   const nextRound = formatRound(row.nextFixture?.round);
   const recommended = recommendedDisplayMetrics(row, criteria);
   const headToHead = previousMeetingsForRow(row);
+  const latestMatches = latestMatchesForRow(row);
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -221,58 +223,15 @@ function ResultsCard({
               </span>
             )}
           </div>
-          <div className="mt-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-              Head to head
-            </p>
-            {headToHead.length > 0 ? (
-              <div className="mt-1 space-y-0.5 text-xs">
-                {headToHead.map((meeting) => {
-                  const won =
-                    meeting.homeTeam === row.teamName
-                      ? meeting.homeGoals > meeting.awayGoals
-                      : meeting.awayGoals > meeting.homeGoals;
-                  const lost =
-                    meeting.homeTeam === row.teamName
-                      ? meeting.homeGoals < meeting.awayGoals
-                      : meeting.awayGoals < meeting.homeGoals;
-                  return (
-                    <p
-                      key={`${meeting.date}-${meeting.homeTeam}-${meeting.awayTeam}`}
-                      className={
-                        won
-                          ? 'text-qualify'
-                          : lost
-                            ? 'text-fail'
-                            : 'text-slate-500'
-                      }
-                    >
-                      {new Date(meeting.date).toLocaleDateString('en-GB', {
-                        timeZone: 'Asia/Bangkok',
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      })}{' '}
-                      {meeting.homeTeam} {meeting.homeGoals}:{meeting.awayGoals}{' '}
-                      {meeting.awayTeam}
-                    </p>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="mt-1 text-xs text-slate-400">—</p>
-            )}
-          </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
           <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
             Qualifies
           </span>
-          <FormBadges form={row.form} />
         </div>
       </div>
 
-      <div className="mt-4 rounded-xl bg-slate-50 p-3">
+      <div className="mt-4 rounded-xl border border-slate-200 bg-transparent p-3">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           Next match
         </p>
@@ -293,6 +252,106 @@ function ResultsCard({
           <p className="mt-1 text-sm text-slate-400">No upcoming fixture</p>
         )}
       </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-[10px] font-normal text-slate-500">
+            <span className="inline-flex items-center gap-1">
+              <span className="font-semibold uppercase tracking-wide">Form</span>
+              <FormBadges form={row.form} />
+            </span>
+          </div>
+
+          <details className="mt-4 rounded-xl border border-slate-200">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+              <span>Form</span>
+              <span className="text-xs font-normal text-slate-400">
+                {latestMatches.length} found
+              </span>
+            </summary>
+            <div className="border-t border-slate-100 p-3">
+              {latestMatches.length > 0 ? (
+                <ul className="divide-y divide-slate-100">
+                  {latestMatches.map((match) => {
+                    const teamIsHome = match.homeTeam === row.teamName;
+                    const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+                    const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+                    const resultClass =
+                      teamGoals > opponentGoals
+                        ? 'text-qualify'
+                        : teamGoals < opponentGoals
+                          ? 'text-fail'
+                          : 'text-slate-500';
+                    return (
+                      <li
+                        key={`${match.date}-${match.homeTeam}-${match.awayTeam}`}
+                        className="flex items-start gap-3 py-2 text-xs first:pt-0 last:pb-0"
+                      >
+                        <time
+                          dateTime={match.date}
+                          className="shrink-0 italic text-slate-400"
+                        >
+                          {formatMatchDate(match.date, false)}
+                        </time>
+                        <span className={`min-w-0 break-words text-right ${resultClass}`}>
+                          {match.homeTeam}{' '}
+                          <strong>{match.homeGoals}:{match.awayGoals}</strong>{' '}
+                          {match.awayTeam}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-slate-400">No form matches found.</p>
+              )}
+            </div>
+          </details>
+
+          <details className="mt-4 rounded-xl border border-slate-200">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+              <span>Head to head</span>
+              <span className="text-xs font-normal text-slate-400">
+                {headToHead.length} found
+              </span>
+            </summary>
+            <div className="border-t border-slate-100 p-3">
+              {headToHead.length > 0 ? (
+                <ul className="divide-y divide-slate-100">
+                  {headToHead.map((meeting) => {
+                    const won =
+                      meeting.homeTeam === row.teamName
+                        ? meeting.homeGoals > meeting.awayGoals
+                        : meeting.awayGoals > meeting.homeGoals;
+                    const lost =
+                      meeting.homeTeam === row.teamName
+                        ? meeting.homeGoals < meeting.awayGoals
+                        : meeting.awayGoals < meeting.homeGoals;
+                    return (
+                      <li
+                        key={`${meeting.date}-${meeting.homeTeam}-${meeting.awayTeam}`}
+                        className="flex items-start gap-3 py-2 text-slate-600 first:pt-0 last:pb-0"
+                      >
+                        <time
+                          dateTime={meeting.date}
+                          className="shrink-0 text-xs italic text-slate-400"
+                        >
+                          {formatMatchDate(meeting.date, false)}
+                        </time>
+                        <span className={`min-w-0 break-words text-right text-xs ${
+                          won ? 'text-qualify' : lost ? 'text-fail' : 'text-slate-500'
+                        }`}>
+                          {meeting.homeTeam}{' '}
+                          <strong>{meeting.homeGoals}:{meeting.awayGoals}</strong>{' '}
+                          {meeting.awayTeam}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-slate-400">No previous meetings found.</p>
+              )}
+            </div>
+          </details>
 
       <div className="mt-4">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">

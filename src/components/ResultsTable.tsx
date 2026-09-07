@@ -32,6 +32,7 @@ import { StreakDots } from './StreakDots';
 import { FormBadges } from './FormBadges';
 import {
   leagueCountryName,
+  latestMatchesForRow,
   previousMeetingsForRow,
 } from '../lib/headToHead';
 
@@ -130,6 +131,13 @@ export function ResultsTable({ rows, criteria }: Props) {
               className="z-30 w-[420px] min-w-[420px] px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0 bg-slate-100"
             >
               Head to head result
+            </th>
+            <th
+              rowSpan={2}
+              style={{ position: 'sticky', left: 1060, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-30 w-[420px] min-w-[420px] bg-slate-100 px-3 py-2 font-semibold border-l border-slate-100 first:border-l-0"
+            >
+              Form
             </th>
             {(() => {
               const firstHalf = [
@@ -298,6 +306,17 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
+            <th
+              style={{ position: 'sticky', left: 1060, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+              className="z-20 w-[420px] min-w-[420px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
+            >
+              <input
+                value={filters.form}
+                onChange={(e) => setFilters({ ...filters, form: e.target.value })}
+                placeholder="search form…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
             {DISPLAY_METRIC_KEYS.map((k) => (
               <th key={k} className="bg-slate-50 px-1.5 py-1 border-l border-slate-100 first:border-l-0">
                 <input
@@ -453,7 +472,7 @@ export function ResultsTable({ rows, criteria }: Props) {
                                 : 'text-slate-600'
                           }
                         >
-                          <span className="mr-1 text-slate-400">
+                          <span className="mr-1 text-slate-400 italic">
                             {new Date(m.date).toLocaleDateString('en-GB', {
                               timeZone: 'Asia/Bangkok',
                               day: '2-digit',
@@ -461,10 +480,54 @@ export function ResultsTable({ rows, criteria }: Props) {
                               year: 'numeric',
                             })}
                           </span>
-                          {m.homeTeam} (Home) {m.homeGoals}:{m.awayGoals}{' '}
+                          {m.homeTeam} (Home){' '}
+                          <strong>{m.homeGoals}:{m.awayGoals}</strong>{' '}
                           {m.awayTeam} (Away)
                         </span>
                       ))}
+                    </div>
+                  ) : (
+                    <span className="text-slate-400">—</span>
+                  );
+                })()}
+              </td>
+              <td
+                style={{ position: 'sticky', left: 1060, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
+                className="z-10 w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
+              >
+                {(() => {
+                  const matches = latestMatchesForRow(r);
+                  return matches.length > 0 ? (
+                    <div className="flex flex-col gap-0.5 text-xs text-slate-600">
+                      {matches.map((m) => {
+                        const teamIsHome = m.homeTeam === r.teamName;
+                        const teamGoals = teamIsHome ? m.homeGoals : m.awayGoals;
+                        const opponentGoals = teamIsHome ? m.awayGoals : m.homeGoals;
+                        const resultClass =
+                          teamGoals > opponentGoals
+                            ? 'text-qualify'
+                            : teamGoals < opponentGoals
+                              ? 'text-fail'
+                              : 'text-slate-600';
+                        return (
+                          <span
+                            key={`${m.date}-${m.homeTeam}-${m.awayTeam}`}
+                            className={resultClass}
+                          >
+                            <span className="mr-1 text-slate-400 italic">
+                              {new Date(m.date).toLocaleDateString('en-GB', {
+                                timeZone: 'Asia/Bangkok',
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </span>
+                            {m.homeTeam} (Home){' '}
+                            <strong>{m.homeGoals}:{m.awayGoals}</strong>{' '}
+                            {m.awayTeam} (Away)
+                          </span>
+                        );
+                      })}
                     </div>
                   ) : (
                     <span className="text-slate-400">—</span>
@@ -535,7 +598,7 @@ export function ResultsTable({ rows, criteria }: Props) {
           {filtered.length === 0 && (
             <tr>
               <td
-                colSpan={4 + DISPLAY_METRIC_KEYS.length}
+                colSpan={5 + DISPLAY_METRIC_KEYS.length}
                 className="px-4 py-8 text-center text-slate-400"
               >
                 No teams match the current filters.

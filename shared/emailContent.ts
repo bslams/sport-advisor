@@ -294,6 +294,45 @@ function formBadgesHtml(form: MatchOutcome[] = []): string {
     .join('');
 }
 
+function latestMatchesForRow(row: TeamStatRow) {
+  const matches = row.matchLog ?? [];
+  const currentSeason = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+
+  return matches
+    .filter((match) => match.season === currentSeason)
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 5);
+}
+
+function latestMatchesHtml(row: TeamStatRow): string {
+  const matches = latestMatchesForRow(row);
+  if (matches.length === 0) return '<span style="color:#94a3b8">—</span>';
+
+  return matches
+    .map((match) => {
+      const teamIsHome = match.homeTeam === row.teamName;
+      const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+      const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+      const color =
+        teamGoals > opponentGoals
+          ? '#4ade80'
+          : teamGoals < opponentGoals
+            ? '#f87171'
+            : '#94a3b8';
+      const when = new Date(match.date).toLocaleDateString('en-GB', {
+        timeZone: 'Asia/Bangkok',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      return `<div style="font-size:12px;color:${color}"><span style="color:#94a3b8;font-style:italic">${when}</span> — ${match.homeTeam} <strong>${match.homeGoals}:${match.awayGoals}</strong> ${match.awayTeam}</div>`;
+    })
+    .join('');
+}
+
 function teamCell(row: TeamStatRow): string {
   const venue = row.nextFixture
     ? ` <span style="font-size:11px;color:#cbd5e1;font-weight:500">(${row.nextFixture.home ? 'home' : 'away'})</span>`
@@ -669,7 +708,7 @@ function previousMeetingsHtml(
             ? '#f87171'
             : '#94a3b8'
         : '#94a3b8';
-      return `<div style="font-size:12px;color:${lineColor}">${when} — <span style="color:${homeColor}">${match.homeTeam}</span> ${match.homeGoals}:${match.awayGoals} <span style="color:${awayColor}">${match.awayTeam}</span></div>`;
+      return `<div style="font-size:12px;color:${lineColor}"><span style="font-style:italic">${when}</span> — <span style="color:${homeColor}">${match.homeTeam}</span> <strong>${match.homeGoals}:${match.awayGoals}</strong> <span style="color:${awayColor}">${match.awayTeam}</span></div>`;
     })
     .join('');
 }
@@ -727,7 +766,7 @@ function headToHeadSection(
 
   return `
     <section style="margin:0 0 20px;padding:12px;background:#0f172a;border:1px solid #334155;border-radius:8px">
-      <h2 style="font-size:16px;margin:0 0 8px;color:#a7f3d0">${title}</h2>
+      <h2 style="font-size:16px;margin:0 0 8px;color:#a7f3d0;text-align:left">${title}</h2>
       ${
         pairs.length > 0
           ? `<table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #334155;border-radius:6px;overflow:hidden">
@@ -764,6 +803,7 @@ function recommendationSection(
       return {
         row,
         h2h: previousMeetingsForRow(row),
+        form: latestMatchesHtml(row),
         metrics: showLatestSeason
           ? recommendations.map((metric) => ({
               ...metric,
@@ -784,11 +824,12 @@ function recommendationSection(
 
   const rowsHtml = entries
     .map(
-      ({ row, metrics, h2h }, index) => `
+      ({ row, metrics, h2h, form }, index) => `
         <tr style="background:${index % 2 === 0 ? '#111827' : '#1e293b'};border-bottom:1px solid #334155">
           <td style="padding:6px;font-weight:600;color:#f8fafc;overflow-wrap:anywhere;word-break:break-word">${teamCell(row)}</td>
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${renderMetricBadges(metrics)}</td>
           <td style="padding:6px;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-word">${fixtureLabel(row)}</td>
+          <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${form}</td>
           <td style="padding:6px;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-word">${previousMeetingsHtml(
             h2h,
             row.teamName,
@@ -799,15 +840,16 @@ function recommendationSection(
 
   return `
     <section style="margin:0 0 20px;padding:12px;background:#0f172a;border:1px solid #334155;border-radius:8px">
-      <h2 style="font-size:16px;margin:0 0 8px;color:#f8fafc">${title}</h2>
+      <h2 style="font-size:16px;margin:0 0 8px;color:#f8fafc;text-align:left">${title}</h2>
       ${
         entries.length > 0
           ? `<table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #334155;border-radius:6px;overflow:hidden">
         <colgroup>
-          <col style="width:24%" />
-          <col style="width:36%" />
-          <col style="width:18%" />
-          <col style="width:22%" />
+          <col style="width:20%" />
+          <col style="width:29%" />
+          <col style="width:16%" />
+          <col style="width:21%" />
+          <col style="width:14%" />
         </colgroup>
         <thead>
           <tr style="text-align:left;color:#cbd5e1;background:#1e293b">
@@ -816,6 +858,7 @@ function recommendationSection(
               showLatestSeason ? 'Recommend (latest/Season)' : 'Recommend'
             }</th>
             <th style="padding:6px;border-bottom:2px solid #334155;overflow-wrap:anywhere;word-break:break-word">Next match</th>
+            <th style="padding:6px;border-bottom:2px solid #334155;overflow-wrap:anywhere;word-break:break-word">Form</th>
             <th style="padding:6px;border-bottom:2px solid #334155;overflow-wrap:anywhere;word-break:break-word">Head to head result</th>
           </tr>
         </thead>

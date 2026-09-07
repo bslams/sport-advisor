@@ -70,6 +70,26 @@ export function previousMeetingsForRow(row: TeamStatRow) {
     }));
 }
 
+export function latestMatchesForRow(row: TeamStatRow) {
+  const matches = row.matchLog ?? [];
+  const currentSeason = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+
+  return matches
+    .filter((match) => match.season === currentSeason)
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .slice(0, 5)
+    .map((match) => ({
+      date: match.date,
+      homeTeam: match.homeTeam,
+      awayTeam: match.awayTeam,
+      homeGoals: match.homeGoals,
+      awayGoals: match.awayGoals,
+    }));
+}
+
 function formatFixtureDate(date: string): string {
   const parsed = new Date(date);
   if (Number.isNaN(parsed.getTime())) return date;
