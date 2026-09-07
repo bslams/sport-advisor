@@ -56,7 +56,8 @@ function seasonStatFor(
 export function ResultsTable({ rows, criteria }: Props) {
   const [filters, setFilters] = useState(emptyResultsFilters);
   const [showTable, setShowTable] = useState(true);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(true);
+  const [formModalRow, setFormModalRow] = useState<TeamStatRow | null>(null);
   // Default sort stays "Next match" ascending (earliest first), same as before.
   const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -73,6 +74,13 @@ export function ResultsTable({ rows, criteria }: Props) {
   const filtered = useMemo(() => {
     return filterAndSortResults(rows, criteria, filters, sortColumn, sortDir);
   }, [rows, filters, sortColumn, sortDir, criteria]);
+  const teamSearchOptions = useMemo(
+    () =>
+      [...new Set(rows.map((row) => row.leagueName).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [rows],
+  );
 
   const SortHeader = ({ col, label }: { col: ResultsSortColumn; label: ReactNode }) => (
     <button
@@ -277,9 +285,15 @@ export function ResultsTable({ rows, criteria }: Props) {
               <input
                 value={filters.team}
                 onChange={(e) => setFilters({ ...filters, team: e.target.value })}
-                placeholder="team/league…"
+                list="desktop-team-search-options"
+                placeholder="search team or league…"
                 className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
+              <datalist id="desktop-team-search-options">
+                {teamSearchOptions.map((leagueName) => (
+                  <option key={leagueName} value={leagueName} />
+                ))}
+              </datalist>
             </th>
             <th
               style={{ position: 'sticky', left: 220, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
@@ -515,7 +529,16 @@ export function ResultsTable({ rows, criteria }: Props) {
               >
                 {(() => {
                   const matches = latestMatchesForRow(r);
+                  const allMatches = r.matchLog ?? [];
+                  const currentSeason = allMatches.reduce(
+                    (latest, match) => Math.max(latest, match.season),
+                    Number.NEGATIVE_INFINITY,
+                  );
+                  const allCurrentSeasonMatches = allMatches.filter(
+                    (match) => match.season === currentSeason,
+                  );
                   return matches.length > 0 ? (
+                    <>
                     <div className="flex flex-col gap-0.5 text-xs text-slate-600">
                       {matches.map((m) => {
                         const teamIsHome = m.homeTeam === r.teamName;
@@ -547,6 +570,16 @@ export function ResultsTable({ rows, criteria }: Props) {
                         );
                       })}
                     </div>
+                    {allCurrentSeasonMatches.length > 5 && (
+                      <button
+                        type="button"
+                        onClick={() => setFormModalRow(r)}
+                        className="mt-2 text-left text-xs font-semibold text-slate-600 underline"
+                      >
+                        More
+                      </button>
+                    )}
+                    </>
                   ) : (
                     <span className="text-slate-400">—</span>
                   );
@@ -626,6 +659,94 @@ export function ResultsTable({ rows, criteria }: Props) {
         </tbody>
       </table>
     </div>
+    )}
+    {formModalRow && (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+        role="presentation"
+        onClick={() => setFormModalRow(null)}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="form-history-title"
+          className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="flex items-start justify-between gap-4 border-b border-slate-200 p-4">
+            <div>
+              <h2 id="form-history-title" className="font-semibold text-slate-800">
+                {formModalRow.teamName} — Form
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Completed current-season matches, newest first
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFormModalRow(null)}
+              className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-700"
+              aria-label="Close form history"
+            >
+              Close
+            </button>
+          </div>
+          <div className="overflow-y-auto p-4">
+            <div className="flex flex-col gap-1 text-xs text-slate-600">
+              {(() => {
+                const matches = formModalRow.matchLog ?? [];
+                const season = matches.reduce(
+                  (latest, match) => Math.max(latest, match.season),
+                  Number.NEGATIVE_INFINITY,
+                );
+                return matches
+                  .filter((match) => match.season === season)
+                  .sort(
+                    (a, b) =>
+                      new Date(b.date).getTime() - new Date(a.date).getTime(),
+                  )
+                  .map((match) => {
+                    const teamIsHome = match.homeTeam === formModalRow.teamName;
+                    const teamGoals = teamIsHome
+                      ? match.homeGoals
+                      : match.awayGoals;
+                    const opponentGoals = teamIsHome
+                      ? match.awayGoals
+                      : match.homeGoals;
+                    const resultClass =
+                      teamGoals > opponentGoals
+                        ? 'text-qualify'
+                        : teamGoals < opponentGoals
+                          ? 'text-fail'
+                          : 'text-slate-600';
+                    return (
+                      <div
+                        key={`${match.fixtureId}-${match.date}`}
+                        className={`flex gap-3 py-1 ${resultClass}`}
+                      >
+                        <span className="shrink-0 italic text-slate-400">
+                          {new Date(match.date).toLocaleDateString('en-GB', {
+                            timeZone: 'Asia/Bangkok',
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </span>
+                        <span>
+                          {match.homeTeam} (Home){' '}
+                          <strong>
+                            {match.homeGoals}:{match.awayGoals}
+                          </strong>{' '}
+                          {match.awayTeam} (Away)
+                        </span>
+                      </div>
+                    );
+                  });
+              })()}
+            </div>
+          </div>
+        </div>
+      </div>
     )}
   </div>
   );

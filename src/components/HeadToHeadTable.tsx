@@ -19,6 +19,21 @@ import {
 } from '../lib/resultsView';
 import { FormBadges } from './FormBadges';
 
+function currentSeasonFormMatches(row: TeamStatRow) {
+  const matches = row.matchLog ?? [];
+  const currentSeason = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+  return matches
+    .filter(
+      (match) =>
+        match.season === currentSeason &&
+        (match.homeTeam === row.teamName || match.awayTeam === row.teamName),
+    )
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
 interface Props {
   rows: TeamStatRow[];
   criteria: ScanCriteria;
@@ -47,12 +62,42 @@ export function HeadToHeadTable({
   showAllMatchesOfDay = false,
 }: Props) {
   const [showTable, setShowTable] = useState(true);
+  const [formModalTeam, setFormModalTeam] = useState<TeamStatRow | null>(null);
   const [filters, setFilters] = useState({
     league: '',
     next: '',
     recommend: '',
     h2h: '',
+    homeForm: '',
+    awayForm: '',
   });
+
+  const formSearchText = (team: TeamStatRow) =>
+    currentSeasonFormMatches(team)
+      .flatMap((match) => {
+        const teamIsHome = match.homeTeam === team.teamName;
+        const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+        const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+        const outcome =
+          teamGoals > opponentGoals ? 'win W' : teamGoals < opponentGoals ? 'loss L' : 'draw D';
+        return [
+          new Date(match.date).toLocaleDateString('en-GB', {
+            timeZone: 'Asia/Bangkok',
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }),
+          match.date,
+          match.homeTeam,
+          match.awayTeam,
+          match.homeGoals,
+          match.awayGoals,
+          `${match.homeGoals}:${match.awayGoals}`,
+          outcome,
+        ];
+      })
+      .join(' ')
+      .toLowerCase();
 
   const pairs = useMemo(
     () =>
@@ -78,7 +123,9 @@ export function HeadToHeadTable({
         textMatches(searchText.league, filters.league) &&
         textMatches(searchText.next, filters.next) &&
         textMatches(searchText.recommend, filters.recommend) &&
-        textMatches(searchText.h2h, filters.h2h)
+        textMatches(searchText.h2h, filters.h2h) &&
+        formSearchText(pair.home).includes(filters.homeForm.toLowerCase()) &&
+        formSearchText(pair.away).includes(filters.awayForm.toLowerCase())
       );
     });
   }, [pairs, filters]);
@@ -184,6 +231,8 @@ export function HeadToHeadTable({
             <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">Next match</th>
             <th className="min-w-[200px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Recommend</th>
             <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Head to head result</th>
+            <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Home Form</th>
+            <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Away Form</th>
           </tr>
           <tr className="bg-slate-50 text-left">
             <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
@@ -221,6 +270,22 @@ export function HeadToHeadTable({
                 value={filters.h2h}
                 onChange={(e) => setFilters((current) => ({ ...current, h2h: e.target.value }))}
                 placeholder="result…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
+            <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
+              <input
+                value={filters.homeForm}
+                onChange={(e) => setFilters((current) => ({ ...current, homeForm: e.target.value }))}
+                placeholder="home form…"
+                className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
+              />
+            </th>
+            <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
+              <input
+                value={filters.awayForm}
+                onChange={(e) => setFilters((current) => ({ ...current, awayForm: e.target.value }))}
+                placeholder="away form…"
                 className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
             </th>
@@ -345,12 +410,73 @@ export function HeadToHeadTable({
                       <span className="text-slate-400">—</span>
                     )}
                   </td>
+                  {[p.home, p.away].map((team, index) => {
+                    const matches = currentSeasonFormMatches(team);
+                    const visibleMatches = matches.slice(0, 5);
+                    return (
+                      <td
+                        key={index === 0 ? 'home-form' : 'away-form'}
+                        className="min-w-[220px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0"
+                      >
+                        {matches.length > 0 ? (
+                          <div className="flex flex-col gap-0.5 text-xs text-slate-600">
+                            {visibleMatches.map((match) => {
+                              const teamIsHome = match.homeTeam === team.teamName;
+                              const teamGoals = teamIsHome
+                                ? match.homeGoals
+                                : match.awayGoals;
+                              const opponentGoals = teamIsHome
+                                ? match.awayGoals
+                                : match.homeGoals;
+                              const resultClass =
+                                teamGoals > opponentGoals
+                                  ? 'text-qualify'
+                                  : teamGoals < opponentGoals
+                                    ? 'text-fail'
+                                    : 'text-slate-600';
+                              return (
+                                <span
+                                  key={`${match.fixtureId}-${match.date}`}
+                                  className={resultClass}
+                                >
+                                  <span className="mr-1 italic text-slate-400">
+                                    {new Date(match.date).toLocaleDateString('en-GB', {
+                                      timeZone: 'Asia/Bangkok',
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                    })}
+                                  </span>
+                                  {match.homeTeam}{' '}
+                                  <strong>
+                                    {match.homeGoals}:{match.awayGoals}
+                                  </strong>{' '}
+                                  {match.awayTeam}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                        {matches.length > 5 && (
+                          <button
+                            type="button"
+                            onClick={() => setFormModalTeam(team)}
+                            className="mt-2 text-xs font-semibold text-slate-600 underline"
+                          >
+                            More
+                          </button>
+                        )}
+                      </td>
+                    );
+                  })}
                 </tr>
               );
             })
           ) : (
             <tr>
-              <td colSpan={4} className="px-4 py-6 text-sm text-slate-500">
+              <td colSpan={6} className="px-4 py-6 text-sm text-slate-500">
                 <p>No upcoming head-to-head fixtures match the current filters yet.</p>
                 <p className="mt-1 text-xs text-slate-400">
                   Both opposing teams must qualify for at least one shared metric.
@@ -361,6 +487,76 @@ export function HeadToHeadTable({
         </tbody>
       </table>
       </div>
+      {formModalTeam && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          role="presentation"
+          onClick={() => setFormModalTeam(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="head-to-head-form-history-title"
+            className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 p-4">
+              <div>
+                <h2 id="head-to-head-form-history-title" className="font-semibold text-slate-800">
+                  {formModalTeam.teamName} — Form
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Completed current-season matches, newest first
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFormModalTeam(null)}
+                className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-700"
+              >
+                Close
+              </button>
+            </div>
+            <div className="overflow-y-auto p-4">
+              <div className="flex flex-col gap-1 text-xs text-slate-600">
+                {currentSeasonFormMatches(formModalTeam).map((match) => {
+                  const teamIsHome = match.homeTeam === formModalTeam.teamName;
+                  const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+                  const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+                  const resultClass =
+                    teamGoals > opponentGoals
+                      ? 'text-qualify'
+                      : teamGoals < opponentGoals
+                        ? 'text-fail'
+                        : 'text-slate-600';
+                  return (
+                    <div
+                      key={`${match.fixtureId}-${match.date}`}
+                      className={`flex gap-3 py-1 ${resultClass}`}
+                    >
+                      <span className="shrink-0 italic text-slate-400">
+                        {new Date(match.date).toLocaleDateString('en-GB', {
+                          timeZone: 'Asia/Bangkok',
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </span>
+                      <span>
+                        {match.homeTeam} (Home){' '}
+                        <strong>
+                          {match.homeGoals}:{match.awayGoals}
+                        </strong>{' '}
+                        {match.awayTeam} (Away)
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
