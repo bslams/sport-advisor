@@ -217,6 +217,7 @@ function ResultsCard({
             <h3 className="break-words text-lg font-semibold text-slate-900">
               {formatTeamWithRank(row.teamName, row.teamRank)}
             </h3>
+            <FormBadges form={row.form} />
             {row.nextFixture && (
               <span className="text-[10px] font-semibold tracking-wide text-slate-500">
                 ({row.nextFixture.home ? 'home' : 'away'})
@@ -253,12 +254,37 @@ function ResultsCard({
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-[10px] font-normal text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <span className="font-semibold uppercase tracking-wide">Form</span>
-              <FormBadges form={row.form} />
-            </span>
+      <div className="mt-4 rounded-xl border border-slate-200 bg-transparent p-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Recommend
+        </p>
+        {recommended.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {recommended.map((key) => {
+              const latestStat = displayMetricStat(row, key, criteria);
+              const seasonStat = seasonStatFor(row, key, criteria);
+              return (
+                <div
+                  key={key}
+                  className="min-w-0 max-w-full flex-none rounded-lg bg-slate-50 px-3 py-2"
+                >
+                  <p className="whitespace-nowrap text-sm font-semibold text-qualify">
+                    {displayMetricLabel(key)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Latest {latestStat.percent}% · Season {seasonStat.percent ?? '—'}%
+                    {latestStat.impliedPercent !== null
+                      ? ` · Market ${latestStat.impliedPercent}%`
+                      : ''}
+                  </p>
+                </div>
+              );
+            })}
           </div>
+        ) : (
+          <p className="mt-2 text-sm text-slate-400">—</p>
+        )}
+      </div>
 
           <details className="mt-4 rounded-xl border border-slate-200">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
@@ -353,38 +379,6 @@ function ResultsCard({
             </div>
           </details>
 
-      <div className="mt-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Recommended
-        </p>
-        {recommended.length > 0 ? (
-          <div className="mt-2 space-y-2">
-            {recommended.map((key) => {
-              const latestStat = displayMetricStat(row, key, criteria);
-              const seasonStat = seasonStatFor(row, key, criteria);
-              return (
-                <div
-                  key={key}
-                  className="rounded-xl border border-slate-200 bg-transparent px-3 py-2"
-                >
-                  <p className="break-words text-sm font-semibold text-qualify">
-                    {displayMetricLabel(key)}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-600">
-                    Latest {latestStat.percent}% · Season {seasonStat.percent ?? '—'}%
-                    {latestStat.impliedPercent !== null
-                      ? ` · Market ${latestStat.impliedPercent}%`
-                      : ''}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="mt-2 text-sm text-slate-400">—</p>
-        )}
-      </div>
-
       <details className="mt-4 rounded-xl border border-slate-200">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
           <span>All statistics</span>
@@ -423,6 +417,7 @@ export function MobileResultsCards({
   const [filters, setFilters] = useState<ResultsFilters>(emptyResultsFilters);
   const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [showFilters, setShowFilters] = useState(true);
 
   const filtered = useMemo(
     () => filterAndSortResults(rows, criteria, filters, sortColumn, sortDir),
@@ -451,16 +446,26 @@ export function MobileResultsCards({
               {rows.length === 1 ? '' : 's'}.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setFilters(emptyResultsFilters())}
-            className="min-h-11 shrink-0 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Clear filters
-          </button>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setFilters(emptyResultsFilters())}
+              className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Clear filters
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFilters((visible) => !visible)}
+              className="min-h-11 rounded-xl border border-sky-300 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-50"
+            >
+              {showFilters ? 'Hide filters' : 'Show filters'}
+            </button>
+          </div>
         </div>
 
-        <div className="mt-4 grid gap-3">
+        <div hidden={!showFilters}>
+          <div className="mt-4 grid gap-3">
           <label>
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Team or league
@@ -515,9 +520,15 @@ export function MobileResultsCards({
                   recommend: event.currentTarget.value,
                 })
               }
-              placeholder="Search metric"
+              list="mobile-recommendation-options"
+              placeholder="Search or select metric"
               className={`mt-1 ${mobileInputClass}`}
             />
+            <datalist id="mobile-recommendation-options">
+              {DISPLAY_METRIC_KEYS.map((key) => (
+                <option key={key} value={displayMetricLabel(key)} />
+              ))}
+            </datalist>
           </label>
           <div className="grid grid-cols-[1fr_auto] items-end gap-3">
             <label className="min-w-0">
@@ -555,32 +566,33 @@ export function MobileResultsCards({
               {sortDir === 'asc' ? '↑' : '↓'}
             </button>
           </div>
-        </div>
-
-        <details className="mt-4 rounded-xl border border-slate-200">
-          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden">
-            <span>Metric minimum filters</span>
-            <span className="text-xs text-slate-400">Optional</span>
-          </summary>
-          <div className="grid grid-cols-2 gap-3 border-t border-slate-100 p-3">
-            {DISPLAY_METRIC_KEYS.map((key) => (
-              <label key={key} className="min-w-0">
-                <span className="block min-h-9 text-xs leading-4 text-slate-600">
-                  {displayMetricLabel(key)}
-                </span>
-                <input
-                  value={filters.metrics[key]}
-                  onChange={(event) =>
-                    updateMetricFilter(key, event.currentTarget.value)
-                  }
-                  placeholder="min %"
-                  inputMode="numeric"
-                  className={`mt-1 ${mobileInputClass}`}
-                />
-              </label>
-            ))}
           </div>
-        </details>
+
+          <details className="mt-4 rounded-xl border border-slate-200">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm font-medium text-slate-700 [&::-webkit-details-marker]:hidden">
+              <span>Metric minimum filters</span>
+              <span className="text-xs text-slate-400">Optional</span>
+            </summary>
+            <div className="grid grid-cols-2 gap-3 border-t border-slate-100 p-3">
+              {DISPLAY_METRIC_KEYS.map((key) => (
+                <label key={key} className="min-w-0">
+                  <span className="block min-h-9 text-xs leading-4 text-slate-600">
+                    {displayMetricLabel(key)}
+                  </span>
+                  <input
+                    value={filters.metrics[key]}
+                    onChange={(event) =>
+                      updateMetricFilter(key, event.currentTarget.value)
+                    }
+                    placeholder="min %"
+                    inputMode="numeric"
+                    className={`mt-1 ${mobileInputClass}`}
+                  />
+                </label>
+              ))}
+            </div>
+          </details>
+        </div>
       </div>
 
       {filtered.length > 0 ? (

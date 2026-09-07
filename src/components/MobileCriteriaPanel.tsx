@@ -10,7 +10,6 @@ import {
 interface Props {
   criteria: ScanCriteria;
   onChange: (next: ScanCriteria) => void;
-  onClear: () => void;
   onReset: () => void;
   resultCount: number;
   active: boolean;
@@ -18,12 +17,13 @@ interface Props {
   onDaysAheadChange: (next: number) => void;
   upcomingFrom: Date;
   onUpcomingFromChange: (next: Date) => void;
+  showAllMatchesOfDay: boolean;
+  onShowAllMatchesOfDayChange: (next: boolean) => void;
 }
 
 export function MobileCriteriaPanel({
   criteria,
   onChange,
-  onClear,
   onReset,
   resultCount,
   active,
@@ -31,6 +31,8 @@ export function MobileCriteriaPanel({
   onDaysAheadChange,
   upcomingFrom,
   onUpcomingFromChange,
+  showAllMatchesOfDay,
+  onShowAllMatchesOfDayChange,
 }: Props) {
   const [showFilters, setShowFilters] = useState(true);
   const enabledMetricCount = METRIC_KEYS.filter(
@@ -117,6 +119,19 @@ export function MobileCriteriaPanel({
             </span>
           </label>
 
+          <label className="flex min-h-11 items-center gap-3 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700">
+            <input
+              id="mobile-show-all-matches-of-day"
+              type="checkbox"
+              checked={showAllMatchesOfDay}
+              onChange={(event) =>
+                onShowAllMatchesOfDayChange(event.currentTarget.checked)
+              }
+              className="h-5 w-5 shrink-0 accent-emerald-600"
+            />
+            <span>Show all matches of the day</span>
+          </label>
+
           <label className="min-w-0">
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
               Threshold %
@@ -155,6 +170,58 @@ export function MobileCriteriaPanel({
               className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
             />
           </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="min-w-0">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Latest matches (N)
+              </span>
+              <input
+                id="mobile-last-n"
+                type="number"
+                min={1}
+                max={50}
+                value={Number.isNaN(criteria.lastN) ? '' : criteria.lastN}
+                onChange={(event) =>
+                  onChange({
+                    ...criteria,
+                    lastN: event.currentTarget.valueAsNumber,
+                  })
+                }
+                placeholder="10"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+              />
+            </label>
+
+            <label className="min-w-0">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Minimum matches
+              </span>
+              <input
+                id="mobile-min-matches"
+                type="number"
+                min={0}
+                value={
+                  Number.isNaN(criteria.minMatchesPlayed)
+                    ? ''
+                    : criteria.minMatchesPlayed
+                }
+                onChange={(event) =>
+                  onChange({
+                    ...criteria,
+                    minMatchesPlayed: event.currentTarget.valueAsNumber,
+                  })
+                }
+                placeholder="3"
+                className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+              />
+            </label>
+          </div>
+
+          <p className="text-xs leading-5 text-slate-400">
+            Blank Latest matches uses all current-season matches. Minimum
+            matches applies to each team.
+          </p>
         </div>
 
         <details className="mt-4 rounded-xl border border-slate-200">
@@ -167,58 +234,6 @@ export function MobileCriteriaPanel({
           </summary>
 
           <div className="space-y-4 border-t border-slate-100 p-3">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="min-w-0">
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Latest matches (N)
-                </span>
-                <input
-                  id="mobile-last-n"
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={Number.isNaN(criteria.lastN) ? '' : criteria.lastN}
-                  onChange={(event) =>
-                    onChange({
-                      ...criteria,
-                      lastN: event.currentTarget.valueAsNumber,
-                    })
-                  }
-                  placeholder="10"
-                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                />
-              </label>
-
-              <label className="min-w-0">
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Minimum matches
-                </span>
-                <input
-                  id="mobile-min-matches"
-                  type="number"
-                  min={0}
-                  value={
-                    Number.isNaN(criteria.minMatchesPlayed)
-                      ? ''
-                      : criteria.minMatchesPlayed
-                  }
-                  onChange={(event) =>
-                    onChange({
-                      ...criteria,
-                      minMatchesPlayed: event.currentTarget.valueAsNumber,
-                    })
-                  }
-                  placeholder="3"
-                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
-                />
-              </label>
-            </div>
-
-            <p className="text-xs leading-5 text-slate-400">
-              Blank Latest matches uses all current-season matches. Minimum
-              matches applies to each team.
-            </p>
-
             <fieldset>
               <legend className="text-sm font-semibold text-slate-700">
                 Scan conditions (OR)
@@ -300,14 +315,7 @@ export function MobileCriteriaPanel({
           </div>
         </details>
 
-        <div className="mt-4 flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={onClear}
-            className="min-h-11 w-full rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Clear inputs
-          </button>
+        <div className="flex flex-col gap-2">
           <button
             type="button"
             onClick={onReset}

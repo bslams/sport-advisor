@@ -28,6 +28,7 @@ interface Props {
   daysAhead?: number;
   scope?: HeadToHeadScope;
   from?: Date;
+  showAllMatchesOfDay?: boolean;
 }
 
 function formatMatchDate(date: string, withTime = true): string {
@@ -138,6 +139,9 @@ function HeadToHeadCard({
           <p className="mt-1 break-words text-sm font-semibold text-slate-800">
             {formatTeamWithRank(pair.home.teamName, pair.home.teamRank)}
           </p>
+          <div className="mt-1">
+            <FormBadges form={pair.home.form} />
+          </div>
         </div>
         <span className="text-xs font-semibold text-slate-400">vs</span>
         <div className="min-w-0 text-right">
@@ -147,10 +151,13 @@ function HeadToHeadCard({
           <p className="mt-1 break-words text-sm font-semibold text-slate-800">
             {formatTeamWithRank(pair.away.teamName, pair.away.teamRank)}
           </p>
+          <div className="mt-1 flex justify-end">
+            <FormBadges form={pair.away.form} />
+          </div>
         </div>
       </div>
 
-      <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-transparent p-3">
+      <div className="mt-4 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-transparent p-3">
         {[
           { title: 'Shared by both teams', items: recommendationGroups.shared },
           { title: 'Home', items: recommendationGroups.home },
@@ -158,7 +165,7 @@ function HeadToHeadCard({
         ]
           .filter((section) => section.items.length > 0)
           .map((section) => (
-            <div key={section.title}>
+            <div key={section.title} className="py-2 first:pt-0 last:pb-0">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                 {section.title}
               </p>
@@ -179,17 +186,6 @@ function HeadToHeadCard({
       {nextRound && (
         <p className="mt-3 text-xs text-slate-500">Round: {nextRound}</p>
       )}
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-[10px] font-normal text-slate-500">
-        <span className="inline-flex items-center gap-1">
-          <span className="font-semibold uppercase tracking-wide">Home</span>
-          <FormBadges form={pair.home.form} />
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="font-semibold uppercase tracking-wide">Away</span>
-          <FormBadges form={pair.away.form} />
-        </span>
-      </div>
 
       <details className="mt-4 rounded-xl border border-slate-200">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
@@ -258,6 +254,7 @@ export function MobileHeadToHeadCards({
   daysAhead = 7,
   scope = 'latest',
   from,
+  showAllMatchesOfDay = false,
 }: Props) {
   const [showCards, setShowCards] = useState(true);
   const [filters, setFilters] = useState({
@@ -276,8 +273,9 @@ export function MobileHeadToHeadCards({
         daysAhead,
         scope,
         from,
+        showAllMatchesOfDay,
       }),
-    [rows, allRows, criteria, daysAhead, scope, from],
+    [rows, allRows, criteria, daysAhead, scope, from, showAllMatchesOfDay],
   );
 
   const filteredPairs = useMemo(() => {
@@ -366,9 +364,15 @@ export function MobileHeadToHeadCards({
           <input
             value={filters.recommend}
             onChange={(e) => setFilters((current) => ({ ...current, recommend: e.target.value }))}
-            placeholder="Search metric…"
+            list="mobile-head-to-head-recommendation-options"
+            placeholder="Search or select metric…"
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
           />
+          <datalist id="mobile-head-to-head-recommendation-options">
+            {[...DISPLAY_METRIC_KEYS, ...HALF_COMPARISON_KEYS].map((key) => (
+              <option key={key} value={displayMetricLabel(key)} />
+            ))}
+          </datalist>
           <input
             value={filters.h2h}
             onChange={(e) => setFilters((current) => ({ ...current, h2h: e.target.value }))}

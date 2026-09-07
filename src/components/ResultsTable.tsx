@@ -291,9 +291,15 @@ export function ResultsTable({ rows, criteria }: Props) {
               <input
                 value={filters.recommend}
                 onChange={(e) => setFilters({ ...filters, recommend: e.target.value })}
-                placeholder="search metric…"
+                list="desktop-recommendation-options"
+                placeholder="search or select metric…"
                 className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
+              <datalist id="desktop-recommendation-options">
+                {DISPLAY_METRIC_KEYS.map((key) => (
+                  <option key={key} value={displayMetricLabel(key)} />
+                ))}
+              </datalist>
             </th>
             <th
               style={{ position: 'sticky', left: 640, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
@@ -350,15 +356,19 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="z-10 w-[220px] min-w-[220px] bg-white px-3 py-2 align-top font-medium"
               >
                 <div className="flex flex-col gap-0.5">
-                  <span>{formatTeamWithRank(r.teamName, r.teamRank)}</span>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="min-w-0">
+                      {formatTeamWithRank(r.teamName, r.teamRank)}
+                    </span>
+                    <span className="shrink-0 text-[10px] font-normal text-slate-500">
+                      <FormBadges form={r.form} />
+                    </span>
+                  </div>
                   {r.nextFixture && (
                     <span className="text-[10px] font-normal tracking-wide text-slate-500">
                       ({r.nextFixture.home ? 'home' : 'away'})
                     </span>
                   )}
-                  <div className="mt-1 flex items-center gap-1 text-[10px] font-normal text-slate-500">
-                    <FormBadges form={r.form} />
-                  </div>
                 </div>
                 <span className="text-xs font-normal text-slate-400">
                   ({r.leagueName}

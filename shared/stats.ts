@@ -258,6 +258,25 @@ export function isFixtureUpcomingWithinCalendarDays(
   return fixtureDate.getTime() < endExclusive.getTime();
 }
 
+/** Whether a fixture falls anywhere on the selected local calendar day. */
+export function isFixtureOnCalendarDay(
+  fixtureIso: string | undefined,
+  day: Date,
+): boolean {
+  if (!fixtureIso) return false;
+  const fixtureDate = new Date(fixtureIso);
+  if (Number.isNaN(fixtureDate.getTime())) return false;
+
+  const startOfDay = new Date(day);
+  startOfDay.setHours(0, 0, 0, 0);
+  const endOfDay = new Date(startOfDay);
+  endOfDay.setDate(endOfDay.getDate() + 1);
+  return (
+    fixtureDate.getTime() >= startOfDay.getTime() &&
+    fixtureDate.getTime() < endOfDay.getTime()
+  );
+}
+
 /** Whether the criteria are valid enough to display any data at all. */
 export function criteriaAreActive(criteria: Partial<ScanCriteria> | null): boolean {
   if (!criteria) return false;

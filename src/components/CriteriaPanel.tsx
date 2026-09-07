@@ -9,7 +9,6 @@ import {
 interface Props {
   criteria: ScanCriteria;
   onChange: (next: ScanCriteria) => void;
-  onClear: () => void;
   onReset: () => void;
   resultCount: number;
   active: boolean;
@@ -17,12 +16,13 @@ interface Props {
   onDaysAheadChange: (next: number) => void;
   upcomingFrom: Date;
   onUpcomingFromChange: (next: Date) => void;
+  showAllMatchesOfDay: boolean;
+  onShowAllMatchesOfDayChange: (next: boolean) => void;
 }
 
 export function CriteriaPanel({
   criteria,
   onChange,
-  onClear,
   onReset,
   resultCount,
   active,
@@ -30,6 +30,8 @@ export function CriteriaPanel({
   onDaysAheadChange,
   upcomingFrom,
   onUpcomingFromChange,
+  showAllMatchesOfDay,
+  onShowAllMatchesOfDayChange,
 }: Props) {
   return (
     <div className="sticky top-0 z-40 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -59,6 +61,16 @@ export function CriteriaPanel({
           <span className="text-xs text-slate-400">
             Defaults to the screen load time.
           </span>
+        </label>
+
+        <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            checked={showAllMatchesOfDay}
+            onChange={(e) => onShowAllMatchesOfDayChange(e.target.checked)}
+            className="h-4 w-4 accent-emerald-600"
+          />
+          <span>Show all matches of the day</span>
         </label>
 
         <label className="flex flex-col gap-1">
@@ -137,12 +149,6 @@ export function CriteriaPanel({
 
         <div className="flex items-end">
           <div className="flex flex-wrap gap-2">
-            <button
-              onClick={onClear}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Clear inputs
-            </button>
             <button
               type="button"
               onClick={onReset}

@@ -8,6 +8,7 @@ import { ScanCriteria } from '../shared/types';
 import {
   DEFAULT_CRITERIA,
   criteriaAreActive,
+  isFixtureOnCalendarDay,
   isFixtureUpcomingWithinCalendarDays,
   rowQualifies,
 } from '../shared/stats';
@@ -18,6 +19,7 @@ export default function App() {
   // Screen fixture window; email generation accepts the same values when
   // callers provide them through the email API.
   const [daysAhead, setDaysAhead] = useState<number>(2);
+  const [showAllMatchesOfDay, setShowAllMatchesOfDay] = useState(false);
   const initialUpcomingFrom = useRef(new Date());
   const [upcomingFrom, setUpcomingFrom] = useState(initialUpcomingFrom.current);
 
@@ -28,17 +30,17 @@ export default function App() {
     if (!payload || !active) return [];
     return payload.rows.filter(
       (r) =>
-        isFixtureUpcomingWithinCalendarDays(
-          r.nextFixture?.date,
-          days,
-          upcomingFrom,
-        ) &&
+        (showAllMatchesOfDay
+          ? isFixtureOnCalendarDay(r.nextFixture?.date, upcomingFrom)
+          : isFixtureUpcomingWithinCalendarDays(
+              r.nextFixture?.date,
+              days,
+              upcomingFrom,
+            )) &&
         rowQualifies(r, criteria),
     );
-  }, [payload, criteria, active, days, upcomingFrom]);
+  }, [payload, criteria, active, days, upcomingFrom, showAllMatchesOfDay]);
 
-  const clearInputs = () =>
-    setCriteria({ ...criteria, threshold: NaN, lastN: NaN, minMatchesPlayed: NaN });
   const resetCriteria = () => {
     setCriteria({
       ...DEFAULT_CRITERIA,
@@ -47,6 +49,7 @@ export default function App() {
     });
     setUpcomingFrom(new Date(initialUpcomingFrom.current));
     setDaysAhead(2);
+    setShowAllMatchesOfDay(false);
   };
 
   return (
@@ -77,7 +80,6 @@ export default function App() {
             <CriteriaPanel
               criteria={criteria}
               onChange={setCriteria}
-              onClear={clearInputs}
               onReset={resetCriteria}
               resultCount={rows.length}
               active={active}
@@ -85,6 +87,8 @@ export default function App() {
               onDaysAheadChange={setDaysAhead}
               upcomingFrom={upcomingFrom}
               onUpcomingFromChange={setUpcomingFrom}
+              showAllMatchesOfDay={showAllMatchesOfDay}
+              onShowAllMatchesOfDayChange={setShowAllMatchesOfDay}
             />
 
             {loading && (
@@ -118,6 +122,7 @@ export default function App() {
                   criteria={criteria}
                   daysAhead={days}
                   from={upcomingFrom}
+                  showAllMatchesOfDay={showAllMatchesOfDay}
                   scope="season"
                 />
               </>
@@ -140,7 +145,6 @@ export default function App() {
           error={error}
           criteria={criteria}
           onChange={setCriteria}
-          onClear={clearInputs}
           onReset={resetCriteria}
           resultCount={rows.length}
           active={active}
@@ -149,6 +153,8 @@ export default function App() {
           onDaysAheadChange={setDaysAhead}
           upcomingFrom={upcomingFrom}
           onUpcomingFromChange={setUpcomingFrom}
+          showAllMatchesOfDay={showAllMatchesOfDay}
+          onShowAllMatchesOfDayChange={setShowAllMatchesOfDay}
           rows={rows}
           allRows={payload?.rows}
         />

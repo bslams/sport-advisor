@@ -26,6 +26,7 @@ interface Props {
   daysAhead?: number;
   scope?: 'latest' | 'season';
   from?: Date;
+  showAllMatchesOfDay?: boolean;
 }
 
 /**
@@ -43,6 +44,7 @@ export function HeadToHeadTable({
   daysAhead = 7,
   scope = 'latest',
   from,
+  showAllMatchesOfDay = false,
 }: Props) {
   const [showTable, setShowTable] = useState(true);
   const [filters, setFilters] = useState({
@@ -61,8 +63,9 @@ export function HeadToHeadTable({
         daysAhead,
         scope,
         from,
+        showAllMatchesOfDay,
       }),
-    [rows, allRows, criteria, daysAhead, scope, from],
+    [rows, allRows, criteria, daysAhead, scope, from, showAllMatchesOfDay],
   );
 
   const filteredPairs = useMemo(() => {
@@ -203,9 +206,15 @@ export function HeadToHeadTable({
               <input
                 value={filters.recommend}
                 onChange={(e) => setFilters((current) => ({ ...current, recommend: e.target.value }))}
-                placeholder="metric…"
+                list="head-to-head-recommendation-options"
+                placeholder="search or select metric…"
                 className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
+              <datalist id="head-to-head-recommendation-options">
+                {[...DISPLAY_METRIC_KEYS, ...HALF_COMPARISON_KEYS].map((key) => (
+                  <option key={key} value={displayMetricLabel(key)} />
+                ))}
+              </datalist>
             </th>
             <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
               <input

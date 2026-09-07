@@ -10,7 +10,6 @@ interface Props {
   error: string | null;
   criteria: ScanCriteria;
   onChange: (next: ScanCriteria) => void;
-  onClear: () => void;
   onReset: () => void;
   resultCount: number;
   active: boolean;
@@ -19,6 +18,8 @@ interface Props {
   onDaysAheadChange: (next: number) => void;
   upcomingFrom: Date;
   onUpcomingFromChange: (next: Date) => void;
+  showAllMatchesOfDay: boolean;
+  onShowAllMatchesOfDayChange: (next: boolean) => void;
   rows: TeamStatRow[];
   allRows?: TeamStatRow[];
 }
@@ -29,7 +30,6 @@ export function MobileAppView({
   error,
   criteria,
   onChange,
-  onClear,
   onReset,
   resultCount,
   active,
@@ -38,6 +38,8 @@ export function MobileAppView({
   onDaysAheadChange,
   upcomingFrom,
   onUpcomingFromChange,
+  showAllMatchesOfDay,
+  onShowAllMatchesOfDayChange,
   rows,
   allRows,
 }: Props) {
@@ -79,7 +81,6 @@ export function MobileAppView({
         <MobileCriteriaPanel
           criteria={criteria}
           onChange={onChange}
-          onClear={onClear}
           onReset={onReset}
           resultCount={resultCount}
           active={active}
@@ -87,6 +88,8 @@ export function MobileAppView({
           onDaysAheadChange={onDaysAheadChange}
           upcomingFrom={upcomingFrom}
           onUpcomingFromChange={onUpcomingFromChange}
+          showAllMatchesOfDay={showAllMatchesOfDay}
+          onShowAllMatchesOfDayChange={onShowAllMatchesOfDayChange}
         />
 
         {loading && (
@@ -152,6 +155,7 @@ export function MobileAppView({
               rows={rows}
               criteria={criteria}
               from={upcomingFrom}
+              showAllMatchesOfDay={showAllMatchesOfDay}
             />
             <MobileHeadToHeadCards
               rows={rows}
@@ -159,6 +163,7 @@ export function MobileAppView({
               criteria={criteria}
               daysAhead={days}
               from={upcomingFrom}
+              showAllMatchesOfDay={showAllMatchesOfDay}
               scope="season"
             />
           </div>

@@ -1,4 +1,5 @@
 import {
+  isFixtureOnCalendarDay,
   isFixtureUpcomingWithinCalendarDays,
   metricQualifies,
 } from '../../shared/stats';
@@ -164,6 +165,7 @@ export function buildHeadToHeadRows({
   daysAhead = 7,
   scope = 'latest',
   from = new Date(),
+  showAllMatchesOfDay = false,
 }: {
   rows: TeamStatRow[];
   criteria: ScanCriteria;
@@ -171,16 +173,19 @@ export function buildHeadToHeadRows({
   daysAhead?: number;
   scope?: HeadToHeadScope;
   from?: Date;
+  showAllMatchesOfDay?: boolean;
 }): HeadToHeadRow[] {
   const sourceRows =
     scope === 'season' && allRows
       ? allRows.filter(
           (row) =>
-            isFixtureUpcomingWithinCalendarDays(
-              row.nextFixture?.date,
-              daysAhead,
-              from,
-            ) &&
+            (showAllMatchesOfDay
+              ? isFixtureOnCalendarDay(row.nextFixture?.date, from)
+              : isFixtureUpcomingWithinCalendarDays(
+                  row.nextFixture?.date,
+                  daysAhead,
+                  from,
+                )) &&
             (!Number.isFinite(criteria.minMatchesPlayed) ||
               row.seasonMatchesPlayed >= criteria.minMatchesPlayed),
         )
