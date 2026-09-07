@@ -5,7 +5,7 @@ import {
   formatTeamWithRank,
   leagueById,
 } from '../../shared/leagues';
-import { ScanCriteria, TeamStatRow } from '../../shared/types';
+import { H2HMatch, ScanCriteria, TeamStatRow } from '../../shared/types';
 import {
   buildHeadToHeadRows,
   headToHeadSearchText,
@@ -45,6 +45,83 @@ function formatMatchDate(date: string, withTime = true): string {
   });
 }
 
+function directionalFormMatches(
+  row: TeamStatRow,
+): H2HMatch[] {
+  const matches = row.matchLog ?? [];
+  const currentSeason = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+  return matches
+    .filter(
+      (match) =>
+        match.season === currentSeason &&
+        (match.homeTeam === row.teamName || match.awayTeam === row.teamName),
+    )
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
+function MatchHistoryDetails({
+  title,
+  matches,
+  teamName,
+}: {
+  title: string;
+  matches: H2HMatch[];
+  teamName: string;
+}) {
+  return (
+    <details className="mt-4 rounded-xl border border-slate-200">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+        <span>{title}</span>
+        <span className="text-xs font-normal text-slate-400">
+          {matches.length} found
+        </span>
+      </summary>
+      <div className="p-3">
+        {matches.length > 0 ? (
+          <ul className="space-y-1">
+            {matches.map((match) => {
+              const teamIsHome = match.homeTeam === teamName;
+              const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+              const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+              const resultClass =
+                teamGoals > opponentGoals
+                  ? 'text-qualify'
+                  : teamGoals < opponentGoals
+                    ? 'text-fail'
+                    : 'text-slate-600';
+              return (
+                <li
+                  key={`${match.fixtureId}-${match.date}`}
+                  className="flex items-start gap-2 py-0.5 text-slate-600"
+                >
+                  <time
+                    dateTime={match.date}
+                    className="shrink-0 text-xs italic text-slate-400"
+                  >
+                    {formatMatchDate(match.date, false)}
+                  </time>
+                  <span className={`min-w-0 break-words text-right text-xs ${resultClass}`}>
+                    {match.homeTeam}{' '}
+                    <strong className="text-slate-800">
+                      {match.homeGoals}:{match.awayGoals}
+                    </strong>{' '}
+                    {match.awayTeam}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-slate-400">No completed matches found.</p>
+        )}
+      </div>
+    </details>
+  );
+}
+
 function HeadToHeadCard({
   pair,
   scope,
@@ -54,6 +131,7 @@ function HeadToHeadCard({
   scope: HeadToHeadScope;
   criteria: ScanCriteria;
 }) {
+  const [showDetails, setShowDetails] = useState(true);
   const leagueCountry = leagueCountryName(pair.leagueId);
   const flagCode = countryFlagCode(leagueById(pair.leagueId)?.country ?? '');
   const nextRound = formatRound(pair.home.nextFixture?.round);
@@ -104,6 +182,8 @@ function HeadToHeadCard({
   };
 
   const recommendationGroups = groupedRecommendationLabels(pair.matched);
+  const homeFormMatches = directionalFormMatches(pair.home);
+  const awayFormMatches = directionalFormMatches(pair.away);
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -157,6 +237,18 @@ function HeadToHeadCard({
         </div>
       </div>
 
+      <div className="mt-3 flex justify-end">
+        <button
+          type="button"
+          onClick={() => setShowDetails((visible) => !visible)}
+          aria-expanded={showDetails}
+          className="min-h-9 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700"
+        >
+          {showDetails ? 'Hide details' : 'Show details'}
+        </button>
+      </div>
+
+      <div hidden={!showDetails}>
       <div className="mt-4 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-transparent p-3">
         {[
           { title: 'Shared by both teams', items: recommendationGroups.shared },
@@ -194,13 +286,13 @@ function HeadToHeadCard({
             {pair.h2h.length} found
           </span>
         </summary>
-        <div className="border-t border-slate-100 p-3">
+        <div className="p-3">
           {pair.h2h.length > 0 ? (
-            <ul className="divide-y divide-slate-100">
+            <ul className="space-y-1">
               {pair.h2h.map((match) => (
                 <li
                   key={`${match.date}-${match.homeTeam}`}
-                  className="flex items-start gap-3 py-2 text-slate-600 first:pt-0 last:pb-0"
+                  className="flex items-start gap-2 py-0.5 text-slate-600"
                 >
                   <time
                     dateTime={match.date}
@@ -243,6 +335,18 @@ function HeadToHeadCard({
           )}
         </div>
       </details>
+
+      <MatchHistoryDetails
+        title="Home Form"
+        matches={homeFormMatches}
+        teamName={pair.home.teamName}
+      />
+      <MatchHistoryDetails
+        title="Away Form"
+        matches={awayFormMatches}
+        teamName={pair.away.teamName}
+      />
+      </div>
     </article>
   );
 }
@@ -257,6 +361,7 @@ export function MobileHeadToHeadCards({
   showAllMatchesOfDay = false,
 }: Props) {
   const [showCards, setShowCards] = useState(true);
+  const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState({
     league: '',
     next: '',
@@ -348,37 +453,50 @@ export function MobileHeadToHeadCards({
         </span>
       </button>
       <div id={cardsId} className="space-y-3 bg-white p-4" hidden={!showCards}>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <input
-            value={filters.league}
-            onChange={(e) => setFilters((current) => ({ ...current, league: e.target.value }))}
-            placeholder="Search league…"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={filters.next}
-            onChange={(e) => setFilters((current) => ({ ...current, next: e.target.value }))}
-            placeholder="Search next match…"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={filters.recommend}
-            onChange={(e) => setFilters((current) => ({ ...current, recommend: e.target.value }))}
-            list="mobile-head-to-head-recommendation-options"
-            placeholder="Search or select metric…"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <datalist id="mobile-head-to-head-recommendation-options">
-            {[...DISPLAY_METRIC_KEYS, ...HALF_COMPARISON_KEYS].map((key) => (
-              <option key={key} value={displayMetricLabel(key)} />
-            ))}
-          </datalist>
-          <input
-            value={filters.h2h}
-            onChange={(e) => setFilters((current) => ({ ...current, h2h: e.target.value }))}
-            placeholder="Search result…"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            onClick={() => setShowFilters((visible) => !visible)}
+            aria-controls={`${cardsId}-filters`}
+            aria-expanded={showFilters}
+            className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"
+          >
+            {showFilters ? 'Hide filters' : 'Show filters'}
+          </button>
+        </div>
+        <div id={`${cardsId}-filters`} hidden={!showFilters}>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input
+              value={filters.league}
+              onChange={(e) => setFilters((current) => ({ ...current, league: e.target.value }))}
+              placeholder="Search league…"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              value={filters.next}
+              onChange={(e) => setFilters((current) => ({ ...current, next: e.target.value }))}
+              placeholder="Search next match…"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              value={filters.recommend}
+              onChange={(e) => setFilters((current) => ({ ...current, recommend: e.target.value }))}
+              list="mobile-head-to-head-recommendation-options"
+              placeholder="Search or select metric…"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+            <datalist id="mobile-head-to-head-recommendation-options">
+              {[...DISPLAY_METRIC_KEYS, ...HALF_COMPARISON_KEYS].map((key) => (
+                <option key={key} value={displayMetricLabel(key)} />
+              ))}
+            </datalist>
+            <input
+              value={filters.h2h}
+              onChange={(e) => setFilters((current) => ({ ...current, h2h: e.target.value }))}
+              placeholder="Search result…"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
         </div>
         {filteredPairs.length > 0 ? (
           filteredPairs.map((pair) => (

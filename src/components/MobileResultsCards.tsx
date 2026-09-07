@@ -193,6 +193,7 @@ function ResultsCard({
   const recommended = recommendedDisplayMetrics(row, criteria);
   const headToHead = previousMeetingsForRow(row);
   const latestMatches = latestMatchesForRow(row);
+  const [showDetails, setShowDetails] = useState(true);
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -229,9 +230,18 @@ function ResultsCard({
           <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
             Qualifies
           </span>
+          <button
+            type="button"
+            onClick={() => setShowDetails((visible) => !visible)}
+            className="min-h-9 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700"
+            aria-expanded={showDetails}
+          >
+            {showDetails ? 'Hide details' : 'Show details'}
+          </button>
         </div>
       </div>
 
+      <div hidden={!showDetails}>
       <div className="mt-4 rounded-xl border border-slate-200 bg-transparent p-3">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
           Next match
@@ -293,9 +303,9 @@ function ResultsCard({
                 {latestMatches.length} found
               </span>
             </summary>
-            <div className="border-t border-slate-100 p-3">
+            <div className="p-3">
               {latestMatches.length > 0 ? (
-                <ul className="divide-y divide-slate-100">
+                <ul className="space-y-1">
                   {latestMatches.map((match) => {
                     const teamIsHome = match.homeTeam === row.teamName;
                     const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
@@ -309,7 +319,7 @@ function ResultsCard({
                     return (
                       <li
                         key={`${match.date}-${match.homeTeam}-${match.awayTeam}`}
-                        className="flex items-start gap-3 py-2 text-xs first:pt-0 last:pb-0"
+                        className="flex items-start gap-2 py-0.5 text-xs"
                       >
                         <time
                           dateTime={match.date}
@@ -339,9 +349,9 @@ function ResultsCard({
                 {headToHead.length} found
               </span>
             </summary>
-            <div className="border-t border-slate-100 p-3">
+            <div className="p-3">
               {headToHead.length > 0 ? (
-                <ul className="divide-y divide-slate-100">
+                <ul className="space-y-1">
                   {headToHead.map((meeting) => {
                     const won =
                       meeting.homeTeam === row.teamName
@@ -354,7 +364,7 @@ function ResultsCard({
                     return (
                       <li
                         key={`${meeting.date}-${meeting.homeTeam}-${meeting.awayTeam}`}
-                        className="flex items-start gap-3 py-2 text-slate-600 first:pt-0 last:pb-0"
+                        className="flex items-start gap-2 py-0.5 text-slate-600"
                       >
                         <time
                           dateTime={meeting.date}
@@ -406,6 +416,7 @@ function ResultsCard({
           ))}
         </div>
       </details>
+      </div>
     </article>
   );
 }
@@ -417,7 +428,7 @@ export function MobileResultsCards({
   const [filters, setFilters] = useState<ResultsFilters>(emptyResultsFilters);
   const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
-  const [showFilters, setShowFilters] = useState(true);
+  const [showFilters, setShowFilters] = useState(false);
 
   const filtered = useMemo(
     () => filterAndSortResults(rows, criteria, filters, sortColumn, sortDir),
@@ -450,14 +461,14 @@ export function MobileResultsCards({
             <button
               type="button"
               onClick={() => setFilters(emptyResultsFilters())}
-              className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"
             >
               Clear filters
             </button>
             <button
               type="button"
               onClick={() => setShowFilters((visible) => !visible)}
-              className="min-h-11 rounded-xl border border-sky-300 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-50"
+              className="min-h-11 rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700"
             >
               {showFilters ? 'Hide filters' : 'Show filters'}
             </button>

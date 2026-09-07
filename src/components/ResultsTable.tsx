@@ -56,6 +56,7 @@ function seasonStatFor(
 export function ResultsTable({ rows, criteria }: Props) {
   const [filters, setFilters] = useState(emptyResultsFilters);
   const [showTable, setShowTable] = useState(true);
+  const [showFilters, setShowFilters] = useState(false);
   // Default sort stays "Next match" ascending (earliest first), same as before.
   const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -89,7 +90,14 @@ export function ResultsTable({ rows, criteria }: Props) {
 
   return (
     <div className="space-y-2">
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setShowFilters((visible) => !visible)}
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700"
+        >
+          {showFilters ? 'Hide filters' : 'Show filters'}
+        </button>
         <button
           type="button"
           onClick={() => setShowTable((v) => !v)}
@@ -261,7 +269,7 @@ export function ResultsTable({ rows, criteria }: Props) {
             })}
           </tr>
 
-          <tr className="bg-slate-50">
+          {showFilters && <tr className="bg-slate-50">
             <th
               style={{ position: 'sticky', left: 0, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
               className="z-20 w-[220px] min-w-[220px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
@@ -339,7 +347,7 @@ export function ResultsTable({ rows, criteria }: Props) {
                 />
               </th>
             ))}
-          </tr>
+          </tr>}
         </thead>
         <tbody>
           {filtered.map((r) => {
