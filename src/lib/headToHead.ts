@@ -241,6 +241,7 @@ export function buildHeadToHeadRows({
     const homeRecs = recommendationMetrics(home);
     const awayRecs = recommendationMetrics(away);
     const specialMatches = new Set<string>();
+    let hasDirectionalMatch = false;
     const qualifiesFor = (
       row: TeamStatRow,
       metric: DisplayMetricKey,
@@ -265,6 +266,7 @@ export function buildHeadToHeadRows({
       homeRecs.includes('scoreFT') &&
       awayRecs.includes('noCleanSheetFT')
     ) {
+      hasDirectionalMatch = true;
       specialMatches.add(`${METRIC_LABELS.scoreFT} (home)`);
       specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (away)`);
     }
@@ -272,6 +274,7 @@ export function buildHeadToHeadRows({
       awayRecs.includes('scoreFT') &&
       homeRecs.includes('noCleanSheetFT')
     ) {
+      hasDirectionalMatch = true;
       specialMatches.add(`${METRIC_LABELS.scoreFT} (away)`);
       specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (home)`);
     }
@@ -280,10 +283,12 @@ export function buildHeadToHeadRows({
       awayMetric: DisplayMetricKey,
     ) => {
       if (qualifiesFor(home, homeMetric) && qualifiesFor(away, awayMetric)) {
+        hasDirectionalMatch = true;
         specialMatches.add(`${displayMetricLabel(homeMetric)} (home)`);
         specialMatches.add(`${displayMetricLabel(awayMetric)} (away)`);
       }
       if (qualifiesFor(away, homeMetric) && qualifiesFor(home, awayMetric)) {
+        hasDirectionalMatch = true;
         specialMatches.add(`${displayMetricLabel(homeMetric)} (away)`);
         specialMatches.add(`${displayMetricLabel(awayMetric)} (home)`);
       }
@@ -376,13 +381,18 @@ export function buildHeadToHeadRows({
     addCleanSheetDirectionalLabels('cleanSheet2H');
     addCleanSheetDirectionalLabels('cleanSheetFT');
 
+    const sharedMetricLabels = [
+      ...METRIC_KEYS,
+      ...COMBINED_METRIC_KEYS,
+      ...HALF_COMPARISON_KEYS,
+    ]
+      .filter((key) => recA.includes(key) && recB.includes(key))
+      .map((key) => displayMetricLabel(key));
+    if (sharedMetricLabels.length === 0 && !hasDirectionalMatch) continue;
+
     const matched = Array.from(
       new Set([
-        ...[...METRIC_KEYS, ...COMBINED_METRIC_KEYS, ...HALF_COMPARISON_KEYS]
-          .filter((key) => recA.includes(key) && recB.includes(key))
-          .map(
-          (key) => displayMetricLabel(key),
-        ),
+        ...sharedMetricLabels,
         ...specialMatches,
       ]),
     ).sort((a, b) => {

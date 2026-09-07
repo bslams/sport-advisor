@@ -899,6 +899,15 @@ export function buildEmailHtml(
     timeZone: 'Asia/Bangkok',
     dateStyle: 'full',
   });
+  const refreshStatus = payload.refreshStatus;
+  const failedLeagues = (refreshStatus?.failedLeagueIds ?? [])
+    .map((id) => leagueById(id)?.name ?? `League ${id}`)
+    .join(', ');
+  const refreshNotice = refreshStatus
+    ? refreshStatus.complete
+      ? '<p style="margin:0 0 12px;padding:8px;background:#14532d;color:#dcfce7;border:1px solid #22c55e;border-radius:6px;font-weight:600">Provider refresh complete: all leagues were fetched successfully today.</p>'
+      : `<p style="margin:0 0 12px;padding:8px;background:#451a03;color:#fef3c7;border:1px solid #f59e0b;border-radius:6px"><strong>Provider refresh incomplete.</strong> Failed or incomplete leagues: ${failedLeagues || 'unknown'}.</p>`
+    : '';
 
   return `
   <style>
@@ -913,6 +922,7 @@ export function buildEmailHtml(
     <tr>
     <td align="center" style="width:100%;padding:0;background:#020617;background-color:#020617">
   <div style="width:100%;max-width:760px;min-width:0;min-height:100vh;box-sizing:border-box;padding:16px 8px;background:#020617;background-color:#020617;font-family:Arial,Helvetica,sans-serif;color:#f8fafc;margin:0;overflow-wrap:anywhere;word-break:break-word">
+  ${refreshNotice}
   <p style="width:100%;box-sizing:border-box;color:#cbd5e1;margin:0">
       ${dateStr} · Upcoming within ${normalized.daysAhead} calendar days ·
       Quality threshold ${EMAIL_CRITERIA.threshold}% · Latest matches

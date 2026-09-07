@@ -29,6 +29,7 @@ import {
   displayMetricStat,
   emptyResultsFilters,
   filterAndSortResults,
+  normalizeTeamForMatch,
   recommendedDisplayMetrics,
   ResultsFilters,
   ResultsSortColumn,
@@ -40,6 +41,7 @@ import { StreakDots } from './StreakDots';
 interface Props {
   rows: TeamStatRow[];
   criteria: ScanCriteria;
+  allRows?: TeamStatRow[];
 }
 
 interface MetricGroup {
@@ -183,9 +185,11 @@ function MetricStatRow({
 function ResultsCard({
   row,
   criteria,
+  allRows,
 }: {
   row: TeamStatRow;
   criteria: ScanCriteria;
+  allRows: TeamStatRow[];
 }) {
   const leagueCountry = leagueCountryName(row.leagueId);
   const flagCode = countryFlagCode(leagueById(row.leagueId)?.country ?? '');
@@ -193,6 +197,20 @@ function ResultsCard({
   const recommended = recommendedDisplayMetrics(row, criteria);
   const headToHead = previousMeetingsForRow(row);
   const latestMatches = latestMatchesForRow(row);
+  const opponentRow = row.nextFixture
+    ? allRows.find(
+        (candidate) =>
+          candidate.leagueId === row.leagueId &&
+          candidate.nextFixture?.fixtureId === row.nextFixture?.fixtureId &&
+          candidate.teamId !== row.teamId,
+      ) ??
+      allRows.find(
+        (candidate) =>
+          candidate.leagueId === row.leagueId &&
+          normalizeTeamForMatch(candidate.teamName) ===
+            normalizeTeamForMatch(row.nextFixture!.opponent),
+      )
+    : undefined;
   const [showDetails, setShowDetails] = useState(true);
 
   return (
@@ -248,12 +266,19 @@ function ResultsCard({
         </p>
         {row.nextFixture ? (
           <div className="mt-1">
-            <p className="break-words text-sm font-medium text-slate-800">
-              vs {formatTeamWithRank(
-                row.nextFixture.opponent,
-                row.nextFixture.opponentRank,
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="break-words text-sm font-medium text-slate-800">
+                vs {formatTeamWithRank(
+                  row.nextFixture.opponent,
+                  row.nextFixture.opponentRank,
+                )}
+              </p>
+              {opponentRow && (
+                <span className="text-[10px] font-normal text-slate-500">
+                  <FormBadges form={opponentRow.form} />
+                </span>
               )}
-            </p>
+            </div>
             <p className="mt-1 text-xs text-slate-500">
               {formatMatchDate(row.nextFixture.date)}
               {nextRound ? ` · round ${nextRound}` : ''}
@@ -424,6 +449,7 @@ function ResultsCard({
 export function MobileResultsCards({
   rows,
   criteria,
+  allRows = rows,
 }: Props) {
   const [filters, setFilters] = useState<ResultsFilters>(emptyResultsFilters);
   const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
@@ -433,6 +459,13 @@ export function MobileResultsCards({
   const filtered = useMemo(
     () => filterAndSortResults(rows, criteria, filters, sortColumn, sortDir),
     [rows, criteria, filters, sortColumn, sortDir],
+  );
+  const teamSearchOptions = useMemo(
+    () =>
+      [...new Set(rows.map((row) => row.leagueName).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [rows],
   );
 
   const updateMetricFilter = (key: DisplayMetricKey, value: string) =>
@@ -486,9 +519,15 @@ export function MobileResultsCards({
               onChange={(event) =>
                 setFilters({ ...filters, team: event.currentTarget.value })
               }
-              placeholder="Search team or league"
+              list="mobile-team-search-options"
+              placeholder="Search or select team or league"
               className={`mt-1 ${mobileInputClass}`}
             />
+            <datalist id="mobile-team-search-options">
+              {teamSearchOptions.map((leagueName) => (
+                <option key={leagueName} value={leagueName} />
+              ))}
+            </datalist>
           </label>
           <label>
             <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -613,6 +652,7 @@ export function MobileResultsCards({
               key={`${row.leagueId}-${row.teamId}-${row.nextFixture?.phase ?? 'main'}`}
               row={row}
               criteria={criteria}
+              allRows={allRows}
             />
           ))}
         </div>

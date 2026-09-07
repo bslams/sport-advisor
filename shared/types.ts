@@ -221,6 +221,14 @@ export interface ScanPayload {
   matches?: NormalizedMatch[];
   /** All scheduled events in the next seven days, when supplied by a provider. */
   upcomingMatches?: NormalizedMatch[];
+  refreshStatus?: {
+    date: string;
+    attemptedLeagueIds: number[];
+    completedLeagueIds: number[];
+    failedLeagueIds: number[];
+    complete: boolean;
+    skipped: boolean;
+  };
 }
 
 /** User-provided scan criteria. */

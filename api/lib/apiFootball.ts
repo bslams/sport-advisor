@@ -177,6 +177,7 @@ function emptyHistory(): Record<MetricKey, MatchResult[]> {
 export async function buildPayloadFromApi(
   now: Date = new Date(),
   cachedPreviousLeagues?: Set<number>,
+  targetLeagueIds?: readonly number[],
 ): Promise<ScanPayload> {
   const season = currentSeason(now);
   const from = ymd(now);
@@ -189,6 +190,7 @@ export async function buildPayloadFromApi(
   const upcomingMatches: NormalizedMatch[] = [];
 
   for (const league of LEAGUES) {
+    if (targetLeagueIds && !targetLeagueIds.includes(league.id)) continue;
     // 1 request: all season fixtures (finished + scheduled) for this league.
     let fixtures: ApiFixture[] = [];
     try {

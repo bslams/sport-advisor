@@ -110,7 +110,11 @@ export default function App() {
 
             {!loading && active && (
               <>
-                <ResultsTable rows={rows} criteria={criteria} />
+                <ResultsTable
+                  rows={rows}
+                  allRows={payload?.rows}
+                  criteria={criteria}
+                />
                 <HeadToHeadTable
                   rows={rows}
                   criteria={criteria}

@@ -129,6 +129,13 @@ export function HeadToHeadTable({
       );
     });
   }, [pairs, filters]);
+  const leagueSearchOptions = useMemo(
+    () =>
+      [...new Set(pairs.map((pair) => pair.leagueName).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [pairs],
+  );
 
   const headingId =
     scope === 'season' ? 'head-to-head-season' : 'head-to-head-latest';
@@ -239,9 +246,15 @@ export function HeadToHeadTable({
               <input
                 value={filters.league}
                 onChange={(e) => setFilters((current) => ({ ...current, league: e.target.value }))}
-                placeholder="league…"
+                list="head-to-head-league-search-options"
+                placeholder="search or select league…"
                 className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-normal"
               />
+              <datalist id="head-to-head-league-search-options">
+                {leagueSearchOptions.map((leagueName) => (
+                  <option key={leagueName} value={leagueName} />
+                ))}
+              </datalist>
             </th>
             <th className="px-2 py-2 border-l border-slate-100 first:border-l-0">
               <input

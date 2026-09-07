@@ -147,7 +147,11 @@ export function MobileAppView({
                 className="p-4"
                 hidden={!showSearchResults}
               >
-                <MobileResultsCards rows={rows} criteria={criteria} />
+                <MobileResultsCards
+                  rows={rows}
+                  allRows={allRows ?? rows}
+                  criteria={criteria}
+                />
               </div>
             </section>
 

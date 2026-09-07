@@ -190,6 +190,14 @@ function normalizeSearchQuery(value: string): string {
   return searchableText(value);
 }
 
+export function normalizeTeamForMatch(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
 function teamSearchAliases(teamName: string): string[] {
   const normalized = teamName
     .normalize('NFKD')

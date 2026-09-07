@@ -25,6 +25,7 @@ import {
   emptyResultsFilters,
   filterAndSortResults,
   recommendedDisplayMetrics,
+  normalizeTeamForMatch,
   ResultsSortColumn,
 } from '../lib/resultsView';
 import type { CombinedMetricKey } from '../lib/resultsView';
@@ -39,6 +40,7 @@ import {
 interface Props {
   rows: TeamStatRow[];
   criteria: ScanCriteria;
+  allRows?: TeamStatRow[];
 }
 
 function seasonStatFor(
@@ -53,7 +55,7 @@ function seasonStatFor(
     : getMetricStat(row.season, key as MetricKey);
 }
 
-export function ResultsTable({ rows, criteria }: Props) {
+export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
   const [filters, setFilters] = useState(emptyResultsFilters);
   const [showTable, setShowTable] = useState(true);
   const [showFilters, setShowFilters] = useState(true);
@@ -368,6 +370,20 @@ export function ResultsTable({ rows, criteria }: Props) {
             const leagueCountry = leagueCountryName(r.leagueId);
             const flagCode = countryFlagCode(leagueById(r.leagueId)?.country ?? '');
             const nextRound = formatRound(r.nextFixture?.round);
+            const opponentRow = r.nextFixture
+              ? allRows.find(
+                  (row) =>
+                    row.leagueId === r.leagueId &&
+                    row.nextFixture?.fixtureId === r.nextFixture?.fixtureId &&
+                    row.teamId !== r.teamId,
+                ) ??
+                allRows.find(
+                  (row) =>
+                    row.leagueId === r.leagueId &&
+                    normalizeTeamForMatch(row.teamName) ===
+                      normalizeTeamForMatch(r.nextFixture!.opponent),
+                )
+              : undefined;
             return (
             <tr
               key={`${r.leagueId}-${r.teamId}-${r.nextFixture?.phase ?? 'main'}`}
@@ -378,11 +394,11 @@ export function ResultsTable({ rows, criteria }: Props) {
                 className="z-10 w-[220px] min-w-[220px] bg-white px-3 py-2 align-top font-medium"
               >
                 <div className="flex flex-col gap-0.5">
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col gap-1">
                     <span className="min-w-0">
                       {formatTeamWithRank(r.teamName, r.teamRank)}
                     </span>
-                    <span className="shrink-0 text-[10px] font-normal text-slate-500">
+                    <span className="text-[10px] font-normal text-slate-500">
                       <FormBadges form={r.form} />
                     </span>
                   </div>
@@ -423,6 +439,11 @@ export function ResultsTable({ rows, criteria }: Props) {
                         r.nextFixture.opponentRank,
                       )}
                     </span>
+                    {opponentRow && (
+                      <span className="text-[10px] font-normal text-slate-500">
+                        <FormBadges form={opponentRow.form} />
+                      </span>
+                    )}
                     <span className="text-xs whitespace-nowrap text-slate-400">
                       {new Date(r.nextFixture.date).toLocaleString('en-GB', {
                         timeZone: 'Asia/Bangkok',

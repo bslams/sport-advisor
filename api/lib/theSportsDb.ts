@@ -328,6 +328,7 @@ const DAILY_SUPPLEMENT_DAYS_BY_LEAGUE: Record<string, number> = {
   5281: 7, // Leagues Cup — round feeds can omit recently completed knockouts
 };
 const RECENT_RESULT_RECHECK_DAYS = 2;
+const RECENT_ROUNDS_RECHECK_COUNT = 3;
 const UEFA_SCHEDULE_SLUGS: Record<string, string> = {
   4480: 'uefa-champions-league',
   4481: 'uefa-europa-league',
@@ -603,7 +604,16 @@ async function fetchSeasonEvents(
         .map((event) => Number(event.intRound))
         .filter((round) => Number.isInteger(round) && round >= 0 && round <= MAX_ROUNDS)
     : [];
-  const cachedHistoryRoundSet = new Set(cachedHistoryRounds);
+  const latestCachedHistoryRound = cachedHistoryRounds.length > 0
+    ? Math.max(...cachedHistoryRounds)
+    : 0;
+  const recheckBeforeRound =
+    latestCachedHistoryRound > 0
+      ? latestCachedHistoryRound - RECENT_ROUNDS_RECHECK_COUNT + 1
+      : 0;
+  const cachedHistoryRoundSet = new Set(
+    cachedHistoryRounds.filter((round) => round < recheckBeforeRound),
+  );
   const firstMissingRoundIndex = roundValues.findIndex(
     (round) => !cachedHistoryRoundSet.has(round),
   );

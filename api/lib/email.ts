@@ -15,6 +15,9 @@ export async function sendDailyEmail(
   now: Date = new Date(),
   window: EmailWindow = {},
 ) {
+  if (payload.refreshStatus?.skipped) {
+    return { sent: false, reason: 'refresh-complete' as const };
+  }
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD;
   const to = process.env.MAIL_TO || user;

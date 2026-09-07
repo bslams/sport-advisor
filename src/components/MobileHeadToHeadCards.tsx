@@ -397,6 +397,13 @@ export function MobileHeadToHeadCards({
       );
     });
   }, [pairs, filters]);
+  const leagueSearchOptions = useMemo(
+    () =>
+      [...new Set(pairs.map((pair) => pair.leagueName).filter(Boolean))].sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [pairs],
+  );
 
   const headingId =
     scope === 'season' ? 'mobile-head-to-head-season' : 'mobile-head-to-head-latest';
@@ -469,9 +476,15 @@ export function MobileHeadToHeadCards({
             <input
               value={filters.league}
               onChange={(e) => setFilters((current) => ({ ...current, league: e.target.value }))}
-              placeholder="Search league…"
+              list="mobile-head-to-head-league-search-options"
+              placeholder="Search or select league…"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
+            <datalist id="mobile-head-to-head-league-search-options">
+              {leagueSearchOptions.map((leagueName) => (
+                <option key={leagueName} value={leagueName} />
+              ))}
+            </datalist>
             <input
               value={filters.next}
               onChange={(e) => setFilters((current) => ({ ...current, next: e.target.value }))}

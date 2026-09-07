@@ -176,6 +176,7 @@ function mergePayloads(
 async function buildLive(
   now: Date,
   cachedPreviousLeagues: Partial<Record<DataSource, Set<number>>>,
+  targetLeagueIds: readonly number[] = LEAGUE_IDS,
 ): Promise<ScanPayload> {
   let primary: ScanPayload | null = null;
 
@@ -184,6 +185,7 @@ async function buildLive(
       const payload = await buildPayloadFromApi(
         now,
         cachedPreviousLeagues['api-football'],
+        targetLeagueIds,
       );
       if (payload.rows.length > 0) primary = tagPayloadSource(payload);
       else console.warn('[data] API-Football returned 0 rows; trying fallbacks');
@@ -205,7 +207,7 @@ async function buildLive(
   if (process.env.FOOTBALL_DATA_KEY) {
     const footballDataTargets = uncoveredLeagueIds(
       primary,
-      FOOTBALL_DATA_SUPPORTED_LEAGUE_IDS,
+      FOOTBALL_DATA_SUPPORTED_LEAGUE_IDS.filter((id) => targetLeagueIds.includes(id)),
       currentSeason(now),
     );
 
@@ -248,7 +250,7 @@ async function buildLive(
   // blank. Only fill these leagues if a higher-priority source didn't already.
   const fdcoukTargets = uncoveredLeagueIds(
     primary,
-    FDCOUK_SUPPORTED_LEAGUE_IDS,
+    FDCOUK_SUPPORTED_LEAGUE_IDS.filter((id) => targetLeagueIds.includes(id)),
     currentSeason(now),
   );
   if (fdcoukTargets.length > 0) {
@@ -277,9 +279,9 @@ async function buildLive(
   // only fetch leagues whose higher-priority data is missing either current
   // season history or an upcoming fixture.
   const coveredLeagues = new Set(
-    LEAGUE_IDS.filter((id) => hasFreshLeagueData(primary, id, currentSeason(now))),
+    targetLeagueIds.filter((id) => hasFreshLeagueData(primary, id, currentSeason(now))),
   );
-  const missingLeagues = LEAGUE_IDS.filter((id) => !coveredLeagues.has(id));
+  const missingLeagues = targetLeagueIds.filter((id) => !coveredLeagues.has(id));
   console.info(
     missingLeagues.length > 0
       ? `[data] TheSportsDB targets: ${missingLeagues.join(', ')}`
@@ -352,6 +354,21 @@ export async function getPayload(): Promise<ScanPayload> {
 /** Full refresh used by the daily cron. Never stores mock data. */
 export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   const cached = await readNormalizedMatchCache();
+  const cachedPayload = (await readPayload()) ?? cached?.payload;
+  const date = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+  const previousStatus =
+    cachedPayload?.refreshStatus?.date === date ? cachedPayload.refreshStatus : undefined;
+  const completedBefore = new Set(previousStatus?.completedLeagueIds ?? []);
+  const targetLeagueIds = LEAGUE_IDS.filter((id) => !completedBefore.has(id));
+  if (targetLeagueIds.length === 0 && cachedPayload) {
+    return {
+      ...cachedPayload,
+      refreshStatus: {
+        ...previousStatus!,
+        skipped: true,
+      },
+    };
+  }
   const previousSeason = currentSeason(now) - 1;
   const cachedPreviousLeagues: Partial<Record<DataSource, Set<number>>> = {};
   for (const source of [
@@ -371,13 +388,29 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
         .map((match) => match.leagueId),
     );
   }
-  const payload = await buildLive(now, cachedPreviousLeagues);
+  const payload = await buildLive(now, cachedPreviousLeagues, targetLeagueIds);
+  const completedThisRun = targetLeagueIds.filter((id) =>
+    hasFreshLeagueData(payload, id, currentSeason(now)),
+  );
+  const completedLeagueIds = [...new Set([...completedBefore, ...completedThisRun])];
+  const failedLeagueIds = targetLeagueIds.filter((id) => !completedThisRun.includes(id));
+  const refreshStatus = {
+    date,
+    attemptedLeagueIds: targetLeagueIds,
+    completedLeagueIds,
+    failedLeagueIds,
+    complete: completedLeagueIds.length === LEAGUE_IDS.length,
+    skipped: false,
+  };
   const normalized = mergeNormalizedMatchCache(
     await readNormalizedMatchCache(),
     payload,
     now,
   );
-  const mergedPayload = normalized.payload ?? payload;
+  const mergedPayload = {
+    ...(normalized.payload ?? payload),
+    refreshStatus,
+  };
   await Promise.all([
     writeNormalizedMatchCache(normalized),
     writePayload(mergedPayload),
