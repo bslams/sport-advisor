@@ -599,8 +599,9 @@ async function fetchSeasonEvents(
   const cachedHistoryRounds = cacheMatchesSeason
     ? ((cached!.events as TsdbEvent[]) ?? [])
         .filter(isFinished)
+        .filter((event) => event.intRound !== null && event.intRound !== undefined)
         .map((event) => Number(event.intRound))
-        .filter((round) => Number.isInteger(round) && round >= 1 && round <= MAX_ROUNDS)
+        .filter((round) => Number.isInteger(round) && round >= 0 && round <= MAX_ROUNDS)
     : [];
   const cachedHistoryRoundSet = new Set(cachedHistoryRounds);
   const firstMissingRoundIndex = roundValues.findIndex(

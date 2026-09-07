@@ -687,20 +687,6 @@ function previousMeetingsHtml(
           : teamName === match.awayTeam
             ? match.awayGoals < match.homeGoals
             : false;
-      const homeColor = teamName
-        ? '#94a3b8'
-        : match.homeGoals > match.awayGoals
-          ? '#4ade80'
-          : match.homeGoals < match.awayGoals
-            ? '#f87171'
-            : '#94a3b8';
-      const awayColor = teamName
-        ? '#94a3b8'
-        : match.awayGoals > match.homeGoals
-          ? '#4ade80'
-          : match.awayGoals < match.homeGoals
-            ? '#f87171'
-            : '#94a3b8';
       const lineColor = teamName
         ? teamWon
           ? '#4ade80'
@@ -708,7 +694,22 @@ function previousMeetingsHtml(
             ? '#f87171'
             : '#94a3b8'
         : '#94a3b8';
-      return `<div style="font-size:12px;color:${lineColor}"><span style="font-style:italic">${when}</span> — <span style="color:${homeColor}">${match.homeTeam}</span> <strong>${match.homeGoals}:${match.awayGoals}</strong> <span style="color:${awayColor}">${match.awayTeam}</span></div>`;
+      const homeColor = teamName
+        ? lineColor
+        : match.homeGoals > match.awayGoals
+          ? '#4ade80'
+          : match.homeGoals < match.awayGoals
+            ? '#f87171'
+            : '#94a3b8';
+      const awayColor = teamName
+        ? lineColor
+        : match.awayGoals > match.homeGoals
+          ? '#4ade80'
+          : match.awayGoals < match.homeGoals
+            ? '#f87171'
+            : '#94a3b8';
+      const dateColor = teamName ? '#94a3b8' : lineColor;
+      return `<div style="font-size:12px;color:${lineColor}"><span style="color:${dateColor};font-style:italic">${when}</span> — <span style="color:${homeColor}">${match.homeTeam}</span> <strong>${match.homeGoals}:${match.awayGoals}</strong> <span style="color:${awayColor}">${match.awayTeam}</span></div>`;
     })
     .join('');
 }
@@ -765,11 +766,12 @@ function headToHeadSection(
     .join('');
 
   return `
-    <section style="margin:0 0 20px;padding:12px;background:#0f172a;border:1px solid #334155;border-radius:8px">
+    <section style="width:100%;box-sizing:border-box;margin:0 0 20px;padding:12px;background:#0f172a;border:1px solid #334155;border-radius:8px">
       <h2 style="font-size:16px;margin:0 0 8px;color:#a7f3d0;text-align:left">${title}</h2>
       ${
         pairs.length > 0
-          ? `<table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #334155;border-radius:6px;overflow:hidden">
+          ? `<div style="width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch">
+      <table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #334155;border-radius:6px;overflow:hidden">
         <colgroup>
           <col style="width:18%" />
           <col style="width:37%" />
@@ -785,7 +787,8 @@ function headToHeadSection(
           </tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
-      </table>`
+      </table>
+      </div>`
           : '<p style="color:#94a3b8;margin:0">No matching fixtures.</p>'
       }
     </section>`;
@@ -839,11 +842,12 @@ function recommendationSection(
     .join('');
 
   return `
-    <section style="margin:0 0 20px;padding:12px;background:#0f172a;border:1px solid #334155;border-radius:8px">
+    <section style="width:100%;box-sizing:border-box;margin:0 0 20px;padding:12px;background:#0f172a;border:1px solid #334155;border-radius:8px">
       <h2 style="font-size:16px;margin:0 0 8px;color:#f8fafc;text-align:left">${title}</h2>
       ${
         entries.length > 0
-          ? `<table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #334155;border-radius:6px;overflow:hidden">
+          ? `<div style="width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch">
+      <table style="border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:12px;word-break:break-word;overflow-wrap:anywhere;border:1px solid #334155;border-radius:6px;overflow:hidden">
         <colgroup>
           <col style="width:20%" />
           <col style="width:29%" />
@@ -863,7 +867,8 @@ function recommendationSection(
           </tr>
         </thead>
         <tbody>${rowsHtml}</tbody>
-      </table>`
+      </table>
+      </div>`
           : '<p style="color:#94a3b8;margin:0">No qualifying teams.</p>'
       }
     </section>`;
@@ -906,9 +911,9 @@ export function buildEmailHtml(
   </style>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;min-height:100vh;margin:0;padding:0;background:#020617;background-color:#020617">
     <tr>
-      <td align="center" style="padding:0;background:#020617;background-color:#020617">
-  <div style="width:100%;max-width:760px;min-height:100vh;box-sizing:border-box;padding:16px 8px;background:#020617;background-color:#020617;font-family:Arial,Helvetica,sans-serif;color:#f8fafc;margin:0;overflow-wrap:anywhere;word-break:break-word">
-    <p style="color:#cbd5e1;margin:0">
+    <td align="center" style="width:100%;padding:0;background:#020617;background-color:#020617">
+  <div style="width:100%;max-width:760px;min-width:0;min-height:100vh;box-sizing:border-box;padding:16px 8px;background:#020617;background-color:#020617;font-family:Arial,Helvetica,sans-serif;color:#f8fafc;margin:0;overflow-wrap:anywhere;word-break:break-word">
+  <p style="width:100%;box-sizing:border-box;color:#cbd5e1;margin:0">
       ${dateStr} · Upcoming within ${normalized.daysAhead} calendar days ·
       Quality threshold ${EMAIL_CRITERIA.threshold}% · Latest matches
       ${EMAIL_CRITERIA.lastN} · Minimum completed matches

@@ -18,6 +18,7 @@ import {
   displayMetricLabel,
   displayMetricStat,
   DISPLAY_METRIC_KEYS,
+  HALF_COMPARISON_KEYS,
 } from '../lib/resultsView';
 
 interface Props {
@@ -58,7 +59,7 @@ function HeadToHeadCard({
   const recommendationLabel = (label: string) => {
     const directionalMatch = label.match(/^(.*) \((home|away)\)$/);
     const metricLabel = directionalMatch?.[1] ?? label;
-    const metricKey = DISPLAY_METRIC_KEYS.find(
+    const metricKey = [...DISPLAY_METRIC_KEYS, ...HALF_COMPARISON_KEYS].find(
       (key) => displayMetricLabel(key) === metricLabel,
     );
     if (!metricKey) return <>{label}</>;

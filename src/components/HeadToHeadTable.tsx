@@ -13,6 +13,7 @@ import {
 } from '../lib/headToHead';
 import {
   DISPLAY_METRIC_KEYS,
+  HALF_COMPARISON_KEYS,
   displayMetricLabel,
   displayMetricStat,
 } from '../lib/resultsView';
@@ -96,7 +97,7 @@ export function HeadToHeadTable({
   ) => {
     const directionalMatch = label.match(/^(.*) \((home|away)\)$/);
     const metricLabel = directionalMatch?.[1] ?? label;
-    const metricKey = DISPLAY_METRIC_KEYS.find(
+    const metricKey = [...DISPLAY_METRIC_KEYS, ...HALF_COMPARISON_KEYS].find(
       (key) => displayMetricLabel(key) === metricLabel,
     );
     if (!metricKey) return <span>{label}</span>;
