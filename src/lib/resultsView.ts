@@ -15,6 +15,7 @@ import {
   recommendedMetrics,
 } from '../../shared/stats';
 import {
+  currentSeason,
   formatRound,
   formatTeamWithRank,
   leagueById,
@@ -284,17 +285,14 @@ function resultHeadToHeadSearchText(row: TeamStatRow): string {
 
 function resultFormSearchText(row: TeamStatRow): string {
   const matches = row.matchLog ?? [];
-  const currentSeason = matches.reduce(
-    (latest, match) => Math.max(latest, match.season),
-    Number.NEGATIVE_INFINITY,
-  );
+  const season = currentSeason();
   return searchableText(
     ...(row.form ?? []).flatMap((outcome) => [
       outcome,
       outcome === 'W' ? 'win' : outcome === 'L' ? 'loss' : 'draw',
     ]),
     ...matches
-      .filter((match) => match.season === currentSeason)
+      .filter((match) => match.season === season)
       .slice(0, 5)
       .flatMap((match) => [
         formatFixtureDate(match.date),

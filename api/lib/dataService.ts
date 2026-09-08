@@ -115,18 +115,6 @@ function hasCompletedLeagueFetch(
   );
 }
 
-function hasCachedLeagueData(
-  payload: ScanPayload | null,
-  leagueId: number,
-): boolean {
-  if (!payload) return false;
-  return (
-    payload.rows.some((row) => row.leagueId === leagueId) ||
-    payload.matches?.some((match) => match.leagueId === leagueId) === true ||
-    payload.upcomingMatches?.some((match) => match.leagueId === leagueId) === true
-  );
-}
-
 function uncoveredLeagueIds(
   payload: ScanPayload | null,
   leagueIds: readonly number[],
@@ -483,11 +471,10 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   // configured league, including leagues that failed today.
   const previousStatus =
     cachedPayload?.refreshStatus?.date === date ? cachedPayload.refreshStatus : undefined;
-  const completedBefore = new Set(
-    (previousStatus?.completedLeagueIds ?? []).filter((leagueId) =>
-      hasCachedLeagueData(preservedPayload, leagueId),
-    ),
-  );
+  // The daily status is authoritative. A successful provider fetch can
+  // legitimately produce no display rows (for example, no upcoming fixture),
+  // but it must still prevent duplicate same-day provider requests.
+  const completedBefore = new Set(previousStatus?.completedLeagueIds ?? []);
   for (const leagueId of completedBefore) {
     console.info(
       `[data] league ${leagueById(leagueId)?.name ?? leagueId} already completed fetching for today; skipping provider requests`,

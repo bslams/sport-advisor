@@ -399,7 +399,7 @@ export function buildHeadToHeadRows({
       const recommendationOrder = (label: string) =>
         label.endsWith(' (home)') ? 1 : label.endsWith(' (away)') ? 2 : 0;
       return recommendationOrder(a) - recommendationOrder(b);
-    });
+    }    );
     if (matched.length === 0) continue;
     const phase = home.nextFixture?.phase ?? 'main';
     const h2h = (home.matchLog ?? [])
