@@ -6,7 +6,11 @@
 // Vite proxies /api → http://localhost:3001 (see vite.config.ts).
 import './loadEnv';
 import { createServer } from 'node:http';
-import { getPayload, refreshPayload } from '../lib/dataService.js';
+import {
+  getPayload,
+  refreshPayload,
+  resetDailyRefreshStatus,
+} from '../lib/dataService.js';
 import { sendDailyEmail } from '../lib/email.js';
 
 const PORT = Number(process.env.LOCAL_API_PORT) || 3001;
@@ -50,6 +54,15 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    if (url === '/api/reset-refresh' && req.method === 'POST') {
+      const payload = await resetDailyRefreshStatus(new Date());
+      return json(res, 200, {
+        ok: true,
+        rows: payload.rows.length,
+        message: 'Daily refresh status reset; cached matches and history preserved.',
+      });
+    }
+
     return json(res, 404, { error: 'Not found' });
   } catch (err) {
     console.error('[local-api] error', err);
@@ -62,6 +75,7 @@ server.listen(PORT, () => {
   console.log('  • GET /api/scan          — view current data');
   console.log('  • GET /api/refresh       — fetch the latest data now');
   console.log('  • GET /api/cron/daily    — fetch latest + send email\n');
+  console.log('  • POST /api/reset-refresh — clear today’s completion status\n');
 });
 
 // Friendly handling when the port is already taken (a previous instance is

@@ -15,6 +15,9 @@ export async function sendDailyEmail(
   now: Date = new Date(),
   window: EmailWindow = {},
 ) {
+  if (payload.refreshStatus?.complete !== true) {
+    return { sent: false, reason: 'refresh-incomplete' as const };
+  }
   if (payload.refreshStatus?.skipped) {
     return { sent: false, reason: 'refresh-complete' as const };
   }

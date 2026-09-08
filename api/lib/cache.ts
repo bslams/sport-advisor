@@ -1031,3 +1031,44 @@ export async function writePayload(payload: ScanPayload): Promise<void> {
     console.error('[cache] write failed (kept in memory)', err);
   }
 }
+
+/** Reset only refreshStatus; do not sanitize, merge, or rewrite cached data. */
+export async function resetPayloadRefreshStatus(
+  date: string,
+): Promise<ScanPayload> {
+  const redis = getRedis();
+  let payload: ScanPayload | null = null;
+  if (redis) {
+    const compatible = await redisHasCompatibleSchema(redis, CACHE_VERSION_KEY);
+    if (!compatible) throw new Error('Cached scan payload schema is incompatible');
+    payload = decodeRedisPayload(
+      await redis.get<ScanPayload | string>(CACHE_KEY),
+    );
+  } else {
+    payload = memoryCache ?? readFileCache();
+  }
+  if (!payload) throw new Error('No cached payload is available to reset');
+
+  const resetPayload: ScanPayload = {
+    ...payload,
+    refreshStatus: {
+      date,
+      attemptedLeagueIds: [],
+      completedLeagueIds: [],
+      failedLeagueIds: [],
+      unavailableLeagueIds: [],
+      complete: false,
+      skipped: false,
+    },
+  };
+  memoryCache = resetPayload;
+  if (!redis) {
+    writeFileCache(resetPayload);
+    return resetPayload;
+  }
+  const compressed = gzipSync(JSON.stringify(resetPayload)).toString('base64');
+  await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
+    ex: 60 * 60 * 24 * 3,
+  });
+  return resetPayload;
+}

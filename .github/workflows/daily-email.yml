@@ -6,10 +6,15 @@ name: Daily email
 # data and sends the Gmail email in one process — no deployed endpoint required.
 on:
   schedule:
-    # 22:00 UTC = 05:00 Asia/Bangkok; 23:00 UTC = 06:00 Asia/Bangkok.
+    # 20:00-22:30 UTC = 03:00-05:30 Asia/Bangkok, every 30 minutes.
+    # The sixth round at 05:30 is the final attempt before the 06:00 cutoff.
     # Note: GitHub-scheduled runs are best-effort and can be delayed under load.
-    - cron: '0 23 * * *'
+    - cron: '0 20 * * *'
+    - cron: '30 20 * * *'
+    - cron: '0 21 * * *'
+    - cron: '30 21 * * *'
     - cron: '0 22 * * *'
+    - cron: '30 22 * * *'
   # Allow manual runs from the Actions tab (handy for testing).
   workflow_dispatch: {}
 

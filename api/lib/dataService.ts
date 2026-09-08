@@ -2,6 +2,7 @@ import {
   mergeNormalizedMatchCache,
   readNormalizedMatchCache,
   readPayload,
+  resetPayloadRefreshStatus,
   writeNormalizedMatchCache,
   writePayload,
 } from './cache.js';
@@ -14,7 +15,10 @@ import {
   buildPayloadFromFootballDataCoUk,
   FDCOUK_SUPPORTED_LEAGUE_IDS,
 } from './footballDataCoUk.js';
-import { buildPayloadFromTheSportsDb } from './theSportsDb.js';
+import {
+  buildPayloadFromTheSportsDb,
+  TSDB_SUPPORTED_LEAGUE_IDS,
+} from './theSportsDb.js';
 import { ProviderRateLimitError } from './rateLimit.js';
 import {
   currentSeason,
@@ -317,6 +321,16 @@ async function buildLive(
   );
 
   if (missingLeagues.length > 0) {
+    const unsupportedByTheSportsDb = missingLeagues.filter(
+      (id) => !TSDB_SUPPORTED_LEAGUE_IDS.includes(id),
+    );
+    if (unsupportedByTheSportsDb.length > 0) {
+      console.warn(
+        `[data] no fallback provider supports: ${unsupportedByTheSportsDb
+          .map((id) => leagueById(id)?.name ?? id)
+          .join(', ')}`,
+      );
+    }
     try {
       const backup = await buildPayloadFromTheSportsDb(
         now,
@@ -426,6 +440,14 @@ export async function getPayload(): Promise<ScanPayload> {
   throw new Error('No real cached provider data is available');
 }
 
+/** Clears today's completion state without deleting cached match data. */
+export async function resetDailyRefreshStatus(
+  now = new Date(),
+): Promise<ScanPayload> {
+  const date = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+  return resetPayloadRefreshStatus(date);
+}
+
 /** Full refresh used by the daily cron. Never stores mock data. */
 export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   const cached = await readNormalizedMatchCache();
@@ -526,15 +548,29 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
     // Keep serving the last real snapshot when every targeted provider is
     // unavailable, while leaving today's refresh explicitly incomplete so the
     // failed leagues are retried on the next run.
+    const unavailableLeagueIds = targetLeagueIds.filter(
+      (id) =>
+        !FOOTBALL_DATA_SUPPORTED_LEAGUE_IDS.includes(id) &&
+        !TSDB_SUPPORTED_LEAGUE_IDS.includes(id),
+    );
+    const failedLeagueIds = targetLeagueIds.filter(
+      (id) => !unavailableLeagueIds.includes(id),
+    );
+    const fallbackCompletedLeagueIds = [
+      ...new Set([...completedBefore, ...unavailableLeagueIds]),
+    ];
     const fallbackPayload: ScanPayload = {
       ...cachedPayload,
-      incompleteLeagueIds: targetLeagueIds,
+      incompleteLeagueIds: failedLeagueIds,
       refreshStatus: {
         date,
         attemptedLeagueIds: targetLeagueIds,
-        completedLeagueIds: [...completedBefore],
-        failedLeagueIds: targetLeagueIds,
-        complete: false,
+        completedLeagueIds: fallbackCompletedLeagueIds,
+        failedLeagueIds,
+        unavailableLeagueIds,
+        complete: LEAGUE_IDS.every((id) =>
+          fallbackCompletedLeagueIds.includes(id),
+        ),
         skipped: false,
       },
     };
@@ -544,20 +580,38 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
     await writePayload(fallbackPayload);
     return fallbackPayload;
   }
-  const completedThisRun = targetLeagueIds.filter((id) =>
-    !payload.incompleteLeagueIds?.includes(id) &&
-    (
-      hasFreshLeagueData(payload, id, currentSeason(now)) ||
-      payload.fetchedLeagueIds?.includes(id)
-    ),
+  const incompleteThisRun = new Set(payload.incompleteLeagueIds ?? []);
+  const completedThisRun = targetLeagueIds.filter(
+    (id) =>
+      !incompleteThisRun.has(id) &&
+      (hasFreshLeagueData(payload, id, currentSeason(now)) ||
+        payload.fetchedLeagueIds?.includes(id)),
   );
-  const completedLeagueIds = [...new Set([...completedBefore, ...completedThisRun])];
-  const failedLeagueIds = targetLeagueIds.filter((id) => !completedThisRun.includes(id));
+  const unavailableThisRun = targetLeagueIds.filter(
+    (id) =>
+      !incompleteThisRun.has(id) &&
+      !completedThisRun.includes(id),
+  );
+  const unavailableBefore = previousStatus?.unavailableLeagueIds ?? [];
+  const unavailableLeagueIds = [
+    ...new Set([...unavailableBefore, ...unavailableThisRun]),
+  ];
+  const completedLeagueIds = [
+    ...new Set([
+      ...completedBefore,
+      ...completedThisRun,
+      ...unavailableLeagueIds,
+    ]),
+  ];
+  const failedLeagueIds = targetLeagueIds.filter((id) =>
+    incompleteThisRun.has(id),
+  );
   const refreshStatus = {
     date,
     attemptedLeagueIds: targetLeagueIds,
     completedLeagueIds,
     failedLeagueIds,
+    unavailableLeagueIds,
     complete: LEAGUE_IDS.every((id) => completedLeagueIds.includes(id)),
     skipped: false,
   };

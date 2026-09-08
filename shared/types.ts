@@ -230,6 +230,8 @@ export interface ScanPayload {
     attemptedLeagueIds: number[];
     completedLeagueIds: number[];
     failedLeagueIds: number[];
+    /** Leagues treated as complete because no configured provider has data. */
+    unavailableLeagueIds: number[];
     complete: boolean;
     skipped: boolean;
   };

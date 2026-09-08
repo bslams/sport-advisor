@@ -910,9 +910,15 @@ export function buildEmailHtml(
   const failedLeagues = (refreshStatus?.failedLeagueIds ?? [])
     .map(refreshLeagueLabel)
     .join(', ');
+  const unavailableLeagues = (refreshStatus?.unavailableLeagueIds ?? [])
+    .map(refreshLeagueLabel)
+    .join(', ');
+  const unavailableNotice = unavailableLeagues
+    ? `<p style="margin:0 0 12px;padding:8px;background:#422006;color:#fef3c7;border:1px solid #d97706;border-radius:6px"><strong>No provider data available (treated as complete):</strong> ${unavailableLeagues}.</p>`
+    : '';
   const refreshNotice = refreshStatus
     ? refreshStatus.complete
-      ? `<p style="margin:0 0 12px;padding:8px;background:#14532d;color:#dcfce7;border:1px solid #22c55e;border-radius:6px;font-weight:600">Provider refresh complete: ${refreshStatus.completedLeagueIds.length}/${LEAGUES.length} leagues completed successfully today.</p>`
+      ? `<p style="margin:0 0 12px;padding:8px;background:#14532d;color:#dcfce7;border:1px solid #22c55e;border-radius:6px;font-weight:600">Provider refresh complete: ${refreshStatus.completedLeagueIds.length}/${LEAGUES.length} leagues completed or unavailable today.</p>${unavailableNotice}`
       : `<p style="margin:0 0 12px;padding:8px;background:#451a03;color:#fef3c7;border:1px solid #f59e0b;border-radius:6px"><strong>Provider refresh incomplete.</strong> ${refreshStatus.completedLeagueIds.length}/${LEAGUES.length} leagues completed. Failed or incomplete leagues: ${failedLeagues || 'unknown'}.</p>`
     : '';
 

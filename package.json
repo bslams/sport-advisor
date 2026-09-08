@@ -9,6 +9,7 @@
     "dev:api": "tsx watch api/_local/server.ts",
     "dev:all": "concurrently -n api,web -c green,cyan \"npm:dev:api\" \"npm:dev\"",
     "fetch:latest": "tsx api/_local/refreshOnce.ts",
+    "reset:refresh-status": "tsx api/_local/resetRefreshStatus.ts",
     "refresh:league": "tsx api/_local/refreshLeagueOnce.ts",
     "refresh:uefa": "tsx api/_local/refreshUefa.ts",
     "refresh:all-leagues": "tsx api/_local/refreshAllLeagues.ts",

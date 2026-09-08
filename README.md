@@ -190,8 +190,17 @@ competition names, and their statistics are not mixed with qualifying results.
 The daily highlights email is scheduled by
 [`.github/workflows/daily-email.yml`](.github/workflows/daily-email.yml). It runs
 the same self-contained job as `npm run cron:local` (refresh the match data, then
-send the Gmail email) at **23:00 UTC = 06:00 Asia/Bangkok**, and can also be run
-on demand from the **Actions** tab (**Run workflow**).
+send the Gmail email) every 30 minutes from **20:00 through 22:30 UTC =
+03:00 through 05:30 Asia/Bangkok**. Email delivery occurs only after all
+configured leagues are marked complete, and the workflow can also be run on
+demand from the **Actions** tab (**Run workflow**).
+
+To reset only today's provider completion flags without changing cached rows,
+matches, or history, run the
+[`reset-refresh-status.yml`](.github/workflows/reset-refresh-status.yml)
+workflow manually from the **Actions** tab. It runs
+`npm run reset:refresh-status`; run `npm run fetch:latest` afterward to retry
+all leagues.
 
 Because it runs entirely inside the GitHub-hosted runner, it does **not** depend
 on the app being deployed — you only need the repo and the secrets below.
