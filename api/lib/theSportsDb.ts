@@ -405,7 +405,15 @@ async function fetchSeasonEvents(
   const cacheMatchesSeason =
     cached !== null &&
     (cached.seasonKey ?? cached.seasonStr) === seasonKey;
-  if (cacheMatchesSeason) add(cached.events as TsdbEvent[]);
+  if (cacheMatchesSeason) {
+    // Scheduled events are a short-lived provider snapshot, not historical
+    // data. Reusing them from the long-term cache can resurrect a fixture that
+    // TheSportsDB has since cancelled or corrected. The normalized cache keeps
+    // the last known schedule when a refresh is rate-limited.
+    add(
+      (cached.events as TsdbEvent[]).filter((event) => isFinished(event)),
+    );
+  }
 
   const previousSeasonCandidates = tsdbPreviousSeasons(season);
   const cachedH2hSeasonStr = cached?.h2hSeasonStr;

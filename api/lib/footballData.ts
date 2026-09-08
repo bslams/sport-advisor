@@ -22,6 +22,7 @@ import {
   TeamStatRow,
 } from '../../shared/types.js';
 import { fetchLeagueOdds } from './oddsApi.js';
+import { ProviderRateLimitError } from './rateLimit.js';
 import { impliedForTeam } from './apiFootball.js';
 import { fetchWithRateLimit } from './rateLimit.js';
 
@@ -242,6 +243,8 @@ export async function buildPayloadFromFootballData(
   const rows: TeamStatRow[] = [];
   const allMatches: NormalizedMatch[] = [];
   const upcomingMatches: NormalizedMatch[] = [];
+  const fetchedLeagueIds: number[] = [];
+  const incompleteLeagueIds: number[] = [];
 
   let first = true;
   const entries = Object.entries(COMP_CODES).filter(
@@ -264,6 +267,9 @@ export async function buildPayloadFromFootballData(
       console.error(`[football-data] ${code} failed`, err);
       continue;
     }
+    // A successful current-season request is enough to mark this league
+    // complete; data availability is separate from rate-limit status.
+    fetchedLeagueIds.push(leagueId);
 
     // Previous season's matches are retained separately for previous-season
     // statistics and head-to-head history.
@@ -273,6 +279,9 @@ export async function buildPayloadFromFootballData(
       try {
         prevMatches = await fetchMatches(code, season - 1);
       } catch (err) {
+        if (err instanceof ProviderRateLimitError) {
+          incompleteLeagueIds.push(leagueId);
+        }
         console.warn(`[football-data] ${code} previous-season fetch failed`, err);
       }
     }
@@ -591,5 +600,7 @@ export async function buildPayloadFromFootballData(
     rows,
     matches: allMatches,
     upcomingMatches,
+    fetchedLeagueIds,
+    incompleteLeagueIds: [...new Set(incompleteLeagueIds)],
   };
 }

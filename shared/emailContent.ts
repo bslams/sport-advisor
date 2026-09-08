@@ -2,6 +2,7 @@ import {
   countryFlagCode,
   formatRound,
   formatTeamWithRank,
+  LEAGUES,
   leagueById,
   matchBelongsToLeaguePhase,
 } from './leagues.js';
@@ -900,13 +901,19 @@ export function buildEmailHtml(
     dateStyle: 'full',
   });
   const refreshStatus = payload.refreshStatus;
+  const refreshLeagueLabel = (id: number): string => {
+    const league = leagueById(id);
+    return league
+      ? `${league.name} (${league.country})`
+      : `League ${id}`;
+  };
   const failedLeagues = (refreshStatus?.failedLeagueIds ?? [])
-    .map((id) => leagueById(id)?.name ?? `League ${id}`)
+    .map(refreshLeagueLabel)
     .join(', ');
   const refreshNotice = refreshStatus
     ? refreshStatus.complete
-      ? '<p style="margin:0 0 12px;padding:8px;background:#14532d;color:#dcfce7;border:1px solid #22c55e;border-radius:6px;font-weight:600">Provider refresh complete: all leagues were fetched successfully today.</p>'
-      : `<p style="margin:0 0 12px;padding:8px;background:#451a03;color:#fef3c7;border:1px solid #f59e0b;border-radius:6px"><strong>Provider refresh incomplete.</strong> Failed or incomplete leagues: ${failedLeagues || 'unknown'}.</p>`
+      ? `<p style="margin:0 0 12px;padding:8px;background:#14532d;color:#dcfce7;border:1px solid #22c55e;border-radius:6px;font-weight:600">Provider refresh complete: ${refreshStatus.completedLeagueIds.length}/${LEAGUES.length} leagues completed successfully today.</p>`
+      : `<p style="margin:0 0 12px;padding:8px;background:#451a03;color:#fef3c7;border:1px solid #f59e0b;border-radius:6px"><strong>Provider refresh incomplete.</strong> ${refreshStatus.completedLeagueIds.length}/${LEAGUES.length} leagues completed. Failed or incomplete leagues: ${failedLeagues || 'unknown'}.</p>`
     : '';
 
   return `

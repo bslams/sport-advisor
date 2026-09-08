@@ -188,6 +188,8 @@ export async function buildPayloadFromApi(
   const rows: TeamStatRow[] = [];
   const matches: NormalizedMatch[] = [];
   const upcomingMatches: NormalizedMatch[] = [];
+  const fetchedLeagueIds: number[] = [];
+  const incompleteLeagueIds: number[] = [];
 
   for (const league of LEAGUES) {
     if (targetLeagueIds && !targetLeagueIds.includes(league.id)) continue;
@@ -200,6 +202,10 @@ export async function buildPayloadFromApi(
       console.error(`[api-football] league ${league.id} fixtures failed`, err);
       continue;
     }
+    // The current-season provider request completed without a rate limit.
+    // A league can therefore be complete even when it has no usable fixtures
+    // for the current scan window.
+    fetchedLeagueIds.push(league.id);
 
     // Previous season's finished fixtures are retained separately for
     // previous-season statistics and head-to-head history.
@@ -208,6 +214,9 @@ export async function buildPayloadFromApi(
       try {
         prevFixtures = await apiGet(`/fixtures?league=${league.id}&season=${season - 1}`);
       } catch (err) {
+        if (err instanceof ProviderRateLimitError) {
+          incompleteLeagueIds.push(league.id);
+        }
         console.warn(`[api-football] league ${league.id} previous-season fixtures failed`, err);
       }
     }
@@ -532,5 +541,7 @@ export async function buildPayloadFromApi(
     rows,
     matches,
     upcomingMatches,
+    fetchedLeagueIds,
+    incompleteLeagueIds: [...new Set(incompleteLeagueIds)],
   };
 }

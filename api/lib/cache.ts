@@ -22,6 +22,9 @@ const MATCH_CACHE_VERSION_KEY = 'sport-advisor:normalized-match-cache-version';
 const COMPRESSED_PAYLOAD_PREFIX = 'gzip:';
 const LONG_TERM_CACHE_TTL_SECONDS = 60 * 60 * 24 * 365 * 10;
 const CACHE_SCHEMA_VERSION = 3;
+// Keep the normalized cache compatible with the existing Redis entries. The
+// normalized structure remains backward-compatible with schema version 3.
+const MATCH_CACHE_SCHEMA_VERSION = CACHE_SCHEMA_VERSION;
 
 // In-memory fallback so the app works locally without Upstash configured.
 let memoryCache: ScanPayload | null = null;
@@ -250,7 +253,11 @@ function sanitizeNormalizedMatchCache(cache: NormalizedMatchCache): NormalizedMa
 
 async function redisHasCompatibleSchema(redis: Redis, key: string): Promise<boolean> {
   const version = await redis.get<number | string>(key);
-  return Number(version) === CACHE_SCHEMA_VERSION;
+  const expected =
+    key === MATCH_CACHE_VERSION_KEY
+      ? MATCH_CACHE_SCHEMA_VERSION
+      : CACHE_SCHEMA_VERSION;
+  return Number(version) === expected;
 }
 
 export async function readNormalizedMatchCache(): Promise<NormalizedMatchCache | null> {
@@ -297,7 +304,7 @@ export async function writeNormalizedMatchCache(cache: NormalizedMatchCache): Pr
     await redis.set(MATCH_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
       ex: LONG_TERM_CACHE_TTL_SECONDS,
     });
-    await redis.set(MATCH_CACHE_VERSION_KEY, CACHE_SCHEMA_VERSION, {
+    await redis.set(MATCH_CACHE_VERSION_KEY, MATCH_CACHE_SCHEMA_VERSION, {
       ex: LONG_TERM_CACHE_TTL_SECONDS,
     });
   } catch (err) {
@@ -361,7 +368,7 @@ function providerOwnersByLeague(
   return owners;
 }
 
-function isRealDataSource(source?: string): boolean {
+function isRealDataSource(source?: string): source is Exclude<DataSource, 'mock'> {
   return (
     source === 'api-football' ||
     source === 'football-data' ||
@@ -841,8 +848,56 @@ export function mergeNormalizedMatchCache(
     })),
   };
   const incomingMatches = normalizePayloadMatches(sourcedPayload);
+  // A provider's current fixture snapshot is authoritative for the leagues it
+  // successfully refreshed. Remove old scheduled records from those
+  // provider/league pairs before adding the new snapshot; otherwise a fixture
+  // that was cancelled or corrected upstream can survive in this cache for
+  // years. Incomplete leagues are deliberately excluded so rate limiting does
+  // not erase valid cached data.
+  const refreshedProviderLeagues = new Set<string>();
+  for (const match of incomingMatches) {
+    if (isRealDataSource(match.source)) {
+      refreshedProviderLeagues.add(`${match.source}|${match.leagueId}`);
+    }
+  }
+  for (const row of sourcedPayload.rows) {
+    const source = row.dataSource ?? sourcedPayload.source;
+    if (isRealDataSource(source)) {
+      refreshedProviderLeagues.add(`${source}|${row.leagueId}`);
+    }
+  }
+  const incompleteLeagues = new Set(payload.incompleteLeagueIds ?? []);
+  const refreshedLeagueIds = new Set<number>();
+  if (isRealDataSource(sourcedPayload.source)) {
+    for (const leagueId of sourcedPayload.fetchedLeagueIds ?? []) {
+      if (!incompleteLeagues.has(leagueId)) {
+        refreshedLeagueIds.add(leagueId);
+      }
+    }
+  }
+  for (const match of incomingMatches) {
+    if (!incompleteLeagues.has(match.leagueId)) {
+      refreshedLeagueIds.add(match.leagueId);
+    }
+  }
+  for (const row of sourcedPayload.rows) {
+    if (!incompleteLeagues.has(row.leagueId)) {
+      refreshedLeagueIds.add(row.leagueId);
+    }
+  }
   const mergedMatches = new Map<string, NormalizedMatch>();
-  for (const item of existing?.matches ?? []) mergedMatches.set(item.key, item);
+  for (const item of existing?.matches ?? []) {
+    const providerLeague = `${item.source}|${item.leagueId}`;
+    if (
+      item.status !== 'finished' &&
+      (refreshedProviderLeagues.has(providerLeague) ||
+        refreshedLeagueIds.has(item.leagueId)) &&
+      !incompleteLeagues.has(item.leagueId)
+    ) {
+      continue;
+    }
+    mergedMatches.set(item.key, item);
+  }
   for (const item of incomingMatches) {
     const old = mergedMatches.get(item.key);
     mergedMatches.set(item.key, old ? mergeMatch(old, item) : item);
@@ -865,6 +920,16 @@ export function mergeNormalizedMatchCache(
       : null;
   const rows = new Map<string, TeamStatRow>();
   for (const row of oldPayload?.rows ?? []) {
+    const source = row.dataSource ?? oldPayload?.source;
+    const providerLeague = `${source}|${row.leagueId}`;
+    if (
+      isRealDataSource(source) &&
+      (refreshedProviderLeagues.has(providerLeague) ||
+        refreshedLeagueIds.has(row.leagueId)) &&
+      !incompleteLeagues.has(row.leagueId)
+    ) {
+      continue;
+    }
     rows.set(dedupeRowKey(row), row);
   }
   for (const row of sourcedPayload.rows) {

@@ -21,7 +21,7 @@ import {
   leagueById,
   LEAGUE_IDS,
 } from '../../shared/leagues.js';
-import type { DataSource, ScanPayload } from '../../shared/types.js';
+import type { DataSource, ScanPayload, TeamStatRow } from '../../shared/types.js';
 
 function tagPayloadSource(payload: ScanPayload): ScanPayload {
   return {
@@ -103,12 +103,38 @@ function hasFreshLeagueData(
   return hasUpcoming && hasHistory;
 }
 
+function hasCompletedLeagueFetch(
+  payload: ScanPayload | null,
+  leagueId: number,
+  season: number,
+): boolean {
+  if (!payload || payload.incompleteLeagueIds?.includes(leagueId)) return false;
+  return (
+    payload.fetchedLeagueIds?.includes(leagueId) === true ||
+    hasFreshLeagueData(payload, leagueId, season)
+  );
+}
+
+function hasCachedLeagueData(
+  payload: ScanPayload | null,
+  leagueId: number,
+): boolean {
+  if (!payload) return false;
+  return (
+    payload.rows.some((row) => row.leagueId === leagueId) ||
+    payload.matches?.some((match) => match.leagueId === leagueId) === true ||
+    payload.upcomingMatches?.some((match) => match.leagueId === leagueId) === true
+  );
+}
+
 function uncoveredLeagueIds(
   payload: ScanPayload | null,
   leagueIds: readonly number[],
   season: number,
 ): number[] {
-  return leagueIds.filter((id) => !hasFreshLeagueData(payload, id, season));
+  return leagueIds.filter(
+    (id) => !hasCompletedLeagueFetch(payload, id, season),
+  );
 }
 
 function mergePayloads(
@@ -291,7 +317,9 @@ async function buildLive(
   // only fetch leagues whose higher-priority data is missing either current
   // season history or an upcoming fixture.
   const coveredLeagues = new Set(
-    targetLeagueIds.filter((id) => hasFreshLeagueData(primary, id, currentSeason(now))),
+    targetLeagueIds.filter((id) =>
+      hasCompletedLeagueFetch(primary, id, currentSeason(now)),
+    ),
   );
   const missingLeagues = targetLeagueIds.filter((id) => !coveredLeagues.has(id));
   console.info(
@@ -352,6 +380,45 @@ function isRealPayload(payload: ScanPayload | null): payload is ScanPayload {
   );
 }
 
+function combineCachedPayloads(
+  primary: ScanPayload | null,
+  secondary: ScanPayload | null,
+): ScanPayload | null {
+  const payload = primary ?? secondary;
+  if (!payload) return null;
+  const rows = new Map<string, TeamStatRow>();
+  for (const row of [...(secondary?.rows ?? []), ...(primary?.rows ?? [])]) {
+    rows.set(
+      `${row.dataSource ?? 'unknown'}|${row.leagueId}|${row.teamId}`,
+      row,
+    );
+  }
+  const matches = new Map<string, NonNullable<ScanPayload['matches']>[number]>();
+  for (const match of [
+    ...(secondary?.matches ?? []),
+    ...(primary?.matches ?? []),
+  ]) {
+    matches.set(match.key, match);
+  }
+  const upcomingMatches = new Map<
+    string,
+    NonNullable<ScanPayload['upcomingMatches']>[number]
+  >();
+  for (const match of [
+    ...(secondary?.upcomingMatches ?? []),
+    ...(primary?.upcomingMatches ?? []),
+  ]) {
+    upcomingMatches.set(match.key, match);
+  }
+  return {
+    ...secondary,
+    ...primary,
+    rows: [...rows.values()],
+    matches: [...matches.values()],
+    upcomingMatches: [...upcomingMatches.values()],
+  };
+}
+
 /**
  * Returns the payload to serve to the frontend.
  *
@@ -365,10 +432,9 @@ function isRealPayload(payload: ScanPayload | null): payload is ScanPayload {
  */
 export async function getPayload(): Promise<ScanPayload> {
   const cached = await readPayload();
-  if (isRealPayload(cached)) return cached;
-
   const normalized = await readNormalizedMatchCache();
-  if (isRealPayload(normalized?.payload ?? null)) return normalized.payload;
+  const combined = combineCachedPayloads(cached, normalized?.payload ?? null);
+  if (isRealPayload(combined)) return combined;
   throw new Error('No real cached provider data is available');
 }
 
@@ -376,10 +442,52 @@ export async function getPayload(): Promise<ScanPayload> {
 export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   const cached = await readNormalizedMatchCache();
   const cachedPayload = (await readPayload()) ?? cached?.payload;
+  const normalizedPayload = cached?.payload;
+  const preservedPayload = cachedPayload
+    ? {
+        ...cachedPayload,
+        rows: [
+          ...(normalizedPayload?.rows ?? []),
+          ...cachedPayload.rows,
+        ],
+        matches: [
+          ...(normalizedPayload?.matches ?? []),
+          ...(cachedPayload.matches ?? []),
+        ],
+        upcomingMatches: [
+          ...(normalizedPayload?.upcomingMatches ?? []),
+          ...(cachedPayload.upcomingMatches ?? []),
+        ],
+      }
+    : normalizedPayload;
+  const existingNormalized = preservedPayload
+    ? {
+        version: 1 as const,
+        currentSeason: preservedPayload.season,
+        previousSeason: preservedPayload.season - 1,
+        generatedAt: preservedPayload.generatedAt,
+        matches: [
+          ...(cached?.matches ?? []),
+          ...(preservedPayload.matches ?? []),
+        ],
+        upcoming: [
+          ...(cached?.upcoming ?? []),
+          ...(preservedPayload.upcomingMatches ?? []),
+        ],
+        payload: preservedPayload,
+      }
+    : cached;
   const date = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+  // refreshStatus is persisted with the payload. It is valid only for the
+  // current Bangkok calendar date; tomorrow starts a fresh attempt for every
+  // configured league, including leagues that failed today.
   const previousStatus =
     cachedPayload?.refreshStatus?.date === date ? cachedPayload.refreshStatus : undefined;
-  const completedBefore = new Set(previousStatus?.completedLeagueIds ?? []);
+  const completedBefore = new Set(
+    (previousStatus?.completedLeagueIds ?? []).filter((leagueId) =>
+      hasCachedLeagueData(preservedPayload, leagueId),
+    ),
+  );
   for (const leagueId of completedBefore) {
     console.info(
       `[data] league ${leagueById(leagueId)?.name ?? leagueId} already completed fetching for today; skipping provider requests`,
@@ -387,13 +495,15 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   }
   const targetLeagueIds = LEAGUE_IDS.filter((id) => !completedBefore.has(id));
   if (targetLeagueIds.length === 0 && cachedPayload) {
-    return {
-      ...cachedPayload,
+    const completePayload = {
+      ...(preservedPayload ?? cachedPayload),
       refreshStatus: {
         ...previousStatus!,
         skipped: true,
       },
     };
+    await writePayload(completePayload);
+    return completePayload;
   }
   const previousSeason = currentSeason(now) - 1;
   const cachedPreviousLeagues: Partial<Record<DataSource, Set<number>>> = {};
@@ -465,7 +575,7 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
     skipped: false,
   };
   const normalized = mergeNormalizedMatchCache(
-    await readNormalizedMatchCache(),
+    existingNormalized,
     payload,
     now,
   );
