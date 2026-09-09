@@ -17,7 +17,7 @@ import {
   displayMetricLabel,
   displayMetricStat,
 } from '../lib/resultsView';
-import { FormBadges } from './FormBadges';
+import { FormBadges, recordCountClass, teamRecordCounts } from './FormBadges';
 
 function currentSeasonFormMatches(row: TeamStatRow) {
   const matches = row.matchLog ?? [];
@@ -241,7 +241,9 @@ export function HeadToHeadTable({
           <tr className="bg-slate-100 text-left">
             <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">League</th>
             <th className="px-4 py-3 font-semibold whitespace-nowrap border-l border-slate-100 first:border-l-0">Next match</th>
-            <th className="min-w-[200px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Recommend</th>
+            <th className="min-w-[200px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">
+              Recommend (Latest/Season)
+            </th>
             <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Head to head result</th>
             <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Home Form</th>
             <th className="min-w-[220px] px-4 py-3 font-semibold border-l border-slate-100 first:border-l-0">Away Form</th>
@@ -337,10 +339,25 @@ export function HeadToHeadTable({
                   <td className="px-4 py-3 align-top whitespace-nowrap border-l border-slate-100 first:border-l-0">
                     <div className="flex flex-col leading-tight">
                       <span className="text-slate-700">
-                        {formatTeamWithRank(p.home.teamName, p.home.teamRank)}{' '}
-                        <span className="text-xs text-slate-400">(Home)</span> vs{' '}
-                        {formatTeamWithRank(p.away.teamName, p.away.teamRank)}{' '}
-                        <span className="text-xs text-slate-400">(Away)</span>
+                        <span className="inline-flex flex-col">
+                          <span>{formatTeamWithRank(p.home.teamName, p.home.teamRank)} <span className="text-xs text-slate-400">(Home)</span></span>
+                          <span className="text-xs font-medium">
+                            {(() => {
+                              const counts = teamRecordCounts(p.home);
+                              return <><span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}<span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}<span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span></>;
+                            })()}
+                          </span>
+                        </span>{' '}
+                        vs{' '}
+                        <span className="inline-flex flex-col">
+                          <span>{formatTeamWithRank(p.away.teamName, p.away.teamRank)} <span className="text-xs text-slate-400">(Away)</span></span>
+                          <span className="text-xs font-medium">
+                            {(() => {
+                              const counts = teamRecordCounts(p.away);
+                              return <><span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}<span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}<span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span></>;
+                            })()}
+                          </span>
+                        </span>
                       </span>
                       <span className="text-xs text-slate-400">
                         {new Date(p.date).toLocaleString('en-GB', {
@@ -374,8 +391,8 @@ export function HeadToHeadTable({
                         const grouped = groupRecommendationLabels(p.matched);
                         const sections = [
                           { title: 'Shared by both teams', items: grouped.shared },
-                          { title: 'Home', items: grouped.home },
-                          { title: 'Away', items: grouped.away },
+                          { title: p.home.teamName, items: grouped.home },
+                          { title: p.away.teamName, items: grouped.away },
                         ];
                         return sections
                           .filter((section) => section.items.length > 0)

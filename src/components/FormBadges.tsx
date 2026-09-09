@@ -1,4 +1,4 @@
-import { MatchOutcome } from '../../shared/types';
+import { MatchOutcome, TeamStatRow } from '../../shared/types';
 
 interface Props {
   form: MatchOutcome[];
@@ -12,6 +12,7 @@ export function FormBadges({ form }: Props) {
   if (ordered.length === 0) {
     return <span className="text-slate-400">—</span>;
   }
+
   return (
     <span className="inline-flex items-center gap-0.5">
       {ordered.map((o, i) => {
@@ -30,4 +31,35 @@ export function FormBadges({ form }: Props) {
       })}
     </span>
   );
+}
+
+export function teamRecordCounts(row: TeamStatRow): Record<MatchOutcome, number> {
+  const matches = row.matchLog ?? [];
+  const season = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+  const teamName = row.teamName.normalize('NFKD').toLowerCase();
+  const counts: Record<MatchOutcome, number> = { W: 0, D: 0, L: 0 };
+
+  for (const match of matches) {
+    if (match.season !== season) continue;
+    const home = match.homeTeam.normalize('NFKD').toLowerCase() === teamName;
+    const teamGoals = home ? match.homeGoals : match.awayGoals;
+    const opponentGoals = home ? match.awayGoals : match.homeGoals;
+    if (teamGoals > opponentGoals) counts.W += 1;
+    else if (teamGoals < opponentGoals) counts.L += 1;
+    else counts.D += 1;
+  }
+
+  return counts;
+}
+
+export function recordCountClass(
+  counts: Record<MatchOutcome, number>,
+  outcome: MatchOutcome,
+): string {
+  return counts[outcome] === Math.max(counts.W, counts.D, counts.L)
+    ? 'font-bold'
+    : 'font-normal';
 }

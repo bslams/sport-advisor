@@ -13,7 +13,7 @@ import {
   HeadToHeadScope,
   leagueCountryName,
 } from '../lib/headToHead';
-import { FormBadges } from './FormBadges';
+import { FormBadges, recordCountClass, teamRecordCounts } from './FormBadges';
 import {
   displayMetricLabel,
   displayMetricStat,
@@ -210,7 +210,12 @@ function HeadToHeadCard({
           dateTime={pair.date}
           className="shrink-0 text-right text-xs text-slate-500"
         >
-          {formatMatchDate(pair.date)}
+          <span className="block">{formatMatchDate(pair.date)}</span>
+          {nextRound && (
+            <span className="mt-1 block text-[11px] text-slate-400">
+              Round: {nextRound}
+            </span>
+          )}
         </time>
       </div>
 
@@ -221,6 +226,12 @@ function HeadToHeadCard({
           </p>
           <p className="mt-1 break-words text-sm font-semibold text-slate-800">
             {formatTeamWithRank(pair.home.teamName, pair.home.teamRank)}
+          </p>
+          <p className="mt-1 text-xs font-medium">
+            {(() => {
+              const counts = teamRecordCounts(pair.home);
+              return <><span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}<span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}<span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span></>;
+            })()}
           </p>
           <div className="mt-1">
             <FormBadges form={pair.home.form} />
@@ -233,6 +244,12 @@ function HeadToHeadCard({
           </p>
           <p className="mt-1 break-words text-sm font-semibold text-slate-800">
             {formatTeamWithRank(pair.away.teamName, pair.away.teamRank)}
+          </p>
+          <p className="mt-1 text-xs font-medium">
+            {(() => {
+              const counts = teamRecordCounts(pair.away);
+              return <><span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}<span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}<span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span></>;
+            })()}
           </p>
           <div className="mt-1 flex justify-end">
             <FormBadges form={pair.away.form} />
@@ -253,10 +270,13 @@ function HeadToHeadCard({
 
       <div hidden={!showDetails}>
       <div className="mt-4 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-transparent p-3">
+        <p className="pb-2 text-xs font-semibold text-slate-600">
+          Recommend (Latest/Season)
+        </p>
         {[
           { title: 'Shared by both teams', items: recommendationGroups.shared },
-          { title: 'Home', items: recommendationGroups.home },
-          { title: 'Away', items: recommendationGroups.away },
+          { title: pair.home.teamName, items: recommendationGroups.home },
+          { title: pair.away.teamName, items: recommendationGroups.away },
         ]
           .filter((section) => section.items.length > 0)
           .map((section) => (
@@ -277,10 +297,6 @@ function HeadToHeadCard({
             </div>
           ))}
       </div>
-
-      {nextRound && (
-        <p className="mt-3 text-xs text-slate-500">Round: {nextRound}</p>
-      )}
 
       <details className="mt-4 rounded-xl border border-slate-200">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
@@ -340,12 +356,12 @@ function HeadToHeadCard({
       </details>
 
       <MatchHistoryDetails
-        title="Home Form"
+        title={`${pair.home.teamName} Form`}
         matches={homeFormMatches}
         teamName={pair.home.teamName}
       />
       <MatchHistoryDetails
-        title="Away Form"
+        title={`${pair.away.teamName} Form`}
         matches={awayFormMatches}
         teamName={pair.away.teamName}
       />

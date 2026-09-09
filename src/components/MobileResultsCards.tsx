@@ -34,7 +34,7 @@ import {
   ResultsSortColumn,
 } from '../lib/resultsView';
 import type { DisplayMetricKey } from '../lib/resultsView';
-import { FormBadges } from './FormBadges';
+import { FormBadges, recordCountClass, teamRecordCounts } from './FormBadges';
 import { StreakDots } from './StreakDots';
 
 interface Props {
@@ -313,6 +313,16 @@ function ResultsCard({
             <h3 className="break-words text-lg font-semibold text-slate-900">
               {formatTeamWithRank(row.teamName, row.teamRank)}
             </h3>
+            {(() => {
+              const counts = teamRecordCounts(row);
+              return (
+                <span className="text-xs font-medium">
+                  <span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}
+                  <span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}
+                  <span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span>
+                </span>
+              );
+            })()}
             <FormBadges form={row.form} />
             {row.nextFixture && (
               <span className="text-[10px] font-semibold tracking-wide text-slate-500">
@@ -351,9 +361,21 @@ function ResultsCard({
                 )}
               </p>
               {opponentRow && (
-                <span className="text-[10px] font-normal text-slate-500">
-                  <FormBadges form={opponentRow.form} />
-                </span>
+                <>
+                  {(() => {
+                    const counts = teamRecordCounts(opponentRow);
+                    return (
+                  <span className="text-xs font-medium">
+                    <span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}
+                    <span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}
+                    <span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span>
+                  </span>
+                    );
+                  })()}
+                  <span className="text-[10px] font-normal text-slate-500">
+                    <FormBadges form={opponentRow.form} />
+                  </span>
+                </>
               )}
             </div>
             <p className="mt-1 text-xs text-slate-500">
@@ -398,8 +420,11 @@ function ResultsCard({
         )}
       </div>
 
-          <FormHistoryDetails title="Team Form" row={row} />
-          <FormHistoryDetails title="Opposing Form" row={opponentRow} />
+          <FormHistoryDetails title={`${row.teamName} Form`} row={row} />
+          <FormHistoryDetails
+            title={opponentRow ? `${opponentRow.teamName} Form` : 'Opposing Form'}
+            row={opponentRow}
+          />
 
           <details className="mt-4 rounded-xl border border-slate-200">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">

@@ -336,13 +336,39 @@ function latestMatchesHtml(row: TeamStatRow): string {
     .join('');
 }
 
+function teamRecordCounts(row: TeamStatRow): Record<MatchOutcome, number> {
+  const matches = row.matchLog ?? [];
+  const season = matches.reduce(
+    (latest, match) => Math.max(latest, match.season),
+    Number.NEGATIVE_INFINITY,
+  );
+  const counts: Record<MatchOutcome, number> = { W: 0, D: 0, L: 0 };
+  for (const match of matches) {
+    if (match.season !== season) continue;
+    const teamIsHome = match.homeTeam === row.teamName;
+    const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+    const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+    if (teamGoals > opponentGoals) counts.W += 1;
+    else if (teamGoals < opponentGoals) counts.L += 1;
+    else counts.D += 1;
+  }
+  return counts;
+}
+
+function teamRecordCountsHtml(row: TeamStatRow): string {
+  const counts = teamRecordCounts(row);
+  const max = Math.max(counts.W, counts.D, counts.L);
+  const weight = (count: number) => (count === max ? 700 : 400);
+  return `<span style="font-size:11px;white-space:nowrap"><span style="color:#4ade80;font-weight:${weight(counts.W)}">W:${counts.W}</span> <span style="color:#94a3b8;font-weight:${weight(counts.D)}">D:${counts.D}</span> <span style="color:#f87171;font-weight:${weight(counts.L)}">L:${counts.L}</span></span>`;
+}
+
 function teamCell(row: TeamStatRow): string {
   const venue = row.nextFixture
     ? ` <span style="font-size:11px;color:#cbd5e1;font-weight:500">(${row.nextFixture.home ? 'home' : 'away'})</span>`
     : '';
-  return `${formatTeamWithRank(row.teamName, row.teamRank)}${venue}<br />${formBadgesHtml(
-    row.form,
-  )}<br /><span style="color:#94a3b8;font-weight:400;font-size:11px">(${leagueCell(
+  return `${formatTeamWithRank(row.teamName, row.teamRank)}${venue}<br />${teamRecordCountsHtml(
+    row,
+  )}<br />${formBadgesHtml(row.form)}<br /><span style="color:#94a3b8;font-weight:400;font-size:11px">(${leagueCell(
     row,
   )})</span>`;
 }
@@ -356,7 +382,7 @@ function leagueCell(row: TeamStatRow): string {
   }`;
 }
 
-function fixtureLabel(row: TeamStatRow): string {
+function fixtureLabel(row: TeamStatRow, opponentRow?: TeamStatRow): string {
   const fixture = row.nextFixture!;
   const when = new Date(fixture.date).toLocaleString('en-GB', {
     timeZone: 'Asia/Bangkok',
@@ -369,7 +395,10 @@ function fixtureLabel(row: TeamStatRow): string {
   const roundHtml = round
     ? `<br /><span style="color:#94a3b8">round: ${round}</span>`
     : '';
-  return `vs ${formatTeamWithRank(fixture.opponent, fixture.opponentRank)}<br /><span style="color:#cbd5e1">${when}</span>${roundHtml}`;
+  const opponentRecord = opponentRow
+    ? `<br />${teamRecordCountsHtml(opponentRow)}`
+    : '';
+  return `vs ${formatTeamWithRank(fixture.opponent, fixture.opponentRank)}${opponentRecord}<br /><span style="color:#cbd5e1">${when}</span>${roundHtml}`;
 }
 
 function headToHeadFixtureLabel(pair: HeadToHeadPair): string {
@@ -394,10 +423,10 @@ function headToHeadFixtureLabel(pair: HeadToHeadPair): string {
         <span style="font-weight:700">Away</span> ${formBadgesHtml(pair.away.form)}
       </span>
     </div>`;
-  return `${formatTeamWithRank(pair.home.teamName, pair.home.teamRank)} (Home) vs ${formatTeamWithRank(
+  return `${formatTeamWithRank(pair.home.teamName, pair.home.teamRank)} (Home)<br />${teamRecordCountsHtml(pair.home)}<br />vs ${formatTeamWithRank(
     pair.away.teamName,
     pair.away.teamRank,
-  )} (Away)<br /><span style="color:#cbd5e1">${when}</span>${roundHtml}${formHtml}`;
+  )} (Away)<br />${teamRecordCountsHtml(pair.away)}<br /><span style="color:#cbd5e1">${when}</span>${roundHtml}${formHtml}`;
 }
 
 function headToHeadRecommendationLabel(
@@ -802,12 +831,24 @@ function recommendationSection(
   rows: TeamStatRow[],
   criteria: ScanCriteria,
   showLatestSeason = false,
+  allRows: TeamStatRow[] = rows,
 ): string {
+  const rowsByFixture = new Map<number, TeamStatRow[]>();
+  for (const row of allRows) {
+    const fixtureId = row.nextFixture?.fixtureId;
+    if (fixtureId === undefined) continue;
+    const fixtureRows = rowsByFixture.get(fixtureId) ?? [];
+    fixtureRows.push(row);
+    rowsByFixture.set(fixtureId, fixtureRows);
+  }
   const entries = rows
     .map((row) => {
       const recommendations = displayRecommendations(row, criteria);
       return {
         row,
+        opponent: rowsByFixture
+          .get(row.nextFixture?.fixtureId ?? -1)
+          ?.find((candidate) => candidate.teamId !== row.teamId),
         h2h: previousMeetingsForRow(row),
         form: latestMatchesHtml(row),
         metrics: showLatestSeason
@@ -830,11 +871,14 @@ function recommendationSection(
 
   const rowsHtml = entries
     .map(
-      ({ row, metrics, h2h, form }, index) => `
+      ({ row, metrics, h2h, form, opponent }, index) => `
         <tr style="background:${index % 2 === 0 ? '#111827' : '#1e293b'};border-bottom:1px solid #334155">
           <td style="padding:6px;font-weight:600;color:#f8fafc;overflow-wrap:anywhere;word-break:break-word">${teamCell(row)}</td>
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${renderMetricBadges(metrics)}</td>
-          <td style="padding:6px;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-word">${fixtureLabel(row)}</td>
+          <td style="padding:6px;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-word">${fixtureLabel(
+            row,
+            opponent,
+          )}</td>
           <td style="padding:6px;overflow-wrap:anywhere;word-break:break-word">${form}</td>
           <td style="padding:6px;color:#cbd5e1;overflow-wrap:anywhere;word-break:break-word">${previousMeetingsHtml(
             h2h,
@@ -962,11 +1006,14 @@ export function buildEmailHtml(
       latestRows,
       EMAIL_CRITERIA,
       true,
+      payload.rows,
     )}
     ${recommendationSection(
       '4) Team and Recommend — full current season',
       fullSeasonRows,
       fullSeasonCriteria,
+      false,
+      payload.rows,
     )}
 
     <p style="color:#94a3b8;font-size:12px;margin-top:24px">

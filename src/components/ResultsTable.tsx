@@ -30,7 +30,7 @@ import {
 } from '../lib/resultsView';
 import type { CombinedMetricKey } from '../lib/resultsView';
 import { StreakDots } from './StreakDots';
-import { FormBadges } from './FormBadges';
+import { FormBadges, recordCountClass, teamRecordCounts } from './FormBadges';
 import {
   leagueCountryName,
   latestMatchesForRow,
@@ -482,6 +482,16 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                     <span className="min-w-0">
                       {formatTeamWithRank(r.teamName, r.teamRank)}
                     </span>
+                    {(() => {
+                      const counts = teamRecordCounts(r);
+                      return (
+                        <span className="text-[10px] font-medium">
+                          <span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}
+                          <span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}
+                          <span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span>
+                        </span>
+                      );
+                    })()}
                     <span className="text-[10px] font-normal text-slate-500">
                       <FormBadges form={r.form} />
                     </span>
@@ -524,9 +534,21 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                       )}
                     </span>
                     {opponentRow && (
-                      <span className="text-[10px] font-normal text-slate-500">
-                        <FormBadges form={opponentRow.form} />
-                      </span>
+                      <>
+                        {(() => {
+                          const counts = teamRecordCounts(opponentRow);
+                          return (
+                        <span className="text-[10px] font-medium">
+                          <span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}
+                          <span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}
+                          <span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span>
+                        </span>
+                          );
+                        })()}
+                        <span className="text-[10px] font-normal text-slate-500">
+                          <FormBadges form={opponentRow.form} />
+                        </span>
+                      </>
                     )}
                     <span className="text-xs whitespace-nowrap text-slate-400">
                       {new Date(r.nextFixture.date).toLocaleString('en-GB', {
