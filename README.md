@@ -191,7 +191,7 @@ The daily highlights email is scheduled by
 [`.github/workflows/daily-email.yml`](.github/workflows/daily-email.yml). It runs
 the same self-contained job as `npm run cron:local` (refresh the match data, then
 send the Gmail email) every 30 minutes from **20:00 through 22:30 UTC =
-03:00 through 05:30 Asia/Bangkok**. Email delivery occurs only after all
+02:00, 02:30, then 03:00 through 05:30 Asia/Bangkok (including 03:30)**. Email delivery occurs only after all
 configured leagues are marked complete, and the workflow can also be run on
 demand from the **Actions** tab (**Run workflow**).
 

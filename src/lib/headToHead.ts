@@ -1,5 +1,5 @@
 import {
-  isFixtureOnCalendarDay,
+  isFixtureWithinCalendarDays,
   isFixtureUpcomingWithinCalendarDays,
   metricQualifies,
 } from '../../shared/stats';
@@ -180,7 +180,11 @@ export function buildHeadToHeadRows({
       ? allRows.filter(
           (row) =>
             (showAllMatchesOfDay
-              ? isFixtureOnCalendarDay(row.nextFixture?.date, from)
+              ? isFixtureWithinCalendarDays(
+                  row.nextFixture?.date,
+                  daysAhead,
+                  from,
+                )
               : isFixtureUpcomingWithinCalendarDays(
                   row.nextFixture?.date,
                   daysAhead,

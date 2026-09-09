@@ -264,7 +264,11 @@ export async function buildPayloadFromFootballData(
     try {
       matches = await fetchMatches(code, season, true);
     } catch (err) {
-      console.error(`[football-data] ${code} failed`, err);
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[football-data] league ${league.name} (${leagueId}, competition ${code}) ` +
+          `current-season fetch failed: ${message}`,
+      );
       continue;
     }
     // A successful current-season request is enough to mark this league
@@ -282,7 +286,11 @@ export async function buildPayloadFromFootballData(
         if (err instanceof ProviderRateLimitError) {
           incompleteLeagueIds.push(leagueId);
         }
-        console.warn(`[football-data] ${code} previous-season fetch failed`, err);
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[football-data] league ${league.name} (${leagueId}, competition ${code}) ` +
+            `previous-season fetch failed: ${message}`,
+        );
       }
     }
 

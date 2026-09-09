@@ -242,6 +242,7 @@ export function isFixtureUpcomingWithinCalendarDays(
   fixtureIso: string | undefined,
   days: number,
   now: Date = new Date(),
+  timeZone?: string,
 ): boolean {
   if (!fixtureIso) return false;
   const fixtureDate = new Date(fixtureIso);
@@ -250,12 +251,75 @@ export function isFixtureUpcomingWithinCalendarDays(
   // Must not have already kicked off.
   if (fixtureDate.getTime() < now.getTime()) return false;
 
-  const startOfToday = new Date(now);
+  return isFixtureWithinCalendarDays(fixtureIso, days, now, timeZone);
+}
+
+/**
+ * Whether a fixture falls on one of the selected calendar days, regardless of
+ * whether it has already kicked off.
+ */
+export function isFixtureWithinCalendarDays(
+  fixtureIso: string | undefined,
+  days: number,
+  from: Date = new Date(),
+  timeZone?: string,
+): boolean {
+  if (!fixtureIso) return false;
+  const fixtureDate = new Date(fixtureIso);
+  if (Number.isNaN(fixtureDate.getTime())) return false;
+
+  if (timeZone) {
+    const dateParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(from);
+    const part = (type: string) =>
+      dateParts.find((item) => item.type === type)?.value ?? '';
+    const startDate = new Date(
+      Date.UTC(Number(part('year')), Number(part('month')) - 1, Number(part('day'))),
+    );
+    const endExclusive = new Date(startDate);
+    endExclusive.setUTCDate(endExclusive.getUTCDate() + days);
+    const fixtureDateParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(fixtureDate);
+    const fixturePart = (type: string) =>
+      fixtureDateParts.find((item) => item.type === type)?.value ?? '';
+    const fixtureDay = Date.UTC(
+      Number(fixturePart('year')),
+      Number(fixturePart('month')) - 1,
+      Number(fixturePart('day')),
+    );
+    return fixtureDay < endExclusive.getTime();
+  }
+
+  const startOfToday = new Date(from);
   startOfToday.setHours(0, 0, 0, 0);
   const endExclusive = new Date(startOfToday);
   endExclusive.setDate(endExclusive.getDate() + days); // start of the day AFTER the last included calendar day
+  return (
+    fixtureDate.getTime() >= startOfToday.getTime() &&
+    fixtureDate.getTime() < endExclusive.getTime()
+  );
+}
 
-  return fixtureDate.getTime() < endExclusive.getTime();
+/** Whether a team's upcoming fixture or played match falls in the date range. */
+export function isTeamWithinCalendarDays(
+  row: Pick<TeamStatRow, 'nextFixture' | 'matchLog'>,
+  days: number,
+  from: Date = new Date(),
+): boolean {
+  return (
+    isFixtureWithinCalendarDays(row.nextFixture?.date, days, from) ||
+    (row.matchLog ?? []).some((match) =>
+      isFixtureWithinCalendarDays(match.date, days, from),
+    )
+  );
 }
 
 /** Whether a fixture falls anywhere on the selected local calendar day. */

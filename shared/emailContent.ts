@@ -124,6 +124,7 @@ function rowsForCriteria(
         row.nextFixture?.date,
         daysAhead,
         now,
+        'Asia/Bangkok',
       ) && rowQualifies(row, criteria),
   );
 }
@@ -141,6 +142,7 @@ function rowsForSeasonHeadToHead(
         row.nextFixture?.date,
         daysAhead,
         now,
+        'Asia/Bangkok',
       ) &&
       (!Number.isFinite(criteria.minMatchesPlayed) ||
         row.seasonMatchesPlayed >= criteria.minMatchesPlayed),

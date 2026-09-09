@@ -4,14 +4,34 @@ import { ResultsTable } from './components/ResultsTable';
 import { HeadToHeadTable } from './components/HeadToHeadTable';
 import { MobileAppView } from './components/MobileAppView';
 import { useScanData } from './lib/useScanData';
-import { ScanCriteria } from '../shared/types';
+import { H2HMatch, ScanCriteria, TeamStatRow } from '../shared/types';
 import {
   DEFAULT_CRITERIA,
   criteriaAreActive,
-  isFixtureOnCalendarDay,
+  isFixtureWithinCalendarDays,
   isFixtureUpcomingWithinCalendarDays,
   rowQualifies,
 } from '../shared/stats';
+
+function normalizeTeamName(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function fixtureFromMatch(row: TeamStatRow, match: H2HMatch): TeamStatRow['nextFixture'] {
+  const teamName = normalizeTeamName(row.teamName);
+  const home = normalizeTeamName(match.homeTeam) === teamName;
+  return {
+    fixtureId: match.fixtureId,
+    date: match.date,
+    opponent: home ? match.awayTeam : match.homeTeam,
+    home,
+    phase: match.phase,
+  };
+}
 
 export default function App() {
   const { payload, loading, error } = useScanData();
@@ -26,20 +46,42 @@ export default function App() {
   const active = criteriaAreActive(criteria);
   const days = Number.isFinite(daysAhead) && daysAhead > 0 ? Math.min(daysAhead, 7) : 7;
 
-  const rows = useMemo(() => {
+  const displayRows = useMemo(() => {
     if (!payload || !active) return [];
-    return payload.rows.filter(
-      (r) =>
-        (showAllMatchesOfDay
-          ? isFixtureOnCalendarDay(r.nextFixture?.date, upcomingFrom)
-          : isFixtureUpcomingWithinCalendarDays(
-              r.nextFixture?.date,
-              days,
-              upcomingFrom,
-            )) &&
-        rowQualifies(r, criteria),
-    );
-  }, [payload, criteria, active, days, upcomingFrom, showAllMatchesOfDay]);
+    if (!showAllMatchesOfDay) {
+      return payload.rows.filter((row) =>
+        isFixtureUpcomingWithinCalendarDays(
+          row.nextFixture?.date,
+          days,
+          upcomingFrom,
+        ),
+      );
+    }
+
+    return payload.rows.flatMap((row) => {
+      const fixtures = new Map<number, TeamStatRow['nextFixture']>();
+      if (
+        row.nextFixture &&
+        isFixtureWithinCalendarDays(row.nextFixture.date, days, upcomingFrom)
+      ) {
+        fixtures.set(row.nextFixture.fixtureId, row.nextFixture);
+      }
+      for (const match of row.matchLog ?? []) {
+        if (isFixtureWithinCalendarDays(match.date, days, upcomingFrom)) {
+          fixtures.set(match.fixtureId, fixtureFromMatch(row, match));
+        }
+      }
+      return [...fixtures.values()].map((nextFixture) => ({
+        ...row,
+        nextFixture,
+      }));
+    });
+  }, [payload, active, days, upcomingFrom, showAllMatchesOfDay]);
+
+  const rows = useMemo(
+    () => displayRows.filter((row) => rowQualifies(row, criteria)),
+    [displayRows, criteria],
+  );
 
   const resetCriteria = () => {
     setCriteria({
@@ -112,7 +154,7 @@ export default function App() {
               <>
                 <ResultsTable
                   rows={rows}
-                  allRows={payload?.rows}
+                  allRows={displayRows}
                   criteria={criteria}
                 />
                 <HeadToHeadTable
@@ -122,7 +164,7 @@ export default function App() {
                 />
                 <HeadToHeadTable
                   rows={rows}
-                  allRows={payload?.rows}
+                  allRows={displayRows}
                   criteria={criteria}
                   daysAhead={days}
                   from={upcomingFrom}
@@ -160,7 +202,7 @@ export default function App() {
           showAllMatchesOfDay={showAllMatchesOfDay}
           onShowAllMatchesOfDayChange={setShowAllMatchesOfDay}
           rows={rows}
-          allRows={payload?.rows}
+          allRows={displayRows}
         />
       </div>
     </div>
