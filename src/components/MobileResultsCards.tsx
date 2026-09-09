@@ -34,7 +34,12 @@ import {
   ResultsSortColumn,
 } from '../lib/resultsView';
 import type { DisplayMetricKey } from '../lib/resultsView';
-import { FormBadges, recordCountClass, teamRecordCounts } from './FormBadges';
+import {
+  FormBadges,
+  recordCountClass,
+  recordCountsForMatches,
+  teamRecordCounts,
+} from './FormBadges';
 import { StreakDots } from './StreakDots';
 
 interface Props {
@@ -218,6 +223,9 @@ function FormHistoryDetails({
         return venue === 'home' ? teamIsHome : !teamIsHome;
       })
     : [];
+  const counts = row
+    ? recordCountsForMatches(formMatches, row.teamName)
+    : { W: 0, D: 0, L: 0 };
 
   return (
     <details className="mt-4 rounded-xl border border-slate-200">
@@ -243,6 +251,11 @@ function FormHistoryDetails({
               {option[0].toUpperCase() + option.slice(1)}
             </button>
           ))}
+        </div>
+        <div className="mb-2 text-xs font-medium">
+          <span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}
+          <span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}
+          <span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span>
         </div>
         {formMatches.length > 0 ? (
           <ul className="space-y-1">

@@ -13,7 +13,12 @@ import {
   HeadToHeadScope,
   leagueCountryName,
 } from '../lib/headToHead';
-import { FormBadges, recordCountClass, teamRecordCounts } from './FormBadges';
+import {
+  FormBadges,
+  recordCountClass,
+  recordCountsForMatches,
+  teamRecordCounts,
+} from './FormBadges';
 import {
   displayMetricLabel,
   displayMetricStat,
@@ -77,6 +82,7 @@ function MatchHistoryDetails({
     const teamIsHome = match.homeTeam === teamName;
     return venue === 'home' ? teamIsHome : !teamIsHome;
   });
+  const counts = recordCountsForMatches(visibleMatches, teamName);
 
   return (
     <details className="mt-4 rounded-xl border border-slate-200">
@@ -102,6 +108,11 @@ function MatchHistoryDetails({
               {option[0].toUpperCase() + option.slice(1)}
             </button>
           ))}
+        </div>
+        <div className="mb-2 text-xs font-medium">
+          <span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}
+          <span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}
+          <span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span>
         </div>
         {visibleMatches.length > 0 ? (
           <ul className="space-y-1">

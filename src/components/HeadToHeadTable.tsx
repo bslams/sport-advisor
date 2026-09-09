@@ -17,7 +17,12 @@ import {
   displayMetricLabel,
   displayMetricStat,
 } from '../lib/resultsView';
-import { FormBadges, recordCountClass, teamRecordCounts } from './FormBadges';
+import {
+  FormBadges,
+  recordCountClass,
+  recordCountsForMatches,
+  teamRecordCounts,
+} from './FormBadges';
 
 function currentSeasonFormMatches(row: TeamStatRow) {
   const matches = row.matchLog ?? [];
@@ -457,6 +462,10 @@ export function HeadToHeadTable({
                       return venue === 'home' ? teamIsHome : !teamIsHome;
                     });
                     const visibleMatches = venueMatches.slice(0, 5);
+                    const venueCounts = recordCountsForMatches(
+                      venueMatches,
+                      team.teamName,
+                    );
                     const setVenue = (next: FormVenue) =>
                       setFormVenues((current) => ({
                         ...current,
@@ -482,6 +491,11 @@ export function HeadToHeadTable({
                               {option[0].toUpperCase() + option.slice(1)}
                             </button>
                           ))}
+                        </div>
+                        <div className="mb-2 text-xs font-medium">
+                          <span className={`text-qualify ${recordCountClass(venueCounts, 'W')}`}>W:{venueCounts.W}</span>{' '}
+                          <span className={`text-slate-500 ${recordCountClass(venueCounts, 'D')}`}>D:{venueCounts.D}</span>{' '}
+                          <span className={`text-fail ${recordCountClass(venueCounts, 'L')}`}>L:{venueCounts.L}</span>
                         </div>
                         {visibleMatches.length > 0 ? (
                           <div className="flex flex-col gap-0.5 text-xs text-slate-600">
@@ -608,6 +622,26 @@ export function HeadToHeadTable({
                   </button>
                 ))}
               </div>
+              {(() => {
+                const modalMatches = currentSeasonFormMatches(formModalTeam).filter(
+                  (match) => {
+                    if (formModalVenue === 'all') return true;
+                    const teamIsHome = match.homeTeam === formModalTeam.teamName;
+                    return formModalVenue === 'home' ? teamIsHome : !teamIsHome;
+                  },
+                );
+                const counts = recordCountsForMatches(
+                  modalMatches,
+                  formModalTeam.teamName,
+                );
+                return (
+                  <div className="mb-3 text-xs font-medium">
+                    <span className={`text-qualify ${recordCountClass(counts, 'W')}`}>W:{counts.W}</span>{' '}
+                    <span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>D:{counts.D}</span>{' '}
+                    <span className={`text-fail ${recordCountClass(counts, 'L')}`}>L:{counts.L}</span>
+                  </div>
+                );
+              })()}
               <div className="flex flex-col gap-1 text-xs text-slate-600">
                 {currentSeasonFormMatches(formModalTeam)
                   .filter((match) => {

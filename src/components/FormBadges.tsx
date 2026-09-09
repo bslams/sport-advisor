@@ -1,4 +1,4 @@
-import { MatchOutcome, TeamStatRow } from '../../shared/types';
+import { H2HMatch, MatchOutcome, TeamStatRow } from '../../shared/types';
 
 interface Props {
   form: MatchOutcome[];
@@ -39,12 +39,22 @@ export function teamRecordCounts(row: TeamStatRow): Record<MatchOutcome, number>
     (latest, match) => Math.max(latest, match.season),
     Number.NEGATIVE_INFINITY,
   );
-  const teamName = row.teamName.normalize('NFKD').toLowerCase();
+  return recordCountsForMatches(
+    matches.filter((match) => match.season === season),
+    row.teamName,
+  );
+}
+
+export function recordCountsForMatches(
+  matches: Array<Pick<H2HMatch, 'homeTeam' | 'awayTeam' | 'homeGoals' | 'awayGoals'>>,
+  teamName: string,
+): Record<MatchOutcome, number> {
+  const normalizedTeamName = teamName.normalize('NFKD').toLowerCase();
   const counts: Record<MatchOutcome, number> = { W: 0, D: 0, L: 0 };
 
   for (const match of matches) {
-    if (match.season !== season) continue;
-    const home = match.homeTeam.normalize('NFKD').toLowerCase() === teamName;
+    const home =
+      match.homeTeam.normalize('NFKD').toLowerCase() === normalizedTeamName;
     const teamGoals = home ? match.homeGoals : match.awayGoals;
     const opponentGoals = home ? match.awayGoals : match.homeGoals;
     if (teamGoals > opponentGoals) counts.W += 1;

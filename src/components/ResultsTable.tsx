@@ -126,6 +126,27 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
       (match) => match.season === currentSeason,
     );
     const venue = formVenues[cellKey] ?? 'all';
+    const selectedMatches = allCurrentSeasonMatches.filter((match) => {
+      if (venue === 'all') return true;
+      const teamIsHome =
+        normalizeTeamForMatch(match.homeTeam) ===
+        normalizeTeamForMatch(row.teamName);
+      return venue === 'home' ? teamIsHome : !teamIsHome;
+    });
+    const selectedCounts = selectedMatches.reduce(
+      (counts, match) => {
+        const teamIsHome =
+          normalizeTeamForMatch(match.homeTeam) ===
+          normalizeTeamForMatch(row.teamName);
+        const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+        const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+        if (teamGoals > opponentGoals) counts.W += 1;
+        else if (teamGoals < opponentGoals) counts.L += 1;
+        else counts.D += 1;
+        return counts;
+      },
+      { W: 0, D: 0, L: 0 },
+    );
     const matches =
       venue === 'all'
         ? latestMatchesForRow(row)
@@ -159,6 +180,17 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
               {option[0].toUpperCase() + option.slice(1)}
             </button>
           ))}
+        </div>
+        <div className="mb-2 text-[10px] font-medium">
+          <span className={`text-qualify ${recordCountClass(selectedCounts, 'W')}`}>
+            W:{selectedCounts.W}
+          </span>{' '}
+          <span className={`text-slate-500 ${recordCountClass(selectedCounts, 'D')}`}>
+            D:{selectedCounts.D}
+          </span>{' '}
+          <span className={`text-fail ${recordCountClass(selectedCounts, 'L')}`}>
+            L:{selectedCounts.L}
+          </span>
         </div>
         {matches.length === 0 ? (
           <span className="text-slate-400">—</span>
@@ -823,27 +855,68 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
             {(() => {
               const cellKey = formModalCellKey ?? `modal-${formModalRow.teamId}`;
               const venue = formVenues[cellKey] ?? 'all';
+              const seasonMatches = (formModalRow.matchLog ?? []).filter((match) => {
+                const season = Math.max(
+                  ...(formModalRow.matchLog ?? []).map((item) => item.season),
+                  Number.NEGATIVE_INFINITY,
+                );
+                return match.season === season;
+              });
+              const selectedMatches = seasonMatches.filter((match) => {
+                if (venue === 'all') return true;
+                const teamIsHome =
+                  normalizeTeamForMatch(match.homeTeam) ===
+                  normalizeTeamForMatch(formModalRow.teamName);
+                return venue === 'home' ? teamIsHome : !teamIsHome;
+              });
+              const counts = selectedMatches.reduce(
+                (result, match) => {
+                  const teamIsHome =
+                    normalizeTeamForMatch(match.homeTeam) ===
+                    normalizeTeamForMatch(formModalRow.teamName);
+                  const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
+                  const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
+                  if (teamGoals > opponentGoals) result.W += 1;
+                  else if (teamGoals < opponentGoals) result.L += 1;
+                  else result.D += 1;
+                  return result;
+                },
+                { W: 0, D: 0, L: 0 },
+              );
               return (
-                <div className="mb-3 flex gap-1">
-                  {(['all', 'home', 'away'] as const).map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      onClick={() =>
-                        setFormVenues((current) => ({
-                          ...current,
-                          [cellKey]: option,
-                        }))
-                      }
-                      className={`rounded border px-2 py-0.5 text-xs font-medium ${
-                        venue === option
-                          ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                          : 'border-slate-300 text-slate-500'
-                      }`}
-                    >
-                      {option[0].toUpperCase() + option.slice(1)}
-                    </button>
-                  ))}
+                <div className="mb-3">
+                  <div className="flex gap-1">
+                    {(['all', 'home', 'away'] as const).map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() =>
+                          setFormVenues((current) => ({
+                            ...current,
+                            [cellKey]: option,
+                          }))
+                        }
+                        className={`rounded border px-2 py-0.5 text-xs font-medium ${
+                          venue === option
+                            ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                            : 'border-slate-300 text-slate-500'
+                        }`}
+                      >
+                        {option[0].toUpperCase() + option.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="mt-2 text-xs font-medium">
+                    <span className={`text-qualify ${recordCountClass(counts, 'W')}`}>
+                      W:{counts.W}
+                    </span>{' '}
+                    <span className={`text-slate-500 ${recordCountClass(counts, 'D')}`}>
+                      D:{counts.D}
+                    </span>{' '}
+                    <span className={`text-fail ${recordCountClass(counts, 'L')}`}>
+                      L:{counts.L}
+                    </span>
+                  </div>
                 </div>
               );
             })()}
