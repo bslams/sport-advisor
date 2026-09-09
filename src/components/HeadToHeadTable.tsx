@@ -159,10 +159,16 @@ export function HeadToHeadTable({
     );
     if (!metricKey) return <span>{label}</span>;
 
-    const scopedCriteria =
-      scope === 'season' ? { ...criteria, lastN: NaN } : criteria;
     const formatPercent = (percent: number | null) =>
       percent === null ? '—' : `${percent}%`;
+    const formatTeamPercent = (team: TeamStatRow) => {
+      const latest = displayMetricStat(team, metricKey, criteria).percent;
+      const season = displayMetricStat(team, metricKey, {
+        ...criteria,
+        lastN: NaN,
+      }).percent;
+      return `${formatPercent(latest)}: ${formatPercent(season)}`;
+    };
 
     if (directionalMatch) {
       const team = directionalMatch[2] === 'home' ? pair.home : pair.away;
@@ -170,7 +176,7 @@ export function HeadToHeadTable({
         <>
           <span>{label}</span>{' '}
           <span className="font-normal text-slate-500">
-            ({formatPercent(displayMetricStat(team, metricKey, scopedCriteria).percent)})
+            ({formatTeamPercent(team)})
           </span>
         </>
       );
@@ -180,8 +186,7 @@ export function HeadToHeadTable({
       <>
         <span>{label}</span>{' '}
         <span className="font-normal text-slate-500">
-          (H:{formatPercent(displayMetricStat(pair.home, metricKey, scopedCriteria).percent)}
-          /A:{formatPercent(displayMetricStat(pair.away, metricKey, scopedCriteria).percent)})
+          (H:{formatTeamPercent(pair.home)} / A:{formatTeamPercent(pair.away)})
         </span>
       </>
     );
