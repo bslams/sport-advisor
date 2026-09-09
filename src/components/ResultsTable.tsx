@@ -56,10 +56,13 @@ function seasonStatFor(
 }
 
 export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
+  type FormVenue = 'all' | 'home' | 'away';
   const [filters, setFilters] = useState(emptyResultsFilters);
   const [showTable, setShowTable] = useState(true);
   const [showFilters, setShowFilters] = useState(true);
   const [formModalRow, setFormModalRow] = useState<TeamStatRow | null>(null);
+  const [formModalCellKey, setFormModalCellKey] = useState<string | null>(null);
+  const [formVenues, setFormVenues] = useState<Record<string, FormVenue>>({});
   // Default sort stays "Next match" ascending (earliest first), same as before.
   const [sortColumn, setSortColumn] = useState<ResultsSortColumn>('next');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -105,10 +108,15 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
     </button>
   );
 
-  const FormHistory = ({ row }: { row?: TeamStatRow }) => {
+  const FormHistory = ({
+    row,
+    cellKey,
+  }: {
+    row?: TeamStatRow;
+    cellKey: string;
+  }) => {
     if (!row) return <span className="text-slate-400">—</span>;
 
-    const matches = latestMatchesForRow(row);
     const allMatches = row.matchLog ?? [];
     const currentSeason = allMatches.reduce(
       (latest, match) => Math.max(latest, match.season),
@@ -117,11 +125,44 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
     const allCurrentSeasonMatches = allMatches.filter(
       (match) => match.season === currentSeason,
     );
+    const venue = formVenues[cellKey] ?? 'all';
+    const matches =
+      venue === 'all'
+        ? latestMatchesForRow(row)
+        : allCurrentSeasonMatches
+            .filter((match) => {
+              const teamIsHome =
+                normalizeTeamForMatch(match.homeTeam) ===
+                normalizeTeamForMatch(row.teamName);
+              return venue === 'home' ? teamIsHome : !teamIsHome;
+            })
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+            .slice(0, 5);
 
-    if (matches.length === 0) return <span className="text-slate-400">—</span>;
+    const setVenue = (next: FormVenue) =>
+      setFormVenues((current) => ({ ...current, [cellKey]: next }));
 
     return (
       <>
+        <div className="mb-2 flex gap-1">
+          {(['all', 'home', 'away'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => setVenue(option)}
+              className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
+                venue === option
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-300 text-slate-500'
+              }`}
+            >
+              {option[0].toUpperCase() + option.slice(1)}
+            </button>
+          ))}
+        </div>
+        {matches.length === 0 ? (
+          <span className="text-slate-400">—</span>
+        ) : (
         <div className="flex flex-col gap-0.5 text-xs text-slate-600">
           {matches.map((m) => {
             const teamIsHome =
@@ -155,10 +196,14 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
             );
           })}
         </div>
+        )}
         {allCurrentSeasonMatches.length > 5 && (
           <button
             type="button"
-            onClick={() => setFormModalRow(row)}
+            onClick={() => {
+              setFormModalRow(row);
+              setFormModalCellKey(cellKey);
+            }}
             className="mt-2 text-left text-xs font-semibold text-slate-600 underline"
           >
             More
@@ -652,12 +697,15 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
               <td
                 className="w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
               >
-                <FormHistory row={r} />
+                <FormHistory row={r} cellKey={`team-${r.leagueId}-${r.teamId}`} />
               </td>
               <td
                 className="w-[420px] min-w-[420px] bg-white px-3 py-2 align-top border-l border-slate-100 first:border-l-0"
               >
-                <FormHistory row={opponentRow} />
+                <FormHistory
+                  row={opponentRow}
+                  cellKey={`opponent-${r.leagueId}-${r.teamId}`}
+                />
               </td>
               {DISPLAY_METRIC_KEYS.map((k) => {
                 const stat = displayMetricStat(r, k, criteria);
@@ -738,7 +786,10 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
       <div
         className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
         role="presentation"
-        onClick={() => setFormModalRow(null)}
+        onClick={() => {
+          setFormModalRow(null);
+          setFormModalCellKey(null);
+        }}
       >
         <div
           role="dialog"
@@ -758,7 +809,10 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
             </div>
             <button
               type="button"
-              onClick={() => setFormModalRow(null)}
+              onClick={() => {
+                setFormModalRow(null);
+                setFormModalCellKey(null);
+              }}
               className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-700"
               aria-label="Close form history"
             >
@@ -766,6 +820,33 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
             </button>
           </div>
           <div className="overflow-y-auto p-4">
+            {(() => {
+              const cellKey = formModalCellKey ?? `modal-${formModalRow.teamId}`;
+              const venue = formVenues[cellKey] ?? 'all';
+              return (
+                <div className="mb-3 flex gap-1">
+                  {(['all', 'home', 'away'] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() =>
+                        setFormVenues((current) => ({
+                          ...current,
+                          [cellKey]: option,
+                        }))
+                      }
+                      className={`rounded border px-2 py-0.5 text-xs font-medium ${
+                        venue === option
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                          : 'border-slate-300 text-slate-500'
+                      }`}
+                    >
+                      {option[0].toUpperCase() + option.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
             <div className="flex flex-col gap-1 text-xs text-slate-600">
               {(() => {
                 const matches = formModalRow.matchLog ?? [];
@@ -773,8 +854,20 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                   (latest, match) => Math.max(latest, match.season),
                   Number.NEGATIVE_INFINITY,
                 );
+                const cellKey =
+                  formModalCellKey ?? `modal-${formModalRow.teamId}`;
+                const venue = formVenues[cellKey] ?? 'all';
                 return matches
-                  .filter((match) => match.season === season)
+                  .filter(
+                    (match) =>
+                      match.season === season &&
+                      (venue === 'all' ||
+                        (venue === 'home'
+                          ? normalizeTeamForMatch(match.homeTeam) ===
+                            normalizeTeamForMatch(formModalRow.teamName)
+                          : normalizeTeamForMatch(match.awayTeam) ===
+                            normalizeTeamForMatch(formModalRow.teamName))),
+                  )
                   .sort(
                     (a, b) =>
                       new Date(b.date).getTime() - new Date(a.date).getTime(),

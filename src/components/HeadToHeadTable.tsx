@@ -61,8 +61,11 @@ export function HeadToHeadTable({
   from,
   showAllMatchesOfDay = false,
 }: Props) {
+  type FormVenue = 'all' | 'home' | 'away';
   const [showTable, setShowTable] = useState(true);
   const [formModalTeam, setFormModalTeam] = useState<TeamStatRow | null>(null);
+  const [formVenues, setFormVenues] = useState<Record<number, FormVenue>>({});
+  const [formModalVenue, setFormModalVenue] = useState<FormVenue>('all');
   const [filters, setFilters] = useState({
     league: '',
     next: '',
@@ -447,13 +450,40 @@ export function HeadToHeadTable({
                   </td>
                   {[p.home, p.away].map((team, index) => {
                     const matches = currentSeasonFormMatches(team);
-                    const visibleMatches = matches.slice(0, 5);
+                    const venue = formVenues[team.teamId] ?? 'all';
+                    const venueMatches = matches.filter((match) => {
+                      if (venue === 'all') return true;
+                      const teamIsHome = match.homeTeam === team.teamName;
+                      return venue === 'home' ? teamIsHome : !teamIsHome;
+                    });
+                    const visibleMatches = venueMatches.slice(0, 5);
+                    const setVenue = (next: FormVenue) =>
+                      setFormVenues((current) => ({
+                        ...current,
+                        [team.teamId]: next,
+                      }));
                     return (
                       <td
                         key={index === 0 ? 'home-form' : 'away-form'}
                         className="min-w-[220px] px-4 py-3 align-top border-l border-slate-100 first:border-l-0"
                       >
-                        {matches.length > 0 ? (
+                        <div className="mb-2 flex gap-1">
+                          {(['all', 'home', 'away'] as const).map((option) => (
+                            <button
+                              key={option}
+                              type="button"
+                              onClick={() => setVenue(option)}
+                              className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
+                                venue === option
+                                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                                  : 'border-slate-300 text-slate-500'
+                              }`}
+                            >
+                              {option[0].toUpperCase() + option.slice(1)}
+                            </button>
+                          ))}
+                        </div>
+                        {visibleMatches.length > 0 ? (
                           <div className="flex flex-col gap-0.5 text-xs text-slate-600">
                             {visibleMatches.map((match) => {
                               const teamIsHome = match.homeTeam === team.teamName;
@@ -494,10 +524,13 @@ export function HeadToHeadTable({
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
-                        {matches.length > 5 && (
+                        {venueMatches.length > 5 && (
                           <button
                             type="button"
-                            onClick={() => setFormModalTeam(team)}
+                            onClick={() => {
+                              setFormModalTeam(team);
+                              setFormModalVenue(venue);
+                            }}
                             className="mt-2 text-xs font-semibold text-slate-600 underline"
                           >
                             More
@@ -526,7 +559,10 @@ export function HeadToHeadTable({
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
           role="presentation"
-          onClick={() => setFormModalTeam(null)}
+          onClick={() => {
+            setFormModalTeam(null);
+            setFormModalVenue('all');
+          }}
         >
           <div
             role="dialog"
@@ -546,15 +582,40 @@ export function HeadToHeadTable({
               </div>
               <button
                 type="button"
-                onClick={() => setFormModalTeam(null)}
+                onClick={() => {
+                  setFormModalTeam(null);
+                  setFormModalVenue('all');
+                }}
                 className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-700"
               >
                 Close
               </button>
             </div>
             <div className="overflow-y-auto p-4">
+              <div className="mb-3 flex gap-1">
+                {(['all', 'home', 'away'] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setFormModalVenue(option)}
+                    className={`rounded border px-2 py-0.5 text-xs font-medium ${
+                      formModalVenue === option
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-300 text-slate-500'
+                    }`}
+                  >
+                    {option[0].toUpperCase() + option.slice(1)}
+                  </button>
+                ))}
+              </div>
               <div className="flex flex-col gap-1 text-xs text-slate-600">
-                {currentSeasonFormMatches(formModalTeam).map((match) => {
+                {currentSeasonFormMatches(formModalTeam)
+                  .filter((match) => {
+                    if (formModalVenue === 'all') return true;
+                    const teamIsHome = match.homeTeam === formModalTeam.teamName;
+                    return formModalVenue === 'home' ? teamIsHome : !teamIsHome;
+                  })
+                  .map((match) => {
                   const teamIsHome = match.homeTeam === formModalTeam.teamName;
                   const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
                   const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;

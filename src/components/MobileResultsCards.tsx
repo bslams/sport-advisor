@@ -207,7 +207,17 @@ function FormHistoryDetails({
   title: string;
   row?: TeamStatRow;
 }) {
-  const formMatches = row ? allMatchesForRow(row) : [];
+  const [venue, setVenue] = useState<'all' | 'home' | 'away'>('all');
+  const allMatches = row ? allMatchesForRow(row) : [];
+  const formMatches = row
+    ? allMatches.filter((match) => {
+        if (venue === 'all') return true;
+        const teamIsHome =
+          normalizeTeamForMatch(match.homeTeam) ===
+          normalizeTeamForMatch(row.teamName);
+        return venue === 'home' ? teamIsHome : !teamIsHome;
+      })
+    : [];
 
   return (
     <details className="mt-4 rounded-xl border border-slate-200">
@@ -218,6 +228,22 @@ function FormHistoryDetails({
         </span>
       </summary>
       <div className="p-3">
+        <div className="mb-2 flex gap-1">
+          {(['all', 'home', 'away'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => setVenue(option)}
+              className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
+                venue === option
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-300 text-slate-500'
+              }`}
+            >
+              {option[0].toUpperCase() + option.slice(1)}
+            </button>
+          ))}
+        </div>
         {formMatches.length > 0 ? (
           <ul className="space-y-1">
             {formMatches.map((match) => {

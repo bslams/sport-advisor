@@ -71,18 +71,41 @@ function MatchHistoryDetails({
   matches: H2HMatch[];
   teamName: string;
 }) {
+  const [venue, setVenue] = useState<'all' | 'home' | 'away'>('all');
+  const visibleMatches = matches.filter((match) => {
+    if (venue === 'all') return true;
+    const teamIsHome = match.homeTeam === teamName;
+    return venue === 'home' ? teamIsHome : !teamIsHome;
+  });
+
   return (
     <details className="mt-4 rounded-xl border border-slate-200">
       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
         <span>{title}</span>
         <span className="text-xs font-normal text-slate-400">
-          {matches.length} found
+          {visibleMatches.length} found
         </span>
       </summary>
       <div className="p-3">
-        {matches.length > 0 ? (
+        <div className="mb-2 flex gap-1">
+          {(['all', 'home', 'away'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              onClick={() => setVenue(option)}
+              className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
+                venue === option
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-300 text-slate-500'
+              }`}
+            >
+              {option[0].toUpperCase() + option.slice(1)}
+            </button>
+          ))}
+        </div>
+        {visibleMatches.length > 0 ? (
           <ul className="space-y-1">
-            {matches.map((match) => {
+            {visibleMatches.map((match) => {
               const teamIsHome = match.homeTeam === teamName;
               const teamGoals = teamIsHome ? match.homeGoals : match.awayGoals;
               const opponentGoals = teamIsHome ? match.awayGoals : match.homeGoals;
