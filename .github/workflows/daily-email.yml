@@ -10,6 +10,8 @@ on:
     # 03:00-05:30 Asia/Bangkok runs every 30 minutes.
     # The eighth round at 05:30 is the final attempt before the 06:00 cutoff.
     # Note: GitHub-scheduled runs are best-effort and can be delayed under load.
+    - cron: '0 18 * * *'
+    - cron: '30 18 * * *'
     - cron: '0 19 * * *'
     - cron: '30 19 * * *'
     - cron: '0 20 * * *'
