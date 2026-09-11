@@ -325,6 +325,7 @@ const DAILY_SUPPLEMENT_DAYS_BY_LEAGUE: Record<string, number> = {
   4668: 7, // Saudi Pro League — round feeds can lag completed scores
   4406: 7, // Argentina Liga Profesional — round feeds can lag completed scores
   5281: 7, // Leagues Cup — round feeds can omit recently completed knockouts
+  4350: 7, // Liga MX — scheduled fixtures can be missing from incremental feeds
 };
 const RECENT_RESULT_RECHECK_DAYS = 2;
 const RECENT_ROUNDS_RECHECK_COUNT = 3;
