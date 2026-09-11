@@ -373,6 +373,32 @@ function teamCell(row: TeamStatRow): string {
   )})</span>`;
 }
 
+function normalizedTeamName(name: string): string {
+  return name.normalize('NFKD').toLowerCase();
+}
+
+function opponentRowForFixture(
+  row: TeamStatRow,
+  fixtureRows: TeamStatRow[] | undefined,
+  allRows: TeamStatRow[],
+): TeamStatRow | undefined {
+  const opponentName = row.nextFixture?.opponent;
+  if (!opponentName) return undefined;
+  const normalizedOpponent = normalizedTeamName(opponentName);
+  const sameFixtureOpponent = fixtureRows?.find(
+    (candidate) =>
+      candidate.teamId !== row.teamId &&
+      normalizedTeamName(candidate.teamName) === normalizedOpponent,
+  );
+  if (sameFixtureOpponent) return sameFixtureOpponent;
+
+  return allRows.find(
+    (candidate) =>
+      candidate.leagueId === row.leagueId &&
+      normalizedTeamName(candidate.teamName) === normalizedOpponent,
+  );
+}
+
 function leagueCell(row: TeamStatRow): string {
   const flagCode = countryFlagCode(leagueById(row.leagueId)?.country ?? '');
   return `${row.leagueName}${
@@ -396,7 +422,9 @@ function fixtureLabel(row: TeamStatRow, opponentRow?: TeamStatRow): string {
     ? `<br /><span style="color:#94a3b8">round: ${round}</span>`
     : '';
   const opponentRecord = opponentRow
-    ? `<br />${teamRecordCountsHtml(opponentRow)}`
+    ? `<br />${teamRecordCountsHtml(opponentRow)}<br />${formBadgesHtml(
+        opponentRow.form,
+      )}`
     : '';
   return `vs ${formatTeamWithRank(fixture.opponent, fixture.opponentRank)}${opponentRecord}<br /><span style="color:#cbd5e1">${when}</span>${roundHtml}`;
 }
@@ -846,9 +874,11 @@ function recommendationSection(
       const recommendations = displayRecommendations(row, criteria);
       return {
         row,
-        opponent: rowsByFixture
-          .get(row.nextFixture?.fixtureId ?? -1)
-          ?.find((candidate) => candidate.teamId !== row.teamId),
+        opponent: opponentRowForFixture(
+          row,
+          rowsByFixture.get(row.nextFixture?.fixtureId ?? -1),
+          allRows,
+        ),
         h2h: previousMeetingsForRow(row),
         form: latestMatchesHtml(row),
         metrics: showLatestSeason
