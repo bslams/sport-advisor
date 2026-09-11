@@ -59,7 +59,6 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
   type FormVenue = 'all' | 'home' | 'away';
   const [filters, setFilters] = useState(emptyResultsFilters);
   const [showTable, setShowTable] = useState(true);
-  const [showFilters, setShowFilters] = useState(true);
   const [formModalRow, setFormModalRow] = useState<TeamStatRow | null>(null);
   const [formModalCellKey, setFormModalCellKey] = useState<string | null>(null);
   const [formVenues, setFormVenues] = useState<Record<string, FormVenue>>({});
@@ -250,13 +249,6 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
       <div className="flex justify-end gap-2">
         <button
           type="button"
-          onClick={() => setShowFilters((visible) => !visible)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700"
-        >
-          {showFilters ? 'Hide filters' : 'Show filters'}
-        </button>
-        <button
-          type="button"
           onClick={() => setShowTable((v) => !v)}
           className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-700"
         >
@@ -430,7 +422,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
             })}
           </tr>
 
-          {showFilters && <tr className="bg-slate-50">
+          <tr className="bg-slate-50">
             <th
               style={{ position: 'sticky', left: 0, boxSizing: 'border-box', boxShadow: '1px 0 0 #e2e8f0' }}
               className="z-20 w-[220px] min-w-[220px] bg-slate-50 px-2 py-1 border-l border-slate-100 first:border-l-0"
@@ -524,7 +516,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
                 />
               </th>
             ))}
-          </tr>}
+          </tr>
         </thead>
         <tbody>
           {filtered.map((r) => {
