@@ -679,8 +679,31 @@ function mergeHistory(
 ): MetricStat | undefined {
   if (!older && !newer) return undefined;
   const byMatch = new Map<string, MatchResult>();
-  for (const item of older?.history ?? []) byMatch.set(`${item.fixtureId}|${item.date}`, item);
-  for (const item of newer?.history ?? []) byMatch.set(`${item.fixtureId}|${item.date}`, item);
+  for (const item of older?.history ?? []) {
+    byMatch.set(`${item.fixtureId}|${item.date}`, item);
+  }
+  for (const item of newer?.history ?? []) {
+    const key = `${item.fixtureId}|${item.date}`;
+    const existing = byMatch.get(key);
+    if (!existing) {
+      byMatch.set(key, item);
+      continue;
+    }
+    // A provider can temporarily return the same finished match without
+    // half-time scores. Keep the cached result when it contains the richer
+    // first- and second-half data.
+    const existingHasHalfTime =
+      [existing.teamFirstHalfGoals, existing.opponentFirstHalfGoals,
+        existing.teamSecondHalfGoals, existing.opponentSecondHalfGoals]
+        .every((value) => typeof value === 'number' && Number.isFinite(value));
+    const incomingHasHalfTime =
+      [item.teamFirstHalfGoals, item.opponentFirstHalfGoals,
+        item.teamSecondHalfGoals, item.opponentSecondHalfGoals]
+        .every((value) => typeof value === 'number' && Number.isFinite(value));
+    if (!existingHasHalfTime || incomingHasHalfTime) {
+      byMatch.set(key, item);
+    }
+  }
   const history = [...byMatch.values()].sort((a, b) => b.date.localeCompare(a.date));
   return aggregateMetric(history, newer?.impliedPercent ?? older?.impliedPercent ?? null);
 }
@@ -834,18 +857,142 @@ function enrichRowFromCachedMatches(
   };
 }
 
+function hasCompleteHalfTimeData(match: NormalizedMatch): boolean {
+  return (
+    typeof match.homeGoals === 'number' &&
+    Number.isFinite(match.homeGoals) &&
+    typeof match.awayGoals === 'number' &&
+    Number.isFinite(match.awayGoals) &&
+    typeof match.homeHalfTimeGoals === 'number' &&
+    Number.isFinite(match.homeHalfTimeGoals) &&
+    typeof match.awayHalfTimeGoals === 'number' &&
+    Number.isFinite(match.awayHalfTimeGoals)
+  );
+}
+
+function historyMatchKey(
+  leagueId: number,
+  match: NonNullable<TeamStatRow['matchLog']>[number],
+): string {
+  return dedupeMatchKey({
+    leagueId,
+    season: match.season,
+    phase: match.phase,
+    date: match.date,
+    homeTeam: match.homeTeam,
+    awayTeam: match.awayTeam,
+  });
+}
+
+function rowContainsProtectedMatch(
+  row: TeamStatRow,
+  protectedMatchKeys: Set<string>,
+): boolean {
+  return (row.matchLog ?? []).some((match) =>
+    protectedMatchKeys.has(historyMatchKey(row.leagueId, match)),
+  );
+}
+
+function protectedHistoryKeysForRow(
+  row: TeamStatRow,
+  protectedMatchKeys: Set<string>,
+): Set<string> {
+  return new Set(
+    (row.matchLog ?? [])
+      .filter((match) => protectedMatchKeys.has(historyMatchKey(row.leagueId, match)))
+      .map((match) => `${match.fixtureId}|${match.date}`),
+  );
+}
+
+function removeProtectedHistory(
+  stat: MetricStat | undefined,
+  protectedHistoryKeys: Set<string>,
+): MetricStat | undefined {
+  if (!stat) return undefined;
+  const history = stat.history.filter(
+    (item) => !protectedHistoryKeys.has(`${item.fixtureId}|${item.date}`),
+  );
+  return aggregateMetric(history, stat.impliedPercent);
+}
+
+function removeProtectedTsdbHistory(
+  row: TeamStatRow,
+  protectedMatchKeys: Set<string>,
+): TeamStatRow {
+  if (row.dataSource !== 'thesportsdb') return row;
+  const protectedHistoryKeys = protectedHistoryKeysForRow(row, protectedMatchKeys);
+  if (protectedHistoryKeys.size === 0) return row;
+
+  const season = METRIC_KEYS.reduce((acc, key) => {
+    const stat = removeProtectedHistory(row.season?.[key], protectedHistoryKeys);
+    if (stat) acc[key] = stat;
+    return acc;
+  }, {} as TeamStatRow['season']);
+  const previousSeason = METRIC_KEYS.reduce((acc, key) => {
+    const stat = removeProtectedHistory(
+      row.previousSeason?.[key],
+      protectedHistoryKeys,
+    );
+    if (stat) acc[key] = stat;
+    return acc;
+  }, {} as NonNullable<TeamStatRow['previousSeason']>);
+  const lastN = METRIC_KEYS.reduce((acc, key) => {
+    const stat = season[key];
+    if (stat) {
+      acc[key] = aggregateMetric(
+        stat.history.slice(0, 10),
+        row.lastN?.[key]?.impliedPercent ?? stat.impliedPercent,
+      );
+    }
+    return acc;
+  }, {} as TeamStatRow['lastN']);
+  const matchLog = (row.matchLog ?? []).filter(
+    (match) => !protectedMatchKeys.has(historyMatchKey(row.leagueId, match)),
+  );
+  const currentMatchLog = currentSeasonMatches(matchLog);
+
+  return {
+    ...row,
+    season,
+    lastN,
+    previousSeason,
+    seasonMatchesPlayed: currentMatchLog.length,
+    previousSeasonMatchesPlayed: previousSeason
+      ? previousSeason.scoreFT?.history.length
+      : undefined,
+    form: formFromMatchLog(row.teamName, currentMatchLog),
+    matchLog,
+  };
+}
+
 /** Merge today's provider snapshot into the retained two-season cache. */
 export function mergeNormalizedMatchCache(
   existing: NormalizedMatchCache | null,
   payload: ScanPayload,
   now: Date = new Date(),
 ): NormalizedMatchCache {
+  const protectedRichMatchKeys = new Set<string>();
+  for (const match of [
+    ...(existing?.matches ?? []),
+    ...(existing?.upcoming ?? []),
+    ...(existing?.payload?.matches ?? []),
+    ...(existing?.payload?.upcomingMatches ?? []),
+  ]) {
+    if (match.status === 'finished' && hasCompleteHalfTimeData(match)) {
+      protectedRichMatchKeys.add(dedupeMatchKey(match));
+    }
+  }
   const sourcedPayload: ScanPayload = {
     ...payload,
-    rows: payload.rows.map((row) => ({
-      ...row,
-      dataSource: row.dataSource ?? payload.source,
-    })),
+    rows: payload.rows.map((row) =>
+      removeProtectedTsdbHistory(
+        {
+          ...row,
+          dataSource: row.dataSource ?? payload.source,
+        },
+        protectedRichMatchKeys,
+      ),
+    ),
   };
   const incomingMatches = normalizePayloadMatches(sourcedPayload);
   // A provider's current fixture snapshot is authoritative for the leagues it
@@ -899,6 +1046,14 @@ export function mergeNormalizedMatchCache(
     mergedMatches.set(item.key, item);
   }
   for (const item of incomingMatches) {
+    if (
+      item.source === 'thesportsdb' &&
+      item.status === 'finished' &&
+      !hasCompleteHalfTimeData(item) &&
+      protectedRichMatchKeys.has(dedupeMatchKey(item))
+    ) {
+      continue;
+    }
     const old = mergedMatches.get(item.key);
     mergedMatches.set(item.key, old ? mergeMatch(old, item) : item);
   }
@@ -926,7 +1081,8 @@ export function mergeNormalizedMatchCache(
       isRealDataSource(source) &&
       (refreshedProviderLeagues.has(providerLeague) ||
         refreshedLeagueIds.has(row.leagueId)) &&
-      !incompleteLeagues.has(row.leagueId)
+      !incompleteLeagues.has(row.leagueId) &&
+      !rowContainsProtectedMatch(row, protectedRichMatchKeys)
     ) {
       continue;
     }
@@ -947,6 +1103,7 @@ export function mergeNormalizedMatchCache(
   }
   const mergedPayload: ScanPayload = {
     ...sourcedPayload,
+    matches,
     rows: [...rows.values()].map((row) => {
       const enriched = enrichRowFromCachedMatches(row, matches, payload.source);
       const nextFixture =
