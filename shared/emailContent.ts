@@ -237,6 +237,16 @@ function displayRecommendations(
       sampleSize: stat.sampleSize,
     };
   });
+  const halfComparisons = HALF_COMPARISON_KEYS.filter((key) =>
+    metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold),
+  ).map((key) => {
+    const stat = displayMetricStat(row, key, criteria);
+    return {
+      key,
+      percent: stat.percent as number,
+      sampleSize: stat.sampleSize,
+    };
+  });
   const combined = COMBINED_METRIC_KEYS.filter((key) =>
     metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold),
   ).map((key) => {
@@ -247,7 +257,7 @@ function displayRecommendations(
       sampleSize: stat.sampleSize,
     };
   });
-  return [...base, ...combined];
+  return [...base, ...halfComparisons, ...combined];
 }
 
 function metricComparison(
@@ -256,9 +266,11 @@ function metricComparison(
   criteria: ScanCriteria,
 ): MetricRecommendation['comparison'] {
   const latestStat = displayMetricStat(row, key, criteria);
-  const seasonStat = COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)
-    ? displayMetricStat(row, key, { ...criteria, lastN: NaN })
-    : getMetricStat(row.season, key as MetricKey);
+  const seasonStat =
+    COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey) ||
+    HALF_COMPARISON_KEYS.includes(key as HalfComparisonKey)
+      ? displayMetricStat(row, key, { ...criteria, lastN: NaN })
+      : getMetricStat(row.season, key as MetricKey);
   return {
     latestPercent: latestStat.percent,
     seasonPercent: seasonStat.percent,
@@ -460,7 +472,6 @@ function headToHeadFixtureLabel(pair: HeadToHeadPair): string {
 function headToHeadRecommendationLabel(
   label: string,
   pair: HeadToHeadPair,
-  scope: EmailScope,
 ): string {
   const directionalMatch = label.match(/^(.*) \((home|away)\)$/);
   const metricLabel = directionalMatch?.[1] ?? label;
@@ -471,21 +482,26 @@ function headToHeadRecommendationLabel(
   ].find((key) => displayMetricLabel(key) === metricLabel);
   if (!metricKey) return label;
 
-  const criteria = scope === 'season' ? seasonCriteria() : EMAIL_CRITERIA;
   const formatPercent = (percent: number | null) =>
     percent === null ? '—' : `${percent}%`;
+  const formatTeamPercent = (team: TeamStatRow) => {
+    const latest = displayMetricStat(team, metricKey, EMAIL_CRITERIA).percent;
+    const season = displayMetricStat(team, metricKey, {
+      ...EMAIL_CRITERIA,
+      lastN: NaN,
+    }).percent;
+    return `${formatPercent(latest)}: ${formatPercent(season)}`;
+  };
   const gray = 'color:#64748b;font-weight:400';
   if (directionalMatch) {
     const team = directionalMatch[2] === 'home' ? pair.home : pair.away;
-    return `${label} <span style="${gray}">(${formatPercent(
-      displayMetricStat(team, metricKey, criteria).percent,
+    return `${label} <span style="${gray}">(${formatTeamPercent(
+      team,
     )})</span>`;
   }
-  return `${label} <span style="${gray}">(H:${formatPercent(
-    displayMetricStat(pair.home, metricKey, criteria).percent,
-  )}/A:${formatPercent(
-    displayMetricStat(pair.away, metricKey, criteria).percent,
-  )})</span>`;
+  return `${label} <span style="${gray}">(H:${formatTeamPercent(
+    pair.home,
+  )}/A:${formatTeamPercent(pair.away)})</span>`;
 }
 
 function groupedHeadToHeadRecommendations(pair: HeadToHeadPair) {
@@ -547,7 +563,6 @@ function headToHeadPairs(
       ),
       ...COMBINED_METRIC_KEYS.filter(
         (key) =>
-          criteria.enabledCombinedMetrics[key] &&
           metricQualifies(
             displayMetricStat(row, key, scopedCriteria),
             criteria.threshold,
@@ -583,15 +598,36 @@ function headToHeadPairs(
       );
     };
     const specialMatches = new Set<string>();
+    let hasDirectionalMatch = false;
+
+    if (
+      homeRecs.includes('scoreFT') &&
+      awayRecs.includes('noCleanSheetFT')
+    ) {
+      hasDirectionalMatch = true;
+      specialMatches.add(`${METRIC_LABELS.scoreFT} (home)`);
+      specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (away)`);
+    }
+    if (
+      awayRecs.includes('scoreFT') &&
+      homeRecs.includes('noCleanSheetFT')
+    ) {
+      hasDirectionalMatch = true;
+      specialMatches.add(`${METRIC_LABELS.scoreFT} (away)`);
+      specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (home)`);
+    }
+
     const addBuddyLabels = (
       homeMetric: DisplayMetricKey,
       awayMetric: DisplayMetricKey,
     ) => {
       if (qualifiesFor(home, homeMetric) && qualifiesFor(away, awayMetric)) {
+        hasDirectionalMatch = true;
         specialMatches.add(`${displayMetricLabel(homeMetric)} (home)`);
         specialMatches.add(`${displayMetricLabel(awayMetric)} (away)`);
       }
       if (qualifiesFor(away, homeMetric) && qualifiesFor(home, awayMetric)) {
+        hasDirectionalMatch = true;
         specialMatches.add(`${displayMetricLabel(homeMetric)} (away)`);
         specialMatches.add(`${displayMetricLabel(awayMetric)} (home)`);
       }
@@ -665,6 +701,12 @@ function headToHeadPairs(
         label.endsWith(' (home)') ? 1 : label.endsWith(' (away)') ? 2 : 0;
       return order(x) - order(y);
     });
+    const sharedMetricLabels = [
+      ...METRIC_KEYS,
+      ...COMBINED_METRIC_KEYS,
+      ...HALF_COMPARISON_KEYS,
+    ].filter((key) => recA.includes(key) && recB.includes(key));
+    if (sharedMetricLabels.length === 0 && !hasDirectionalMatch) continue;
     if (matched.length === 0) continue;
     const phase = home.nextFixture?.phase ?? 'main';
     const h2h = (home.matchLog ?? [])
@@ -676,7 +718,7 @@ function headToHeadPairs(
             (match.homeTeam === away.teamName &&
               match.awayTeam === home.teamName)),
       )
-      .sort((x, y) => y.date.localeCompare(x.date))
+      .sort((x, y) => new Date(y.date).getTime() - new Date(x.date).getTime())
       .slice(0, 5)
       .map((match) => ({
         date: match.date,
@@ -803,7 +845,6 @@ function headToHeadSection(
                     `<span style="display:inline-block;max-width:100%;box-sizing:border-box;background:#064e3b;color:#d1fae5;border:1px solid #34d399;border-radius:999px;padding:2px 6px;margin:2px 4px 2px 0;font-size:11px;line-height:1.25;font-weight:600;white-space:normal;overflow-wrap:anywhere;word-break:break-word">${headToHeadRecommendationLabel(
                       key,
                       pair,
-                      scope,
                     )}</span>`,
                 )
                 .join('')}</div>
