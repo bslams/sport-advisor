@@ -49,9 +49,10 @@ export interface HeadToHeadRow {
 
 export function previousMeetingsForRow(row: TeamStatRow) {
   const fixture = row.nextFixture;
-  if (!fixture || !row.matchLog) return [];
+  const matchLog = row.h2hMatchLog ?? row.matchLog;
+  if (!fixture || !matchLog) return [];
   const phase = fixture.phase ?? 'main';
-  return row.matchLog
+  return matchLog
     .filter(
       (match) =>
         matchBelongsToLeaguePhase(row.leagueId, phase, match.phase) &&
@@ -406,7 +407,7 @@ export function buildHeadToHeadRows({
     }    );
     if (matched.length === 0) continue;
     const phase = home.nextFixture?.phase ?? 'main';
-    const h2h = (home.matchLog ?? [])
+    const h2h = (home.h2hMatchLog ?? home.matchLog ?? [])
       .filter(
         (match) =>
           matchBelongsToLeaguePhase(home.leagueId, phase, match.phase) &&

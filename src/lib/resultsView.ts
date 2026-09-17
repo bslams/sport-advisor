@@ -253,9 +253,10 @@ function resultRecommendationSearchText(
 
 function resultHeadToHeadSearchText(row: TeamStatRow): string {
   const fixture = row.nextFixture;
-  if (!fixture || !row.matchLog) return 'no head to head result';
+  const matchLog = row.h2hMatchLog ?? row.matchLog;
+  if (!fixture || !matchLog) return 'no head to head result';
   const phase = fixture.phase ?? 'main';
-  const meetings = row.matchLog.filter(
+  const meetings = matchLog.filter(
     (match) =>
       matchBelongsToLeaguePhase(row.leagueId, phase, match.phase) &&
       ((match.homeTeam === row.teamName && match.awayTeam === fixture.opponent) ||

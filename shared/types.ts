@@ -193,10 +193,11 @@ export interface TeamStatRow {
   previousSeason?: Record<MetricKey, MetricStat>;
   /** Number of matches played in the immediately previous season. */
   previousSeasonMatchesPlayed?: number;
-  /** This team's played matches (this league/competition only, current +
-   * previous season where available) with actual scores, most recent first —
-   * used to derive head-to-head history against a specific opponent. */
+  /** This team's played matches in the current season and league/competition
+   * with actual scores, most recent first. */
   matchLog?: H2HMatch[];
+  /** Current and immediately previous-season meetings retained for H2H only. */
+  h2hMatchLog?: H2HMatch[];
   /** Upcoming fixture info (used for the 7-day scan + email). */
   nextFixture?: {
     fixtureId: number;

@@ -509,8 +509,22 @@ function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
     (row) => isRealDataSource(row.dataSource),
   );
   const distinctRows = dedupeRows(realRows, now).map((row) => {
-    const form = formFromMatchLog(row.teamName, row.matchLog);
-    return form.length > 0 ? { ...row, form } : row;
+    const h2hMatchLog = (row.h2hMatchLog ?? row.matchLog ?? [])
+      .filter(
+        (match) =>
+          match.season === payload.season ||
+          match.season === payload.season - 1,
+      )
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const matchLog = currentSeasonMatches(h2hMatchLog, payload.season);
+    const form = formFromMatchLog(row.teamName, matchLog, payload.season);
+    return {
+      ...row,
+      matchLog,
+      h2hMatchLog,
+      seasonMatchesPlayed: matchLog.length,
+      form,
+    };
   });
   const owners = providerOwnersByLeague({ ...payload, rows: distinctRows });
   const ownedRows = distinctRows.filter((row) => {
@@ -612,7 +626,7 @@ export function normalizePayloadMatches(payload: ScanPayload): NormalizedMatch[]
     records.set(key, existing ? mergeMatch(existing, match) : match);
   }
   for (const row of payload.rows) {
-    for (const match of row.matchLog ?? []) {
+    for (const match of row.h2hMatchLog ?? row.matchLog ?? []) {
       const previous = match.season === payload.season - 1;
       const metricHits = METRIC_KEYS.reduce((acc, metric) => {
         const result = historyFor(row, metric, previous).find((item) => item.fixtureId === match.fixtureId);
@@ -719,12 +733,15 @@ function matchLogKey(match: NonNullable<TeamStatRow['matchLog']>[number]): strin
 
 function currentSeasonMatches(
   matchLog: TeamStatRow['matchLog'],
+  season?: number,
 ): NonNullable<TeamStatRow['matchLog']> {
   const matches = matchLog ?? [];
-  const currentSeason = matches.reduce(
-    (latest, match) => Math.max(latest, match.season),
-    Number.NEGATIVE_INFINITY,
-  );
+  const currentSeason =
+    season ??
+    matches.reduce(
+      (latest, match) => Math.max(latest, match.season),
+      Number.NEGATIVE_INFINITY,
+    );
   return matches
     .filter((match) => match.season === currentSeason)
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -733,8 +750,9 @@ function currentSeasonMatches(
 function formFromMatchLog(
   teamName: string,
   matchLog: TeamStatRow['matchLog'],
+  season?: number,
 ): TeamStatRow['form'] {
-  return currentSeasonMatches(matchLog).slice(0, 5).map((item) => {
+  return currentSeasonMatches(matchLog, season).slice(0, 5).map((item) => {
     const teamIsHome =
       normalizeTeamName(item.homeTeam) === normalizeTeamName(teamName);
     return outcomeFor(
@@ -771,9 +789,13 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
 
     return acc;
   }, {} as TeamStatRow['lastN']);
-  const logs = new Map<string, NonNullable<TeamStatRow['matchLog']>[number]>();
-  for (const item of older.matchLog ?? []) logs.set(matchLogKey(item), item);
-  for (const item of newer.matchLog ?? []) logs.set(matchLogKey(item), item);
+  const logs = new Map<string, NonNullable<TeamStatRow['h2hMatchLog']>[number]>();
+  for (const item of older.h2hMatchLog ?? older.matchLog ?? []) {
+    logs.set(matchLogKey(item), item);
+  }
+  for (const item of newer.h2hMatchLog ?? newer.matchLog ?? []) {
+    logs.set(matchLogKey(item), item);
+  }
   const next =
     newer.nextFixture && new Date(newer.nextFixture.date).getTime() >= now.getTime()
       ? newer.nextFixture
@@ -782,10 +804,10 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
         : undefined;
   const selectedSeason = sourceChanged ? preferred.season : season;
   const selectedPreviousSeason = sourceChanged ? preferred.previousSeason : previousSeason;
-  const mergedMatchLog = [...logs.values()].sort((a, b) =>
+  const mergedH2HMatchLog = [...logs.values()].sort((a, b) =>
     b.date.localeCompare(a.date),
   );
-  const currentMatchLog = currentSeasonMatches(mergedMatchLog);
+  const currentMatchLog = currentSeasonMatches(mergedH2HMatchLog);
   const previousIds = new Set(
     selectedPreviousSeason?.scoreFT?.history.map((item) => item.fixtureId) ?? [],
   );
@@ -808,7 +830,8 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
         : preferred.form.length > 0
           ? preferred.form
           : secondary.form,
-    matchLog: mergedMatchLog,
+    matchLog: currentMatchLog,
+    h2hMatchLog: mergedH2HMatchLog,
     nextFixture: next,
   };
 }
@@ -841,19 +864,22 @@ function enrichRowFromCachedMatches(
       homeGoals: match.homeGoals ?? 0,
       awayGoals: match.awayGoals ?? 0,
     }));
-  if (cachedLog.length === 0) return row;
-
-  const byId = new Map<string, NonNullable<TeamStatRow['matchLog']>[number]>();
-  for (const item of row.matchLog ?? []) byId.set(matchLogKey(item), item);
+  const byId = new Map<string, NonNullable<TeamStatRow['h2hMatchLog']>[number]>();
+  for (const item of row.h2hMatchLog ?? row.matchLog ?? []) {
+    byId.set(matchLogKey(item), item);
+  }
   for (const item of cachedLog) byId.set(matchLogKey(item), item);
-  const mergedLog = [...byId.values()].sort((a, b) => b.date.localeCompare(a.date));
-  const currentMatches = currentSeasonMatches(mergedLog);
+  const mergedH2HMatchLog = [...byId.values()].sort((a, b) =>
+    b.date.localeCompare(a.date),
+  );
+  const currentMatches = currentSeasonMatches(mergedH2HMatchLog);
   const form = formFromMatchLog(row.teamName, currentMatches);
   return {
     ...row,
     seasonMatchesPlayed: currentMatches.length,
     form,
-    matchLog: mergedLog,
+    matchLog: currentMatches,
+    h2hMatchLog: mergedH2HMatchLog,
   };
 }
 
@@ -888,7 +914,7 @@ function rowContainsProtectedMatch(
   row: TeamStatRow,
   protectedMatchKeys: Set<string>,
 ): boolean {
-  return (row.matchLog ?? []).some((match) =>
+  return (row.h2hMatchLog ?? row.matchLog ?? []).some((match) =>
     protectedMatchKeys.has(historyMatchKey(row.leagueId, match)),
   );
 }
@@ -898,7 +924,7 @@ function protectedHistoryKeysForRow(
   protectedMatchKeys: Set<string>,
 ): Set<string> {
   return new Set(
-    (row.matchLog ?? [])
+    (row.h2hMatchLog ?? row.matchLog ?? [])
       .filter((match) => protectedMatchKeys.has(historyMatchKey(row.leagueId, match)))
       .map((match) => `${match.fixtureId}|${match.date}`),
   );
@@ -946,10 +972,10 @@ function removeProtectedTsdbHistory(
     }
     return acc;
   }, {} as TeamStatRow['lastN']);
-  const matchLog = (row.matchLog ?? []).filter(
+  const h2hMatchLog = (row.h2hMatchLog ?? row.matchLog ?? []).filter(
     (match) => !protectedMatchKeys.has(historyMatchKey(row.leagueId, match)),
   );
-  const currentMatchLog = currentSeasonMatches(matchLog);
+  const currentMatchLog = currentSeasonMatches(h2hMatchLog);
 
   return {
     ...row,
@@ -961,7 +987,8 @@ function removeProtectedTsdbHistory(
       ? previousSeason.scoreFT?.history.length
       : undefined,
     form: formFromMatchLog(row.teamName, currentMatchLog),
-    matchLog,
+    matchLog: currentMatchLog,
+    h2hMatchLog,
   };
 }
 
