@@ -43,10 +43,12 @@ export function MobileAppView({
   rows,
   allRows,
 }: Props) {
+  type MobileTab = 'search' | 'latest' | 'season';
+  const [activeTab, setActiveTab] = useState<MobileTab>('search');
   const [showSearchResults, setShowSearchResults] = useState(true);
 
   return (
-    <div className="mx-auto max-w-xl sm:max-w-2xl">
+    <div className="mx-auto max-w-xl pb-24 sm:max-w-2xl">
       <header>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -112,7 +114,10 @@ export function MobileAppView({
         {!loading && active && (
           <div className="space-y-5">
             <section
+              id="mobile-tabpanel-search"
+              role="tabpanel"
               aria-labelledby="mobile-search-results-group"
+              hidden={activeTab !== 'search'}
               className="overflow-hidden rounded-2xl border border-sky-200 bg-white shadow-sm"
             >
               <button
@@ -155,21 +160,33 @@ export function MobileAppView({
               </div>
             </section>
 
-            <MobileHeadToHeadCards
-              rows={rows}
-              criteria={criteria}
-              from={upcomingFrom}
-              showAllMatchesOfDay={showAllMatchesOfDay}
-            />
-            <MobileHeadToHeadCards
-              rows={rows}
-              allRows={allRows}
-              criteria={criteria}
-              daysAhead={days}
-              from={upcomingFrom}
-              showAllMatchesOfDay={showAllMatchesOfDay}
-              scope="season"
-            />
+            <div
+              id="mobile-tabpanel-latest"
+              role="tabpanel"
+              hidden={activeTab !== 'latest'}
+            >
+              <MobileHeadToHeadCards
+                rows={rows}
+                criteria={criteria}
+                from={upcomingFrom}
+                showAllMatchesOfDay={showAllMatchesOfDay}
+              />
+            </div>
+            <div
+              id="mobile-tabpanel-season"
+              role="tabpanel"
+              hidden={activeTab !== 'season'}
+            >
+              <MobileHeadToHeadCards
+                rows={rows}
+                allRows={allRows}
+                criteria={criteria}
+                daysAhead={days}
+                from={upcomingFrom}
+                showAllMatchesOfDay={showAllMatchesOfDay}
+                scope="season"
+              />
+            </div>
           </div>
         )}
 
@@ -180,6 +197,43 @@ export function MobileAppView({
           Teams may appear in multiple leagues.
         </footer>
       </div>
+
+      <nav
+        aria-label="Mobile result sections"
+        role="tablist"
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-700 bg-slate-950/95 p-2 shadow-[0_-8px_24px_rgba(2,6,23,0.35)] backdrop-blur"
+        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+      >
+        <div className="mx-auto grid max-w-xl grid-cols-3 gap-2 sm:max-w-2xl">
+          {(
+            [
+              ['search', 'Search result'],
+              ['latest', 'H2H latest matches'],
+              ['season', 'H2H all season'],
+            ] as const
+          ).map(([tab, label]) => {
+            const selected = activeTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`mobile-tabpanel-${tab}`}
+                disabled={!active}
+                onClick={() => setActiveTab(tab)}
+                className={`min-h-12 rounded-xl px-2 py-2 text-xs font-semibold transition ${
+                  selected
+                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                } ${!active ? 'cursor-not-allowed opacity-50' : ''}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }
