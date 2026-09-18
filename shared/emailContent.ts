@@ -22,6 +22,7 @@ import {
   MetricKey,
   METRIC_KEYS,
   METRIC_LABELS,
+  HEAD_TO_HEAD_DIRECTIONAL_PAIRS,
   ScanCriteria,
   ScanPayload,
   TeamStatRow,
@@ -222,6 +223,34 @@ function displayMetricLabel(key: DisplayMetricKey): string {
     return HALF_COMPARISON_LABELS[key as HalfComparisonKey];
   }
   return METRIC_LABELS[key as MetricKey];
+}
+
+function headToHeadDirectionalLabels(
+  home: TeamStatRow,
+  away: TeamStatRow,
+  criteria: ScanCriteria,
+): string[] {
+  const qualifiesFor = (row: TeamStatRow, key: MetricKey) =>
+    criteria.enabledMetrics[key] &&
+    metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold);
+  const labels: string[] = [];
+
+  for (const [homeMetric, awayMetric] of HEAD_TO_HEAD_DIRECTIONAL_PAIRS) {
+    if (qualifiesFor(home, homeMetric) && qualifiesFor(away, awayMetric)) {
+      labels.push(
+        `${displayMetricLabel(homeMetric)} (home)`,
+        `${displayMetricLabel(awayMetric)} (away)`,
+      );
+    }
+    if (qualifiesFor(away, homeMetric) && qualifiesFor(home, awayMetric)) {
+      labels.push(
+        `${displayMetricLabel(homeMetric)} (away)`,
+        `${displayMetricLabel(awayMetric)} (home)`,
+      );
+    }
+  }
+
+  return labels;
 }
 
 /** Mirrors the screen's Recommend column, including combined-half metrics. */
@@ -600,42 +629,17 @@ function headToHeadPairs(
     const specialMatches = new Set<string>();
     let hasDirectionalMatch = false;
 
-    if (
-      homeRecs.includes('scoreFT') &&
-      awayRecs.includes('noCleanSheetFT')
-    ) {
+    const directionalLabels = headToHeadDirectionalLabels(
+      home,
+      away,
+      scopedCriteria,
+    );
+    if (directionalLabels.length > 0) {
       hasDirectionalMatch = true;
-      specialMatches.add(`${METRIC_LABELS.scoreFT} (home)`);
-      specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (away)`);
-    }
-    if (
-      awayRecs.includes('scoreFT') &&
-      homeRecs.includes('noCleanSheetFT')
-    ) {
-      hasDirectionalMatch = true;
-      specialMatches.add(`${METRIC_LABELS.scoreFT} (away)`);
-      specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (home)`);
-    }
-
-    const addBuddyLabels = (
-      homeMetric: DisplayMetricKey,
-      awayMetric: DisplayMetricKey,
-    ) => {
-      if (qualifiesFor(home, homeMetric) && qualifiesFor(away, awayMetric)) {
-        hasDirectionalMatch = true;
-        specialMatches.add(`${displayMetricLabel(homeMetric)} (home)`);
-        specialMatches.add(`${displayMetricLabel(awayMetric)} (away)`);
+      for (const label of directionalLabels) {
+        specialMatches.add(label);
       }
-      if (qualifiesFor(away, homeMetric) && qualifiesFor(home, awayMetric)) {
-        hasDirectionalMatch = true;
-        specialMatches.add(`${displayMetricLabel(homeMetric)} (away)`);
-        specialMatches.add(`${displayMetricLabel(awayMetric)} (home)`);
-      }
-    };
-    addBuddyLabels('win1H', 'loss1H');
-    addBuddyLabels('win2H', 'loss2H');
-    addBuddyLabels('score1H', 'noCleanSheet1H');
-    addBuddyLabels('score2H', 'noCleanSheet2H');
+    }
     const addDirectionalFallback = (
       metric: DisplayMetricKey,
       buddyMetric: DisplayMetricKey,

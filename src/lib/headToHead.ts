@@ -11,7 +11,6 @@ import {
 } from '../../shared/leagues';
 import {
   METRIC_KEYS,
-  METRIC_LABELS,
   ScanCriteria,
   TeamStatRow,
 } from '../../shared/types';
@@ -20,6 +19,7 @@ import {
   displayMetricLabel,
   displayMetricStat,
   HALF_COMPARISON_KEYS,
+  headToHeadDirectionalLabels,
   type DisplayMetricKey,
 } from './resultsView';
 
@@ -267,45 +267,17 @@ export function buildHeadToHeadRows({
       );
     };
 
-    if (
-      homeRecs.includes('scoreFT') &&
-      awayRecs.includes('noCleanSheetFT')
-    ) {
+    const directionalLabels = headToHeadDirectionalLabels(
+      home,
+      away,
+      scope === 'season' ? { ...criteria, lastN: NaN } : criteria,
+    );
+    if (directionalLabels.length > 0) {
       hasDirectionalMatch = true;
-      specialMatches.add(`${METRIC_LABELS.scoreFT} (home)`);
-      specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (away)`);
-    }
-    if (
-      awayRecs.includes('scoreFT') &&
-      homeRecs.includes('noCleanSheetFT')
-    ) {
-      hasDirectionalMatch = true;
-      specialMatches.add(`${METRIC_LABELS.scoreFT} (away)`);
-      specialMatches.add(`${METRIC_LABELS.noCleanSheetFT} (home)`);
-    }
-    const addBuddyLabels = (
-      homeMetric: DisplayMetricKey,
-      awayMetric: DisplayMetricKey,
-    ) => {
-      if (qualifiesFor(home, homeMetric) && qualifiesFor(away, awayMetric)) {
-        hasDirectionalMatch = true;
-        specialMatches.add(`${displayMetricLabel(homeMetric)} (home)`);
-        specialMatches.add(`${displayMetricLabel(awayMetric)} (away)`);
+      for (const label of directionalLabels) {
+        specialMatches.add(label);
       }
-      if (qualifiesFor(away, homeMetric) && qualifiesFor(home, awayMetric)) {
-        hasDirectionalMatch = true;
-        specialMatches.add(`${displayMetricLabel(homeMetric)} (away)`);
-        specialMatches.add(`${displayMetricLabel(awayMetric)} (home)`);
-      }
-    };
-
-    // Directional buddy recommendations are intentionally independent from
-    // shared same-key matches: one team can qualify for the scoring metric
-    // while the opponent qualifies for the conceding metric.
-    addBuddyLabels('win1H', 'loss1H');
-    addBuddyLabels('win2H', 'loss2H');
-    addBuddyLabels('score1H', 'noCleanSheet1H');
-    addBuddyLabels('score2H', 'noCleanSheet2H');
+    }
 
     // Keep a directional recommendation when only one side has one of the
     // four requested buddy metrics, but the opponent still qualifies for a

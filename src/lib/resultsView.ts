@@ -2,6 +2,7 @@ import {
   MetricKey,
   METRIC_KEYS,
   METRIC_LABELS,
+  HEAD_TO_HEAD_DIRECTIONAL_PAIRS,
   CombinedMetricKey as SharedCombinedMetricKey,
   COMBINED_METRIC_LABELS,
   ScanCriteria,
@@ -118,6 +119,34 @@ export function displayMetricStat(
     };
   });
   return aggregateMetric(history, first.impliedPercent);
+}
+
+export function headToHeadDirectionalLabels(
+  home: TeamStatRow,
+  away: TeamStatRow,
+  criteria: ScanCriteria,
+): string[] {
+  const qualifiesFor = (row: TeamStatRow, key: MetricKey) =>
+    criteria.enabledMetrics[key] &&
+    metricQualifies(displayMetricStat(row, key, criteria), criteria.threshold);
+  const labels: string[] = [];
+
+  for (const [homeMetric, awayMetric] of HEAD_TO_HEAD_DIRECTIONAL_PAIRS) {
+    if (qualifiesFor(home, homeMetric) && qualifiesFor(away, awayMetric)) {
+      labels.push(
+        `${displayMetricLabel(homeMetric)} (home)`,
+        `${displayMetricLabel(awayMetric)} (away)`,
+      );
+    }
+    if (qualifiesFor(away, homeMetric) && qualifiesFor(home, awayMetric)) {
+      labels.push(
+        `${displayMetricLabel(homeMetric)} (away)`,
+        `${displayMetricLabel(awayMetric)} (home)`,
+      );
+    }
+  }
+
+  return labels;
 }
 
 export function recommendedDisplayMetrics(

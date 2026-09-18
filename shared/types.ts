@@ -23,6 +23,16 @@ export type MetricKey =
   | 'over25' // total goals over 2.5
   | 'under25'; // total goals under 2.5
 
+export const HEAD_TO_HEAD_DIRECTIONAL_PAIRS: ReadonlyArray<
+  readonly [MetricKey, MetricKey]
+> = [
+  ['scoreFT', 'noCleanSheetFT'],
+  ['win1H', 'loss1H'],
+  ['win2H', 'loss2H'],
+  ['score1H', 'noCleanSheet1H'],
+  ['score2H', 'noCleanSheet2H'],
+];
+
 export type CombinedMetricKey =
   | 'scoreBothH'
   | 'noScoreBothH'
