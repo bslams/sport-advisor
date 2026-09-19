@@ -504,8 +504,11 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   }
   const targetLeagueIds = LEAGUE_IDS.filter((id) => !completedBefore.has(id));
   if (targetLeagueIds.length === 0 && cachedPayload) {
+    const mergedCachedPayload =
+      combineCachedPayloads(cachedPayload, normalizedPayload ?? null) ??
+      cachedPayload;
     const completePayload = {
-      ...(preservedPayload ?? cachedPayload),
+      ...mergedCachedPayload,
       refreshStatus: {
         ...previousStatus!,
         skipped: true,

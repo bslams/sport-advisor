@@ -1,7 +1,8 @@
 // Lightweight local API server for development so `npm run dev` shows REAL data.
 // Serves the same endpoints as the Vercel functions:
 //   GET /api/scan         → cached/live/mock payload
-//   GET /api/cron/daily   → force a fresh fetch (and email if creds set)
+//   GET /api/cron/daily   → force a fresh fetch and email
+//   POST /api/social/post → force a social post from refreshed data
 //   GET /api/refresh      → alias to force a fresh fetch (no email)
 // Vite proxies /api → http://localhost:3001 (see vite.config.ts).
 import './loadEnv';
@@ -12,6 +13,7 @@ import {
   resetDailyRefreshStatus,
 } from '../lib/dataService.js';
 import { sendDailyEmail } from '../lib/email.js';
+import { publishSocialMatches } from '../lib/socialPublisher.js';
 
 const PORT = Number(process.env.LOCAL_API_PORT) || 3001;
 
@@ -54,6 +56,20 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    if (url === '/api/social/post' && req.method === 'POST') {
+      const now = new Date();
+      const payload = await refreshPayload(now);
+      const social = await publishSocialMatches(payload, now, { force: true });
+      return json(res, 200, {
+        ok: true,
+        source: payload.source,
+        rows: payload.rows.length,
+        generatedAt: payload.generatedAt,
+        refreshStatus: payload.refreshStatus,
+        social,
+      });
+    }
+
     if (url === '/api/reset-refresh' && req.method === 'POST') {
       const payload = await resetDailyRefreshStatus(new Date());
       return json(res, 200, {
@@ -75,6 +91,7 @@ server.listen(PORT, () => {
   console.log('  • GET /api/scan          — view current data');
   console.log('  • GET /api/refresh       — fetch the latest data now');
   console.log('  • GET /api/cron/daily    — fetch latest + send email\n');
+  console.log('  • POST /api/social/post  — force a social post\n');
   console.log('  • POST /api/reset-refresh — clear today’s completion status\n');
 });
 

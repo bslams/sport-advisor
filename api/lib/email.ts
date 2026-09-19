@@ -44,3 +44,39 @@ export async function sendDailyEmail(
 
   return { sent: true as const, messageId: info.messageId };
 }
+
+export async function sendSocialFailureEmail(
+  error: unknown,
+  now: Date = new Date(),
+  selectedMatches = 0,
+) {
+  const user = process.env.GMAIL_USER;
+  const pass = process.env.GMAIL_APP_PASSWORD;
+  const to = process.env.MAIL_TO || user;
+  const errorMessage = error instanceof Error ? error.message : String(error);
+
+  if (!user || !pass || !to) {
+    console.warn('[email] social failure notification skipped: Gmail credentials are not set');
+    return { sent: false as const, reason: 'missing-credentials' as const };
+  }
+
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user, pass },
+  });
+
+  const info = await transporter.sendMail({
+    from: `Sport Advisor <${user}>`,
+    to,
+    subject: 'Sport Advisor social post failed',
+    text: [
+      'The Sport Advisor social post could not be published to Facebook.',
+      '',
+      `Time (Bangkok): ${now.toLocaleString('en-GB', { timeZone: 'Asia/Bangkok' })}`,
+      `Selected matches: ${selectedMatches}`,
+      `Error: ${errorMessage}`,
+    ].join('\n'),
+  });
+
+  return { sent: true as const, messageId: info.messageId };
+}

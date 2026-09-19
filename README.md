@@ -146,6 +146,19 @@ per competition.
 | `MAIL_TO` | Recipient (defaults to `GMAIL_USER`). |
 | `CRON_SECRET` | Bearer token protecting `/api/cron/daily`. |
 
+### Automatic Facebook social posts
+
+The daily job can publish Facebook Page image posts for fixtures in the
+Bangkok service window **12:00 today through 11:59 tomorrow**. Captions and
+graphics are generated locally from the cached scan payload.
+
+The Facebook credential must be a Page access token with permission to publish
+photos.
+
+For GitHub Actions, add repository secrets for `FACEBOOK_PAGE_ID` and
+`FACEBOOK_PAGE_ACCESS_TOKEN`. Add the same Facebook values to Vercel when
+using the serverless social endpoint.
+
 ### Getting the keys
 
 1. **API-Football** — register at <https://dashboard.api-football.com>, verify

@@ -75,6 +75,11 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
+          # --- Social publishing ---
+          SOCIAL_POST_API_URL: ${{ secrets.SOCIAL_POST_API_URL }}
+          SOCIAL_POST_API_SECRET: ${{ secrets.SOCIAL_POST_API_SECRET }}
+          FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
+          FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
           # --- Local file-cache paths (used when Upstash isn't configured) so
           # the actions/cache step above can persist them across runs. ---
           LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
