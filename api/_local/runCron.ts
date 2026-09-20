@@ -11,7 +11,7 @@ async function postSocialViaApi(): Promise<unknown> {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: process.env.SOCIAL_POST_API_SECRET
-      ? { Authorization: `****** }
+      ? { Authorization: `Bearer ${process.env.SOCIAL_POST_API_SECRET}` }
       : undefined,
   });
   const body = await response.text();

@@ -10,7 +10,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const secret = process.env.SOCIAL_POST_API_SECRET;
-  if (secret && req.headers.authorization !== `****** {
+  if (secret && req.headers.authorization !== `Bearer ${secret}`) {
     res.status(401).json({ ok: false, error: 'Unauthorized' });
     return;
   }
