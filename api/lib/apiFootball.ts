@@ -173,6 +173,34 @@ function emptyHistory(): Record<MetricKey, MatchResult[]> {
   );
 }
 
+function halfTimeStats(
+  fx: ApiFixture,
+  teamIsHome: boolean,
+): Pick<
+  MatchResult,
+  | 'teamFirstHalfGoals'
+  | 'opponentFirstHalfGoals'
+  | 'teamSecondHalfGoals'
+  | 'opponentSecondHalfGoals'
+> {
+  const homeHT = fx.score.halftime.home;
+  const awayHT = fx.score.halftime.away;
+  const teamHT = teamIsHome ? homeHT : awayHT;
+  const opponentHT = teamIsHome ? awayHT : homeHT;
+  const teamFT = (teamIsHome ? fx.goals.home : fx.goals.away) ?? 0;
+  const opponentFT = (teamIsHome ? fx.goals.away : fx.goals.home) ?? 0;
+  const hasHalfTimeGoals = teamHT !== null && opponentHT !== null;
+
+  return {
+    teamFirstHalfGoals: teamHT,
+    opponentFirstHalfGoals: opponentHT,
+    teamSecondHalfGoals: hasHalfTimeGoals ? teamFT - teamHT : null,
+    opponentSecondHalfGoals: hasHalfTimeGoals
+      ? opponentFT - opponentHT
+      : null,
+  };
+}
+
 /** Fetch the full current-season dataset for all configured leagues. */
 export async function buildPayloadFromApi(
   now: Date = new Date(),
@@ -425,28 +453,14 @@ export async function buildPayloadFromApi(
       const seasonHist = emptyHistory();
       for (const { fx, home } of played) {
         const results = fixtureToResults(fx, home);
+        const halfStats = halfTimeStats(fx, home);
         for (const k of METRIC_KEYS) {
           seasonHist[k].push({
             fixtureId: fx.fixture.id,
             date: fx.fixture.date,
             opponent: home ? fx.teams.away.name : fx.teams.home.name,
             hit: results[k],
-            teamFirstHalfGoals: home
-              ? fx.score.halftime.home
-              : fx.score.halftime.away,
-            opponentFirstHalfGoals: home
-              ? fx.score.halftime.away
-              : fx.score.halftime.home,
-            teamSecondHalfGoals:
-              fx.score.halftime.home !== null && fx.score.halftime.away !== null
-                ? (home ? fx.goals.home : fx.goals.away) -
-                  (home ? fx.score.halftime.home : fx.score.halftime.away)
-                : null,
-            opponentSecondHalfGoals:
-              fx.score.halftime.home !== null && fx.score.halftime.away !== null
-                ? (home ? fx.goals.away : fx.goals.home) -
-                  (home ? fx.score.halftime.away : fx.score.halftime.home)
-                : null,
+            ...halfStats,
           });
         }
       }
@@ -460,24 +474,14 @@ export async function buildPayloadFromApi(
       const previousHist = emptyHistory();
       for (const { fx, home } of previousPhasePlayed) {
         const results = fixtureToResults(fx, home);
+        const halfStats = halfTimeStats(fx, home);
         for (const k of METRIC_KEYS) {
           previousHist[k].push({
             fixtureId: fx.fixture.id,
             date: fx.fixture.date,
             opponent: home ? fx.teams.away.name : fx.teams.home.name,
             hit: results[k],
-            teamFirstHalfGoals: home ? fx.score.halftime.home : fx.score.halftime.away,
-            opponentFirstHalfGoals: home ? fx.score.halftime.away : fx.score.halftime.home,
-            teamSecondHalfGoals:
-              fx.score.halftime.home !== null && fx.score.halftime.away !== null
-                ? (home ? fx.goals.home : fx.goals.away) -
-                  (home ? fx.score.halftime.home : fx.score.halftime.away)
-                : null,
-            opponentSecondHalfGoals:
-              fx.score.halftime.home !== null && fx.score.halftime.away !== null
-                ? (home ? fx.goals.away : fx.goals.home) -
-                  (home ? fx.score.halftime.away : fx.score.halftime.home)
-                : null,
+            ...halfStats,
           });
         }
       }
