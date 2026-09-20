@@ -266,8 +266,8 @@ function resultsFrom(m: Played, teamIsHome: boolean): Record<MetricKey, boolean 
     noScore2H: htAvailable ? (team2H as number) === 0 : null,
     cleanSheet2H: htAvailable ? (opp2H as number) === 0 : null,
     noCleanSheet2H: htAvailable ? (opp2H as number) >= 1 : null,
-    win1H: htAvailable ? teamHT > oppHT : null,
-    loss1H: htAvailable ? teamHT < oppHT : null,
+    win1H: htAvailable ? (teamHT as number) > (oppHT as number) : null,
+    loss1H: htAvailable ? (teamHT as number) < (oppHT as number) : null,
     win2H: htAvailable ? (team2H as number) > (opp2H as number) : null,
     loss2H: htAvailable ? (team2H as number) < (opp2H as number) : null,
     scoreFT: teamFT >= 1,
@@ -278,6 +278,30 @@ function resultsFrom(m: Played, teamIsHome: boolean): Record<MetricKey, boolean 
     bttsNo: !bothScored,
     over25: total > 2.5,
     under25: total < 2.5,
+  };
+}
+
+function halfTimeStats(
+  m: Played,
+  teamIsHome: boolean,
+): Pick<
+  MatchResult,
+  | 'teamFirstHalfGoals'
+  | 'opponentFirstHalfGoals'
+  | 'teamSecondHalfGoals'
+  | 'opponentSecondHalfGoals'
+> {
+  const teamHT = teamIsHome ? m.hthg : m.htag;
+  const opponentHT = teamIsHome ? m.htag : m.hthg;
+  const teamFT = teamIsHome ? m.fthg : m.ftag;
+  const opponentFT = teamIsHome ? m.ftag : m.fthg;
+  const hasHalfTimeGoals = teamHT !== null && opponentHT !== null;
+
+  return {
+    teamFirstHalfGoals: teamHT,
+    opponentFirstHalfGoals: opponentHT,
+    teamSecondHalfGoals: hasHalfTimeGoals ? teamFT - teamHT : null,
+    opponentSecondHalfGoals: hasHalfTimeGoals ? opponentFT - opponentHT : null,
   };
 }
 
@@ -511,16 +535,14 @@ export async function buildPayloadFromFootballDataCoUk(
       const seasonHist = emptyHistory();
       for (const { m, home } of t.played) {
         const results = resultsFrom(m, home);
+        const halfStats = halfTimeStats(m, home);
         for (const k of METRIC_KEYS) {
           seasonHist[k].push({
             fixtureId: m.id,
             date: m.dateIso,
             opponent: home ? m.away : m.home,
             hit: results[k],
-            teamFirstHalfGoals: home ? m.hthg : m.htag,
-            opponentFirstHalfGoals: home ? m.htag : m.hthg,
-            teamSecondHalfGoals: home ? m.fthg - m.hthg : m.ftag - m.htag,
-            opponentSecondHalfGoals: home ? m.ftag - m.htag : m.fthg - m.hthg,
+            ...halfStats,
           });
         }
       }
@@ -534,16 +556,14 @@ export async function buildPayloadFromFootballDataCoUk(
       );
       for (const { m, home } of previousPlayed) {
         const results = resultsFrom(m, home);
+        const halfStats = halfTimeStats(m, home);
         for (const k of METRIC_KEYS) {
           previousHist[k].push({
             fixtureId: m.id,
             date: m.dateIso,
             opponent: home ? m.away : m.home,
             hit: results[k],
-            teamFirstHalfGoals: home ? m.hthg : m.htag,
-            opponentFirstHalfGoals: home ? m.htag : m.hthg,
-            teamSecondHalfGoals: home ? m.fthg - m.hthg : m.ftag - m.htag,
-            opponentSecondHalfGoals: home ? m.ftag - m.htag : m.fthg - m.hthg,
+            ...halfStats,
           });
         }
       }

@@ -516,7 +516,7 @@ export async function buildPayloadFromApi(
         ),
         previousSeason: METRIC_KEYS.reduce(
           (acc, k) => ({ ...acc, [k]: aggregateMetric(previousHist[k], implied[k]) }),
-          {} as TeamStatRow['previousSeason'],
+          {} as NonNullable<TeamStatRow['previousSeason']>,
         ),
         previousSeasonMatchesPlayed: previousPhasePlayed.length,
         matchLog,

@@ -1368,7 +1368,7 @@ export async function buildPayloadFromTheSportsDb(
       tsdbId,
       season,
       now,
-      cachedPreviousLeagues?.has(leagueId),
+      cachedPreviousLeagues?.has(leagueId) ?? false,
     );
     const events = result.events;
     fetchedLeagueIds.push(leagueId);

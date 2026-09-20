@@ -415,6 +415,7 @@ function combineCachedPayloads(
   return {
     ...secondary,
     ...primary,
+    ...payload,
     rows: [...rows.values()],
     matches: [...matches.values()],
     upcomingMatches: [...upcomingMatches.values()],
@@ -451,7 +452,7 @@ export async function resetDailyRefreshStatus(
 /** Full refresh used by the daily cron. Never stores mock data. */
 export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
   const cached = await readNormalizedMatchCache();
-  const cachedPayload = (await readPayload()) ?? cached?.payload;
+  const cachedPayload = (await readPayload()) ?? cached?.payload ?? null;
   const normalizedPayload = cached?.payload;
   const preservedPayload = cachedPayload
     ? {
