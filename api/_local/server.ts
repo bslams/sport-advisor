@@ -11,9 +11,9 @@ import {
   getPayload,
   refreshPayload,
   resetDailyRefreshStatus,
-} from '../lib/dataService.js';
-import { sendDailyEmail } from '../lib/email.js';
-import { publishSocialMatches } from '../lib/socialPublisher.js';
+} from '../../server/lib/dataService.js';
+import { sendDailyEmail } from '../../server/lib/email.js';
+import { publishSocialMatches } from '../../server/lib/socialPublisher.js';
 
 const PORT = Number(process.env.LOCAL_API_PORT) || 3001;
 

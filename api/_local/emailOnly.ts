@@ -1,8 +1,8 @@
 // Send the daily email using the LATEST STORED data, without refreshing.
 // `npm run email:local`. Useful to test/send the email off the current cache.
 import './loadEnv';
-import { getPayload } from '../lib/dataService.js';
-import { sendDailyEmail } from '../lib/email.js';
+import { getPayload } from '../../server/lib/dataService.js';
+import { sendDailyEmail } from '../../server/lib/email.js';
 import { buildEmailSubject } from '../../shared/emailContent.js';
 
 async function main() {

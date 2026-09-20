@@ -1,13 +1,13 @@
 // Preview the current daily-email HTML using ONLY the latest stored payload —
 // never triggers a live provider fetch (getPayload() only reads the cache;
-// see api/lib/dataService.ts). Writes to email-preview.html at the repo root
+// see server/lib/dataService.ts). Writes to email-preview.html at the repo root
 // (gitignored) so you can open it in a browser to inspect the content.
 //   npm run email:preview
 import './loadEnv';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { getPayload } from '../lib/dataService.js';
+import { getPayload } from '../../server/lib/dataService.js';
 import { buildEmailHtml, buildEmailSubject } from '../../shared/emailContent.js';
 
 async function main() {

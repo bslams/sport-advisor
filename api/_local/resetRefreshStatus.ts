@@ -1,5 +1,5 @@
 import './loadEnv';
-import { resetDailyRefreshStatus } from '../lib/dataService.js';
+import { resetDailyRefreshStatus } from '../../server/lib/dataService.js';
 
 async function main() {
   const payload = await resetDailyRefreshStatus(new Date());

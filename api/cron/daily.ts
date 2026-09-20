@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { refreshPayload } from '../lib/dataService.js';
-import { sendDailyEmail } from '../lib/email.js';
+import { refreshPayload } from '../../server/lib/dataService.js';
+import { sendDailyEmail } from '../../server/lib/email.js';
 
 // Triggered once per day by Vercel Cron (see vercel.json) at 23:00 UTC = 06:00
 // Asia/Bangkok. Refreshes the cache, then emails today/tomorrow highlights.

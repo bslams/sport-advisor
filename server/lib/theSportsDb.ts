@@ -389,7 +389,7 @@ async function fetchSeasonEvents(
     seasonStr?: string,
   ) => addTo(h2hById, events, seasonStr);
 
-  // Seed from the persisted cache (see api/lib/cache.ts) so a normal daily
+  // Seed from the persisted cache (see server/lib/cache.ts) so a normal daily
   // refresh only needs to fetch a couple of NEW rounds instead of redoing
   // the full round-by-round season backfill every time — this is what makes
   // refreshes resilient to the shared free key's rate limit.

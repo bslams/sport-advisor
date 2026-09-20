@@ -1,6 +1,6 @@
 // Fetch the latest data once and print a summary (no email). `npm run fetch:latest`.
 import './loadEnv';
-import { refreshPayload } from '../lib/dataService.js';
+import { refreshPayload } from '../../server/lib/dataService.js';
 import { LEAGUES } from '../../shared/leagues.js';
 
 async function main() {
@@ -32,4 +32,3 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
-

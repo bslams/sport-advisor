@@ -1,10 +1,10 @@
 // Local test runner for the daily job: `npm run cron:local`.
 // Loads .env, refreshes the payload, and (if Gmail creds exist) sends the email.
 import './loadEnv';
-import { refreshPayload } from '../lib/dataService.js';
-import { sendDailyEmail } from '../lib/email.js';
-import { publishSocialMatches } from '../lib/socialPublisher.js';
-import { hasSocialPostForDate, markSocialPosted } from '../lib/socialPostStatus.js';
+import { refreshPayload } from '../../server/lib/dataService.js';
+import { sendDailyEmail } from '../../server/lib/email.js';
+import { publishSocialMatches } from '../../server/lib/socialPublisher.js';
+import { hasSocialPostForDate, markSocialPosted } from '../../server/lib/socialPostStatus.js';
 import { buildEmailSubject } from '../../shared/emailContent.js';
 
 const TIME_ZONE = 'Asia/Bangkok';

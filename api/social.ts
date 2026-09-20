@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { refreshPayload } from './lib/dataService.js';
-import { publishSocialMatches } from './lib/socialPublisher.js';
+import { refreshPayload } from '../server/lib/dataService.js';
+import { publishSocialMatches } from '../server/lib/socialPublisher.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {

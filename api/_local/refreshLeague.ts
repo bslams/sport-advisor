@@ -1,13 +1,13 @@
 // Refresh one TheSportsDB league and merge it into the retained payload.
 // Usage: npm run refresh:league -- --leagueId=78 [--maxRequests=10]
 import './loadEnv';
-import { buildPayloadFromTheSportsDb } from '../lib/theSportsDb.js';
+import { buildPayloadFromTheSportsDb } from '../../server/lib/theSportsDb.js';
 import {
   mergeNormalizedMatchCache,
   readNormalizedMatchCache,
   writeNormalizedMatchCache,
   writePayload,
-} from '../lib/cache.js';
+} from '../../server/lib/cache.js';
 import { currentSeason, leagueById } from '../../shared/leagues.js';
 
 function argument(name: string): string | undefined {
@@ -52,6 +52,6 @@ export async function main() {
   ]);
   console.log(
     `[refresh:league] completed ${leagueById(leagueId)!.name}: ` +
-      `${payload.rows.length} rows, ${payload.matches.length} matches`,
+      `${payload.rows.length} rows, ${payload.matches?.length ?? 0} matches`,
   );
 }

@@ -1,7 +1,7 @@
 // Standalone social publisher for GitHub Actions and manual runs.
 import './loadEnv';
-import { getPayload } from '../lib/dataService.js';
-import { publishSocialMatches } from '../lib/socialPublisher.js';
+import { getPayload } from '../../server/lib/dataService.js';
+import { publishSocialMatches } from '../../server/lib/socialPublisher.js';
 
 async function main() {
   const now = new Date();
