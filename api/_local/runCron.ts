@@ -4,12 +4,29 @@ import './loadEnv';
 import { refreshPayload } from '../lib/dataService.js';
 import { sendDailyEmail } from '../lib/email.js';
 import { publishSocialMatches } from '../lib/socialPublisher.js';
+import { hasSocialPostForDate, markSocialPosted } from '../lib/socialPostStatus.js';
 import { buildEmailSubject } from '../../shared/emailContent.js';
+
+const TIME_ZONE = 'Asia/Bangkok';
+
+function bangkokDate(date: Date): string {
+  return date.toLocaleDateString('en-CA', { timeZone: TIME_ZONE });
+}
 
 async function postSocial(
   payload: Awaited<ReturnType<typeof refreshPayload>>,
   now: Date,
 ): Promise<unknown> {
+  const date = bangkokDate(now);
+  if (await hasSocialPostForDate(date)) {
+    return {
+      enabled: true,
+      posted: 0,
+      reason: 'already-posted',
+      date,
+    };
+  }
+
   const endpoint = process.env.SOCIAL_POST_API_URL?.trim();
   if (!endpoint) {
     if (!process.env.FACEBOOK_PAGE_ID || !process.env.FACEBOOK_PAGE_ACCESS_TOKEN) {
@@ -19,7 +36,9 @@ async function postSocial(
         reason: 'not-configured',
       };
     }
-    return publishSocialMatches(payload, now, { force: true });
+    const result = await publishSocialMatches(payload, now, { force: true });
+    await markSocialPosted(date, now);
+    return result;
   }
   const response = await fetch(endpoint, {
     method: 'POST',
@@ -31,6 +50,7 @@ async function postSocial(
   if (!response.ok) {
     throw new Error(`Social API failed (${response.status}): ${body}`);
   }
+  await markSocialPosted(date, now);
   return JSON.parse(body) as unknown;
 }
 

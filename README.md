@@ -217,6 +217,9 @@ all leagues.
 
 Because it runs entirely inside the GitHub-hosted runner, it does **not** depend
 on the app being deployed — you only need the repo and the secrets below.
+After a successful social post, `npm run cron:local` records the Bangkok
+calendar date and skips another social post on later runs that same day.
+`npm run social:local` remains a manual force-publish command.
 
 ### Required repository secrets
 
