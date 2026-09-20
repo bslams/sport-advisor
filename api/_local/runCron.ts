@@ -3,11 +3,24 @@
 import './loadEnv';
 import { refreshPayload } from '../lib/dataService.js';
 import { sendDailyEmail } from '../lib/email.js';
+import { publishSocialMatches } from '../lib/socialPublisher.js';
 import { buildEmailSubject } from '../../shared/emailContent.js';
 
-async function postSocialViaApi(): Promise<unknown> {
-  const endpoint =
-    process.env.SOCIAL_POST_API_URL || 'http://localhost:3001/api/social/post';
+async function postSocial(
+  payload: Awaited<ReturnType<typeof refreshPayload>>,
+  now: Date,
+): Promise<unknown> {
+  const endpoint = process.env.SOCIAL_POST_API_URL?.trim();
+  if (!endpoint) {
+    if (!process.env.FACEBOOK_PAGE_ID || !process.env.FACEBOOK_PAGE_ACCESS_TOKEN) {
+      return {
+        enabled: false,
+        posted: 0,
+        reason: 'not-configured',
+      };
+    }
+    return publishSocialMatches(payload, now, { force: true });
+  }
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: process.env.SOCIAL_POST_API_SECRET
@@ -37,7 +50,7 @@ async function main() {
     });
     return;
   }
-  console.log('Social result:', await postSocialViaApi());
+  console.log('Social result:', await postSocial(payload, now));
 }
 
 main().catch((err) => {
