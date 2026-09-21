@@ -49,6 +49,7 @@ jobs:
           TIKTOK_ACCESS_TOKEN_EXPIRES_AT: ${{ secrets.TIKTOK_ACCESS_TOKEN_EXPIRES_AT }}
           TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
           TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TIKTOK_OAUTH_REDIRECT_URI: ${{ secrets.TIKTOK_OAUTH_REDIRECT_URI }}
           TIKTOK_MEDIA_BASE_URL: ${{ secrets.TIKTOK_MEDIA_BASE_URL }}
           TIKTOK_PRIVACY_LEVEL: ${{ secrets.TIKTOK_PRIVACY_LEVEL }}
           LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json

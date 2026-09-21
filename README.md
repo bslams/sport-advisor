@@ -183,6 +183,26 @@ token in Upstash Redis (or `.cache/tiktok-token.json` when Redis is not
 configured). The refresh token itself is valid for up to one year, after which
 TikTok authorization must be repeated.
 
+For the first authorization, add Login Kit to the TikTok app and register this
+exact Web redirect URI:
+
+```text
+https://sport-advisor.vercel.app/api/tiktok/oauth/callback
+```
+
+Set `TIKTOK_CLIENT_KEY` and `TIKTOK_CLIENT_SECRET` in Vercel, deploy, then open
+the following URL while signed in to the TikTok account that should receive the
+posts:
+
+```text
+https://sport-advisor.vercel.app/api/tiktok/oauth/start
+```
+
+The callback exchanges the one-time authorization code and returns the
+`access_token` and `refresh_token` once in a no-store response. Copy them into
+the GitHub Actions secrets with the same names. Never commit these values or
+share the callback response.
+
 ### Getting the keys
 
 1. **API-Football** — register at <https://dashboard.api-football.com>, verify
