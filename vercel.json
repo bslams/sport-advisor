@@ -2,6 +2,11 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "framework": "vite"
+  "framework": "vite",
+  "rewrites": [
+    {
+      "source": "/terms.html/tiktokkAIMcqtoUfaO76OogUzrPJQfUIYWB8WR.txt",
+      "destination": "/tiktokkAIMcqtoUfaO76OogUzrPJQfUIYWB8WR.txt"
+    }
+  ]
 }
-
