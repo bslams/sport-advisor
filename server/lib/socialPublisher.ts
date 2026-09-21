@@ -12,6 +12,7 @@ import {
   METRIC_LABELS,
   type CombinedMetricKey,
 } from '../../shared/types.js';
+import { LEAGUES } from '../../shared/leagues.js';
 import { sendSocialFailureEmail } from './email.js';
 import { getTikTokAccessToken } from './tiktokAuth.js';
 
@@ -104,11 +105,21 @@ function hashtagPart(value: string): string {
 
 function conditionHashtags(matches: SocialMatch[]): string[] {
   const tags = new Set<string>([
+    'Football',
+    'Soccer',
+    'วิเคราะห์บอล',
+    'ฟุตบอล',
+    'สถิติบอล',
     'Matchday',
     'GlobalFootball',
     'StatisticInsights',
     'UpcomingMatches',
+    'Prediction',
   ]);
+  for (const league of LEAGUES) {
+    const hashtag = hashtagPart(league.name);
+    if (hashtag) tags.add(hashtag);
+  }
   for (const match of matches) {
     const home = hashtagPart(match.home);
     const away = hashtagPart(match.away);

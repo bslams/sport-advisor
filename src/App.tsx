@@ -179,6 +179,14 @@ export default function App() {
               Circles show latest-5 results. Form badges show the last 5 results
               (oldest → newest): green W = win, grey D = draw, red L = loss.
               Teams may appear in multiple leagues.
+              {' '}
+              <a className="underline hover:text-slate-600" href="/terms.html">
+                Terms
+              </a>
+              {' · '}
+              <a className="underline hover:text-slate-600" href="/privacy.html">
+                Privacy
+              </a>
             </footer>
           </div>
         </div>
