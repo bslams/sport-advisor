@@ -80,6 +80,13 @@ jobs:
           SOCIAL_POST_API_SECRET: ${{ secrets.SOCIAL_POST_API_SECRET }}
           FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
           FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
+          TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
+          TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
+          TIKTOK_ACCESS_TOKEN_EXPIRES_AT: ${{ secrets.TIKTOK_ACCESS_TOKEN_EXPIRES_AT }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TIKTOK_MEDIA_BASE_URL: ${{ secrets.TIKTOK_MEDIA_BASE_URL }}
+          TIKTOK_PRIVACY_LEVEL: ${{ secrets.TIKTOK_PRIVACY_LEVEL }}
           # --- Local file-cache paths (used when Upstash isn't configured) so
           # the actions/cache step above can persist them across runs. ---
           LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json

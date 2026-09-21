@@ -3,7 +3,10 @@
 import './loadEnv';
 import { refreshPayload } from '../../server/lib/dataService.js';
 import { sendDailyEmail } from '../../server/lib/email.js';
-import { publishSocialMatches } from '../../server/lib/socialPublisher.js';
+import {
+  publishSocialMatches,
+  selectSocialMatches,
+} from '../../server/lib/socialPublisher.js';
 import { hasSocialPostForDate, markSocialPosted } from '../../server/lib/socialPostStatus.js';
 import { buildEmailSubject } from '../../shared/emailContent.js';
 
@@ -27,9 +30,25 @@ async function postSocial(
     };
   }
 
+  const selection = selectSocialMatches(payload, now);
+  if (selection.matches.length === 0) {
+    return {
+      enabled: true,
+      posted: 0,
+      selected: 0,
+      reason: 'no-qualifying-matches',
+      window: selection.windowKey,
+    };
+  }
+
   const endpoint = process.env.SOCIAL_POST_API_URL?.trim();
   if (!endpoint) {
-    if (!process.env.FACEBOOK_PAGE_ID || !process.env.FACEBOOK_PAGE_ACCESS_TOKEN) {
+    const facebookConfigured =
+      process.env.FACEBOOK_PAGE_ID && process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
+    const tiktokConfigured =
+      process.env.TIKTOK_MEDIA_BASE_URL &&
+      (process.env.TIKTOK_ACCESS_TOKEN || process.env.TIKTOK_REFRESH_TOKEN);
+    if (!facebookConfigured && !tiktokConfigured) {
       return {
         enabled: false,
         posted: 0,

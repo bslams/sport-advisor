@@ -8,16 +8,19 @@ import {
 } from '../../shared/stats.js';
 import {
   COMBINED_METRIC_LABELS,
+  HEAD_TO_HEAD_DIRECTIONAL_PAIRS,
   METRIC_LABELS,
   type CombinedMetricKey,
 } from '../../shared/types.js';
 import { sendSocialFailureEmail } from './email.js';
+import { getTikTokAccessToken } from './tiktokAuth.js';
 
 const TIME_ZONE = 'Asia/Bangkok';
 
 interface SocialMatch {
   fixtureId: number;
   date: string;
+  leagueId: number;
   league: string;
   home: string;
   away: string;
@@ -30,6 +33,10 @@ interface GeneratedImage {
 }
 
 const MAX_READABLE_CANVAS_HEIGHT = 1600;
+const TOP_SOCIAL_LEAGUE_ORDER = [
+  39, 140, 135, 78, 61, 2, 253, 262, 71, 307, 88, 94, 203, 40, 179, 98, 292,
+  128, 144, 207, 197, 169, 188, 296, 103, 113, 244, 45, 48, 3, 848, 17, 772,
+];
 
 function bangkokParts(date: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -230,7 +237,7 @@ function estimatedGraphicHeight(matches: SocialMatch[]): number {
   return Math.max(height + 155, 700);
 }
 
-function splitMatchesIntoImages(matches: SocialMatch[]): SocialMatch[][] {
+export function splitMatchesIntoImages(matches: SocialMatch[]): SocialMatch[][] {
   const batches: SocialMatch[][] = [];
   let batch: SocialMatch[] = [];
   for (const match of matches) {
@@ -248,7 +255,7 @@ function splitMatchesIntoImages(matches: SocialMatch[]): SocialMatch[][] {
   return batches;
 }
 
-function templateGraphic(matches: SocialMatch[]): GeneratedImage {
+export function renderSocialImage(matches: SocialMatch[]): GeneratedImage {
   const selected = matches;
   const wrapText = (value: string, maxChars: number): string[] => {
     const lines: string[] = [];
@@ -267,6 +274,8 @@ function templateGraphic(matches: SocialMatch[]): GeneratedImage {
         lines.push(line);
         line = word;
       }
+
+      const templateGraphic = renderSocialImage;
     }
     if (line) lines.push(line);
     return lines.length ? lines : [''];
@@ -534,6 +543,7 @@ export function selectSocialMatches(
     matches.push({
       fixtureId: home.nextFixture!.fixtureId,
       date,
+      leagueId: home.leagueId,
       league: home.leagueName,
       home: home.teamName,
       away: away.teamName,
@@ -548,6 +558,100 @@ export function selectSocialMatches(
   return { windowKey: window.key, matches };
 }
 
+function topSocialConditions(home: TeamStatRow, away: TeamStatRow): string[] {
+  const qualifies = (row: TeamStatRow, key: MetricKey) =>
+    metricQualifies(
+      getCriteriaMetricStat(row, key, DEFAULT_CRITERIA),
+      DEFAULT_CRITERIA.threshold,
+    );
+  const conditions: string[] = [];
+
+  for (const key of ['over25', 'under25', 'bttsYes'] as MetricKey[]) {
+    if (qualifies(home, key) && qualifies(away, key)) {
+      conditions.push(`${METRIC_LABELS[key]} (both team)`);
+    }
+  }
+
+  for (const [firstKey, secondKey] of HEAD_TO_HEAD_DIRECTIONAL_PAIRS) {
+    if (qualifies(home, firstKey) && qualifies(away, secondKey)) {
+      conditions.push(`${METRIC_LABELS[firstKey]} (home)`);
+      conditions.push(`${METRIC_LABELS[secondKey]} (away)`);
+    }
+    if (qualifies(home, secondKey) && qualifies(away, firstKey)) {
+      conditions.push(`${METRIC_LABELS[secondKey]} (home)`);
+      conditions.push(`${METRIC_LABELS[firstKey]} (away)`);
+    }
+  }
+
+  return conditions;
+}
+
+export function selectTopSocialMatches(
+  payload: ScanPayload,
+  now: Date = new Date(),
+): { windowKey: string; matches: SocialMatch[] } {
+  const window = bangkokWindow(now);
+  const matches: SocialMatch[] = [];
+
+  for (const fixtureRows of rowsByFixture(payload.rows).values()) {
+    if (fixtureRows.length !== 2) continue;
+    const first = fixtureRows[0];
+    const second = fixtureRows[1];
+    const home = first.nextFixture?.home ? first : second;
+    const away = home === first ? second : first;
+    if (
+      home.seasonMatchesPlayed < DEFAULT_CRITERIA.minMatchesPlayed ||
+      away.seasonMatchesPlayed < DEFAULT_CRITERIA.minMatchesPlayed
+    ) {
+      continue;
+    }
+
+    const date = home.nextFixture?.date;
+    if (!date) continue;
+    const fixtureDate = new Date(date);
+    if (
+      Number.isNaN(fixtureDate.getTime()) ||
+      fixtureDate.getTime() < window.from.getTime() ||
+      fixtureDate.getTime() >= window.to.getTime()
+    ) {
+      continue;
+    }
+
+    const conditions = topSocialConditions(home, away);
+    if (conditions.length === 0) continue;
+
+    matches.push({
+      fixtureId: home.nextFixture!.fixtureId,
+      date,
+      leagueId: home.leagueId,
+      league: home.leagueName,
+      home: home.teamName,
+      away: away.teamName,
+      conditions,
+    });
+  }
+
+  const leagueRank = (leagueId: number) => {
+    const index = TOP_SOCIAL_LEAGUE_ORDER.indexOf(leagueId);
+    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  matches.sort(
+    (a, b) =>
+      leagueRank(a.leagueId) - leagueRank(b.leagueId) ||
+      a.date.localeCompare(b.date),
+  );
+
+  const selected: SocialMatch[] = [];
+  for (const leagueId of TOP_SOCIAL_LEAGUE_ORDER) {
+    for (const match of matches) {
+      if (match.leagueId !== leagueId) continue;
+      selected.push(match);
+      if (selected.length === 5) return { windowKey: window.key, matches: selected };
+    }
+  }
+  return { windowKey: window.key, matches: selected };
+}
+
 async function publishToFacebook(
   caption: string,
   images: GeneratedImage[],
@@ -560,6 +664,83 @@ async function publishToFacebook(
   for (const [index, image] of images.entries()) {
     if (!image.data) {
       throw new Error(`Generated image ${index + 1} has no materialized image data`);
+    }
+
+    async function publishToTikTok(
+      caption: string,
+      imageUrls: string[],
+    ): Promise<string> {
+      const token = await getTikTokAccessToken();
+      const baseUrl = process.env.TIKTOK_MEDIA_BASE_URL?.trim();
+      if (!token || !baseUrl) {
+        throw new Error(
+          'TikTok OAuth credentials and TIKTOK_MEDIA_BASE_URL are required',
+        );
+      }
+
+      const creatorResponse = await fetch(
+        'https://open.tiktokapis.com/v2/post/publish/creator_info/query/',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json; charset=UTF-8',
+          },
+        },
+      );
+      if (!creatorResponse.ok) {
+        throw new Error(
+          `TikTok creator info failed (${creatorResponse.status}): ${await creatorResponse.text()}`,
+        );
+      }
+      const creator = (await creatorResponse.json()) as {
+        data?: { privacy_level_options?: string[] };
+      };
+      const privacy =
+        process.env.TIKTOK_PRIVACY_LEVEL?.trim() ||
+        creator.data?.privacy_level_options?.[0];
+      if (!privacy) throw new Error('TikTok returned no usable privacy level');
+
+      const postResponse = await fetch(
+        'https://open.tiktokapis.com/v2/post/publish/content/init/',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            post_info: {
+              description: caption,
+              privacy_level: privacy,
+              disable_comment: false,
+              auto_add_music: false,
+            },
+            source_info: {
+              source: 'PULL_FROM_URL',
+              photo_cover_index: 0,
+              photo_images: imageUrls,
+            },
+            post_mode: 'DIRECT_POST',
+            media_type: 'PHOTO',
+          }),
+        },
+      );
+      if (!postResponse.ok) {
+        throw new Error(
+          `TikTok publish failed (${postResponse.status}): ${await postResponse.text()}`,
+        );
+      }
+      const result = (await postResponse.json()) as {
+        data?: { publish_id?: string };
+        error?: { code?: string; message?: string };
+      };
+      if (!result.data?.publish_id) {
+        throw new Error(
+          `TikTok publish returned no publish id: ${result.error?.code || 'unknown'} ${result.error?.message || ''}`,
+        );
+      }
+      return result.data.publish_id;
     }
     const form = new FormData();
     form.set('source', new Blob([image.data], {
@@ -599,12 +780,11 @@ async function publishToFacebook(
   return result.post_id || result.id || 'unknown';
 }
 
-export async function publishSocialMatches(
-  payload: ScanPayload,
-  now: Date = new Date(),
-  options: { force?: boolean } = {},
+async function publishSocialSelection(
+  selection: { windowKey: string; matches: SocialMatch[] },
+  now: Date,
+  options: { force?: boolean; topFive?: boolean } = {},
 ) {
-  const selection = selectSocialMatches(payload, now);
   if (selection.matches.length === 0 && !options.force) {
     return {
       enabled: true as const,
@@ -616,9 +796,40 @@ export async function publishSocialMatches(
   const caption = buildSocialCaption(selection.matches);
   const imageBatches = splitMatchesIntoImages(selection.matches);
   const images = imageBatches.map((batch) => templateGraphic(batch));
-  let postId: string;
+  const facebookEnabled =
+    Boolean(process.env.FACEBOOK_PAGE_ID && process.env.FACEBOOK_PAGE_ACCESS_TOKEN);
+  const tiktokEnabled = Boolean(
+    (process.env.TIKTOK_ACCESS_TOKEN || process.env.TIKTOK_REFRESH_TOKEN) &&
+      process.env.TIKTOK_MEDIA_BASE_URL,
+  );
+  if (!facebookEnabled && !tiktokEnabled) {
+    return {
+      enabled: false as const,
+      posted: 0,
+      selected: selection.matches.length,
+      window: selection.windowKey,
+      reason: 'not-configured',
+    };
+  }
+
+  let facebookPostId: string | undefined;
+  let tiktokPostId: string | undefined;
   try {
-    postId = await publishToFacebook(caption, images);
+    if (facebookEnabled) {
+      facebookPostId = await publishToFacebook(caption, images);
+    }
+    if (tiktokEnabled) {
+      const mediaBase = process.env.TIKTOK_MEDIA_BASE_URL!.replace(/\/+$/, '');
+      const imageUrls = options.topFive
+        ? [
+          `${mediaBase}?date=${encodeURIComponent(selection.windowKey)}&selection=top5&batch=0`,
+          ]
+        : images.map(
+            (_, index) =>
+              `${mediaBase}?date=${encodeURIComponent(selection.windowKey)}&batch=${index}`,
+          );
+      tiktokPostId = await publishToTikTok(caption, imageUrls);
+    }
   } catch (error) {
     try {
       await sendSocialFailureEmail(error, now, selection.matches.length);
@@ -628,7 +839,7 @@ export async function publishSocialMatches(
     throw error;
   }
   console.log(
-    `[social] published bundled post=${postId} images=${images.length} fixtures=${selection.matches.length}`,
+    `[social] published Facebook=${facebookPostId || 'skipped'} TikTok=${tiktokPostId || 'skipped'} images=${images.length} fixtures=${selection.matches.length}`,
   );
   return {
     enabled: true as const,
@@ -636,5 +847,33 @@ export async function publishSocialMatches(
     selected: selection.matches.length,
     window: selection.windowKey,
     images: images.length,
+    facebookPostId,
+    tiktokPostId,
   };
+}
+
+export async function publishSocialMatches(
+  payload: ScanPayload,
+  now: Date = new Date(),
+  options: { force?: boolean } = {},
+) {
+  const selection = selectSocialMatches(payload, now);
+  return publishSocialSelection(selection, now, options);
+}
+
+export async function publishTopSocialMatches(
+  payload: ScanPayload,
+  now: Date = new Date(),
+) {
+  const selection = selectTopSocialMatches(payload, now);
+  if (selection.matches.length === 0) {
+    return {
+      enabled: true as const,
+      posted: 0,
+      selected: 0,
+      window: selection.windowKey,
+      reason: 'no-qualifying-matches',
+    };
+  }
+  return publishSocialSelection(selection, now, { topFive: true });
 }

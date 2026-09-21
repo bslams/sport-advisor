@@ -1,7 +1,7 @@
 // Standalone social publisher for GitHub Actions and manual runs.
 import './loadEnv';
 import { getPayload } from '../../server/lib/dataService.js';
-import { publishSocialMatches } from '../../server/lib/socialPublisher.js';
+import { publishTopSocialMatches } from '../../server/lib/socialPublisher.js';
 
 async function main() {
   const now = new Date();
@@ -11,7 +11,7 @@ async function main() {
   );
   console.log(
     'Social result:',
-    await publishSocialMatches(payload, now, { force: true }),
+    await publishTopSocialMatches(payload, now),
   );
 }
 

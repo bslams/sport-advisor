@@ -159,6 +159,30 @@ For GitHub Actions, add repository secrets for `FACEBOOK_PAGE_ID` and
 `FACEBOOK_PAGE_ACCESS_TOKEN`. Add the same Facebook values to Vercel when
 using the serverless social endpoint.
 
+### Automatic TikTok posts
+
+TikTok can be enabled alongside Facebook using the Content Posting API. It
+publishes the generated match graphic batches as a TikTok photo post. Create a
+TikTok developer app, add the Content Posting API, obtain approval for the
+`video.publish` scope, and authorize the target TikTok account. TikTok
+unaudited apps are restricted to private posts.
+
+Set `TIKTOK_ACCESS_TOKEN`, `TIKTOK_REFRESH_TOKEN`, optional
+`TIKTOK_ACCESS_TOKEN_EXPIRES_AT`,
+`TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, and `TIKTOK_MEDIA_BASE_URL`, where the latter is the
+public deployed URL ending in `/api/social/media` (for example
+`https://your-domain.vercel.app/api/social/media`). TikTok pulls the images
+from this endpoint, so the URL must be publicly reachable by TikTok. The
+optional `TIKTOK_PRIVACY_LEVEL` must be one of the privacy options returned for
+the authorized creator. The same settings are needed as GitHub Actions
+repository secrets when publishing from the workflow. If the expiry value is
+omitted, the first run refreshes the token and stores its expiry automatically.
+The access token expires
+after 24 hours; the publisher refreshes it automatically and stores the new
+token in Upstash Redis (or `.cache/tiktok-token.json` when Redis is not
+configured). The refresh token itself is valid for up to one year, after which
+TikTok authorization must be repeated.
+
 ### Getting the keys
 
 1. **API-Football** — register at <https://dashboard.api-football.com>, verify
