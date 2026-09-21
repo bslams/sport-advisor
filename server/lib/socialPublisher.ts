@@ -135,7 +135,7 @@ function buildSocialCaption(matches: SocialMatch[]): string {
   matches.forEach((match, matchIndex) => {
     if (match.league !== currentLeague) {
       if (lines.length > 0) lines.push('');
-      lines.push(`🏆 ${match.league}`);
+      lines.push(`🏆🏆🏆 ${match.league} 🏆🏆🏆`);
       lines.push('');
       currentLeague = match.league;
     }
@@ -152,15 +152,14 @@ function buildSocialCaption(matches: SocialMatch[]): string {
       if (conditions.length === 0) return;
       lines.push(`${title}:`);
       for (const condition of conditions) {
-        lines.push(`- ${condition}`);
+        lines.push(`     - ${condition}`);
       }
       lines.push('');
     };
 
     lines.push(
-      `⚽ ${match.home} vs ${match.away}`,
+      `⚽⚽⚽ ${match.home} vs ${match.away} ⚽⚽⚽`,
       '',
-      '📊 Key Stats',
     );
     addConditionSection('🤝 Shared', shared);
     addConditionSection(`🏠 ${match.home}`, home);
