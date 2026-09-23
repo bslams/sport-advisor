@@ -1,14 +1,18 @@
 name: Daily email
 
-# Scheduler for the daily highlights email. This replaces the previous Vercel
-# Cron (removed from vercel.json): GitHub Actions now runs the SAME self-contained
-# job (`npm run cron:local` → api/_local/runCron.ts), which refreshes the match
-# data and sends the Gmail email in one process — no deployed endpoint required.
+# Scheduler for the highlights email. This replaces the previous Vercel Cron
+# (removed from vercel.json): GitHub Actions runs the same self-contained job
+# (`npm run cron:local` → api/_local/runCron.ts), which refreshes match data and
+# sends the Gmail email in one process — no deployed endpoint required.
 on:
   schedule:
-    # 19:00-19:30 UTC = 02:00-02:30 Asia/Bangkok, followed by the existing
-    # 03:00-05:30 Asia/Bangkok runs every 30 minutes.
-    # The eighth round at 05:30 is the final attempt before the 06:00 cutoff.
+    # 16:00-17:30 UTC = 23:00-00:30 Asia/Bangkok. The existing schedule then
+    # continues every 30 minutes through 05:30 Asia/Bangkok.
+    - cron: '0 16 * * *'
+    - cron: '30 16 * * *'
+    - cron: '0 17 * * *'
+    - cron: '30 17 * * *'
+    # The final round at 05:30 is the last attempt before the 06:00 cutoff.
     # Note: GitHub-scheduled runs are best-effort and can be delayed under load.
     - cron: '0 18 * * *'
     - cron: '30 18 * * *'

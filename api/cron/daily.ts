@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { refreshPayload } from '../../server/lib/dataService.js';
 import { sendDailyEmail } from '../../server/lib/email.js';
 
-// Triggered once per day by Vercel Cron (see vercel.json) at 23:00 UTC = 06:00
+// Triggered by the scheduled refresh runner every 30 minutes overnight in
 // Asia/Bangkok. Refreshes the cache, then emails today/tomorrow highlights.
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Protect the endpoint: Vercel Cron sends the CRON_SECRET as a bearer token.

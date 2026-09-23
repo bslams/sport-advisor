@@ -285,7 +285,6 @@ export function renderSocialImage(matches: SocialMatch[]): GeneratedImage {
         line = word;
       }
 
-      const templateGraphic = renderSocialImage;
     }
     if (line) lines.push(line);
     return lines.length ? lines : [''];
@@ -805,7 +804,7 @@ async function publishSocialSelection(
   }
   const caption = buildSocialCaption(selection.matches);
   const imageBatches = splitMatchesIntoImages(selection.matches);
-  const images = imageBatches.map((batch) => templateGraphic(batch));
+  const images = imageBatches.map((batch) => renderSocialImage(batch));
   const facebookEnabled =
     Boolean(process.env.FACEBOOK_PAGE_ID && process.env.FACEBOOK_PAGE_ACCESS_TOKEN);
   const tiktokEnabled = Boolean(
