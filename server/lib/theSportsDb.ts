@@ -696,29 +696,39 @@ async function fetchSeasonEvents(
   // scheduled refresh will resume via the persisted cache above.
   const MAX_CONSECUTIVE_LIMITED = 3;
   if (isUefaRoundLeague) {
-    const qualificationRound = 400;
-    let qualificationLimited = false;
-    for (const candidate of [
-      seasonStr,
-      ...tsdbSeasons(season).filter((value) => value !== seasonStr),
-    ]) {
-      const result = await getEvents(
-        `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${qualificationRound}&s=${candidate}`,
+    const hasStartedMainRound = [...byId.values()].some((event) => {
+      const round = Number(event.intRound);
+      return Number.isInteger(round) && round >= 1 && round <= MAX_ROUNDS;
+    });
+    if (hasStartedMainRound) {
+      console.info(
+        `[thesportsdb] skipping qualification round 400 for ${tsdbLeagueId}; main rounds already started`,
       );
-      if (result.limited) {
-        qualificationLimited = true;
-        continue;
+    } else {
+      const qualificationRound = 400;
+      let qualificationLimited = false;
+      for (const candidate of [
+        seasonStr,
+        ...tsdbSeasons(season).filter((value) => value !== seasonStr),
+      ]) {
+        const result = await getEvents(
+          `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${qualificationRound}&s=${candidate}`,
+        );
+        if (result.limited) {
+          qualificationLimited = true;
+          continue;
+        }
+        if (result.events && result.events.length > 0) {
+          seasonStr = candidate;
+          add(result.events);
+          break;
+        }
       }
-      if (result.events && result.events.length > 0) {
-        seasonStr = candidate;
-        add(result.events);
-        break;
+      if (qualificationLimited) {
+        console.warn(
+          `[thesportsdb] qualification round 400 rate-limited for ${tsdbLeagueId}`,
+        );
       }
-    }
-    if (qualificationLimited) {
-      console.warn(
-        `[thesportsdb] qualification round 400 rate-limited for ${tsdbLeagueId}`,
-      );
     }
   }
   if (fullSeasonScheduleLoaded) {
