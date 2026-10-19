@@ -318,14 +318,15 @@ const ROUND_VALUES_BY_LEAGUE: Record<string, number[]> = {
   5071: [400, ...STANDARD_ROUNDS], // UEFA Europa Conference League
   5281: [0, ...STANDARD_ROUNDS], // North America Leagues Cup
 };
+const MAX_DAILY_SUPPLEMENT_DAYS = 5;
 const DAILY_SUPPLEMENT_DAYS_BY_LEAGUE: Record<string, number> = {
-  4480: 7, // UEFA Champions League
-  4481: 7, // UEFA Europa League
-  5071: 7, // UEFA Europa Conference League
-  4668: 7, // Saudi Pro League — round feeds can lag completed scores
-  4406: 7, // Argentina Liga Profesional — round feeds can lag completed scores
-  5281: 7, // Leagues Cup — round feeds can omit recently completed knockouts
-  4350: 7, // Liga MX — scheduled fixtures can be missing from incremental feeds
+  4480: 5, // UEFA Champions League
+  4481: 5, // UEFA Europa League
+  5071: 5, // UEFA Europa Conference League
+  4668: 5, // Saudi Pro League — round feeds can lag completed scores
+  4406: 5, // Argentina Liga Profesional — round feeds can lag completed scores
+  5281: 5, // Leagues Cup — round feeds can omit recently completed knockouts
+  4350: 5, // Liga MX — scheduled fixtures can be missing from incremental feeds
 };
 const RECENT_RESULT_RECHECK_DAYS = 2;
 const RECENT_ROUNDS_RECHECK_COUNT = 3;
@@ -514,28 +515,33 @@ async function fetchSeasonEvents(
           ? Math.max(configuredDailySupplementDays, 40)
           : configuredDailySupplementDays;
   if (apiKey() === '123' && dailySupplementDays !== undefined) {
-    const firstDay = new Date(now);
-    firstDay.setUTCHours(0, 0, 0, 0);
-    firstDay.setUTCDate(firstDay.getUTCDate() - dailySupplementDays);
-    const lastDay = new Date(firstDay);
-    lastDay.setUTCDate(lastDay.getUTCDate() + dailySupplementDays + 7);
+    const recentSupplementDays = Math.max(
+      0,
+      Math.min(dailySupplementDays, MAX_DAILY_SUPPLEMENT_DAYS),
+    );
+    if (recentSupplementDays > 0) {
+      const startDay = new Date(now);
+      startDay.setUTCHours(0, 0, 0, 0);
+      const endDay = new Date(startDay);
+      endDay.setUTCDate(endDay.getUTCDate() - (recentSupplementDays - 1));
 
-    // Fetch newest dates first so a rate-limited refresh still has the best
-    // chance of capturing recently completed knockout fixtures. Once the
-    // provider rejects a request, stop this date loop rather than issuing
-    // guaranteed 429 requests for every remaining day.
-    for (const day = new Date(lastDay); day >= firstDay; day.setUTCDate(day.getUTCDate() - 1)) {
-      await new Promise((r) => setTimeout(r, 1200));
-      const date = day.toISOString().slice(0, 10);
-      const result = await getEvents(
-        `${base()}/eventsday.php?d=${date}&l=${tsdbLeagueId}`,
-      );
-      add(result.events);
-      if (result.limited) {
-        console.warn(
-          `[thesportsdb] stopping daily supplementation for ${tsdbLeagueId} after rate limiting`,
+      // Only look back five days, inclusive of today. The free key budget is
+      // too small for wider daily scans and the recent result endpoints already
+      // cover the rest of the current window.
+      for (const day = new Date(startDay); day >= endDay; day.setUTCDate(day.getUTCDate() - 1)) {
+
+        await new Promise((r) => setTimeout(r, 1200));
+        const date = day.toISOString().slice(0, 10);
+        const result = await getEvents(
+          `${base()}/eventsday.php?d=${date}&l=${tsdbLeagueId}`,
         );
-        break;
+        add(result.events);
+        if (result.limited) {
+          console.warn(
+            `[thesportsdb] stopping daily supplementation for ${tsdbLeagueId} after rate limiting`,
+          );
+          break;
+        }
       }
     }
   }
