@@ -815,8 +815,10 @@ async function fetchSeasonEvents(
       // confirmed empty. Do not request the next round after the provider
       // rejects this one; the league will resume from the cache next refresh.
       consecutiveLimited++;
+      await persistProgress();
       break;
     }
+
     consecutiveLimited = 0;
     if (!events || events.length === 0) {
       consecutiveEmpty++;
