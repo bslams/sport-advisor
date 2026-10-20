@@ -47,6 +47,49 @@ export const LEAGUES: LeagueConfig[] = [
 
 export const LEAGUE_IDS = LEAGUES.map((l) => l.id);
 
+function normalizeLeagueToken(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+export function filterLeagueIds(
+  ids: readonly number[],
+  skipValue?: string,
+): number[] {
+  const skip = parseSkippedLeagueIds(skipValue);
+  return ids.filter((id) => !skip.has(id));
+}
+
+export function parseSkippedLeagueIds(
+  value?: string,
+): Set<number> {
+  const skipped = new Set<number>();
+  const raw = value ?? process.env.SKIP_LEAGUES ?? process.env.SKIP_LEAGUE_IDS ?? '';
+  if (!raw.trim()) return skipped;
+
+  for (const part of raw.split(/[\n,;\s]+/)) {
+    const token = part.trim();
+    if (!token) continue;
+
+    const asId = Number(token);
+    if (Number.isInteger(asId) && asId > 0) {
+      skipped.add(asId);
+      continue;
+    }
+
+    const match = LEAGUES.find(
+      (league) =>
+        normalizeLeagueToken(league.name) === normalizeLeagueToken(token) ||
+        normalizeLeagueToken(league.country) === normalizeLeagueToken(token),
+    );
+    if (match) skipped.add(match.id);
+  }
+
+  return skipped;
+}
+
 export function leagueById(id: number): LeagueConfig | undefined {
   return LEAGUES.find((l) => l.id === id);
 }

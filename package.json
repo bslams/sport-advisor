@@ -13,6 +13,7 @@
     "refresh:league": "tsx api/_local/refreshLeagueOnce.ts",
     "refresh:uefa": "tsx api/_local/refreshUefa.ts",
     "refresh:all-leagues": "tsx api/_local/refreshAllLeagues.ts",
+    "redis:cleanup": "tsx api/_local/redisCleanup.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "tsc --noEmit",

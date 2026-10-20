@@ -177,8 +177,9 @@ export interface NormalizedMatch {
   awayHalfTimeGoals?: number | null;
   round?: string | number;
   updatedAt: string;
-  homeMetricHits?: Partial<Record<MetricKey, boolean | null>>;
-  awayMetricHits?: Partial<Record<MetricKey, boolean | null>>;
+  // Kept only for richer historical merge/debugging in-memory, but not needed
+  // for qualification stats. Persisted cache writes strip these large fields to
+  // keep Redis payloads compact and within fixed-plan limits.
 }
 
 /** A team row in the scan result (one per team-per-league). */

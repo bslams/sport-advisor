@@ -239,7 +239,7 @@ function sanitizeNormalizedMatchCache(cache: NormalizedMatchCache): NormalizedMa
       !(matchSourcesByLeague.get(match.leagueId)?.has(owner) ?? false)
     );
   });
-  return {
+  const compacted = {
     ...cache,
     matches: dedupeMatches(
       ownedMatches.filter((match) => match.source !== 'mock'),
@@ -249,10 +249,80 @@ function sanitizeNormalizedMatchCache(cache: NormalizedMatchCache): NormalizedMa
     ),
     payload: sanitizedPayload,
   };
+  return {
+    ...compacted,
+    matches: compacted.matches.map(compactNormalizedMatch),
+    upcoming: compacted.upcoming.map(compactNormalizedMatch),
+  };
+}
+
+function compactNormalizedMatch(match: NormalizedMatch): NormalizedMatch {
+  return {
+    key: match.key,
+    source: match.source,
+    providerMatchId: match.providerMatchId,
+    leagueId: match.leagueId,
+    season: match.season,
+    phase: match.phase,
+    status: match.status,
+    date: match.date,
+    homeTeamId: match.homeTeamId,
+    awayTeamId: match.awayTeamId,
+    homeTeam: match.homeTeam,
+    awayTeam: match.awayTeam,
+    homeGoals: match.homeGoals,
+    awayGoals: match.awayGoals,
+    homeHalfTimeGoals: match.homeHalfTimeGoals,
+    awayHalfTimeGoals: match.awayHalfTimeGoals,
+    round: match.round,
+    updatedAt: match.updatedAt,
+  };
+}
+
+function compactNormalizedCache(cache: NormalizedMatchCache): NormalizedMatchCache {
+  return {
+    ...cache,
+    matches: (cache.matches ?? []).map(compactNormalizedMatch),
+    upcoming: (cache.upcoming ?? []).map(compactNormalizedMatch),
+  };
+}
+
+function compactNormalizedMatchCacheForWrite(cache: NormalizedMatchCache): NormalizedMatchCache {
+  return {
+    ...cache,
+    matches: (cache.matches ?? []).map(compactNormalizedMatch),
+    upcoming: (cache.upcoming ?? []).map(compactNormalizedMatch),
+    payload: cache.payload
+      ? compactScanPayloadForRedis({
+          ...cache.payload,
+          matches: undefined,
+          upcomingMatches: undefined,
+        })
+      : undefined,
+  };
+}
+
+async function readRedisWithFallback<T>(
+  redis: Redis,
+  key: string,
+  fallback: () => Promise<T | null> | T | null,
+): Promise<T | null> {
+  try {
+    return await redis.get<T>(key);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes('Fixed plan limits') || message.includes('rate limit')) {
+      console.warn('[cache] Upstash fixed-plan limit hit while reading key:', key);
+      return fallback();
+    }
+    console.warn('[cache] redis read failed for key:', key, err);
+    return fallback();
+  }
 }
 
 async function redisHasCompatibleSchema(redis: Redis, key: string): Promise<boolean> {
-  const version = await redis.get<number | string>(key);
+  const version = await readRedisWithFallback<number | string | null>(redis, key, () => null);
+  if (version === null) return false;
   const expected =
     key === MATCH_CACHE_VERSION_KEY
       ? MATCH_CACHE_SCHEMA_VERSION
@@ -273,16 +343,32 @@ export async function readNormalizedMatchCache(): Promise<NormalizedMatchCache |
       console.warn('[cache] ignoring stale normalized match cache schema');
       return null;
     }
-    const data = await redis.get<NormalizedMatchCache | string>(MATCH_CACHE_KEY);
+    const data = await readRedisWithFallback<NormalizedMatchCache | string>(
+      redis,
+      MATCH_CACHE_KEY,
+      () => null,
+    );
     if (!data) return null;
-    if (typeof data !== 'string') return sanitizeNormalizedMatchCache(data);
-    if (!data.startsWith(COMPRESSED_PAYLOAD_PREFIX)) return null;
-    const parsed = JSON.parse(
-      gunzipSync(Buffer.from(data.slice(COMPRESSED_PAYLOAD_PREFIX.length), 'base64')).toString(
-        'utf8',
-      ),
-    ) as NormalizedMatchCache;
-    return sanitizeNormalizedMatchCache(parsed);
+    const parsed = typeof data === 'string'
+      ? JSON.parse(
+          gunzipSync(Buffer.from(data.slice(COMPRESSED_PAYLOAD_PREFIX.length), 'base64')).toString(
+            'utf8',
+          ),
+        ) as NormalizedMatchCache
+      : data;
+    const sanitized = sanitizeNormalizedMatchCache(parsed);
+    const compacted = compactNormalizedMatchCacheForWrite(sanitized);
+    const originalSize = JSON.stringify(parsed).length;
+    const compactSize = JSON.stringify(compacted).length;
+    if (compactSize < originalSize || parsed.matches || parsed.upcomingMatches || parsed.payload?.matches || parsed.payload?.upcomingMatches) {
+      await redis.set(MATCH_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${gzipSync(JSON.stringify(compacted)).toString('base64')}`, {
+        ex: LONG_TERM_CACHE_TTL_SECONDS,
+      });
+      await redis.set(MATCH_CACHE_VERSION_KEY, MATCH_CACHE_SCHEMA_VERSION, {
+        ex: LONG_TERM_CACHE_TTL_SECONDS,
+      });
+    }
+    return sanitized;
   } catch (err) {
     console.error('[cache] normalized match redis read failed, using fallback', err);
     const cached = matchMemoryCache ?? readMatchFileCache();
@@ -293,6 +379,7 @@ export async function readNormalizedMatchCache(): Promise<NormalizedMatchCache |
 
 export async function writeNormalizedMatchCache(cache: NormalizedMatchCache): Promise<void> {
   const sanitized = sanitizeNormalizedMatchCache(cache);
+  const compacted = compactNormalizedMatchCacheForWrite(sanitized);
   matchMemoryCache = sanitized;
   const redis = getRedis();
   if (!redis) {
@@ -300,7 +387,7 @@ export async function writeNormalizedMatchCache(cache: NormalizedMatchCache): Pr
     return;
   }
   try {
-    const compressed = gzipSync(JSON.stringify(sanitized)).toString('base64');
+    const compressed = gzipSync(JSON.stringify(compacted)).toString('base64');
     await redis.set(MATCH_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
       ex: LONG_TERM_CACHE_TTL_SECONDS,
     });
@@ -395,8 +482,6 @@ function matchQualityScore(match: NormalizedMatch): number {
   score += match.status === 'finished' ? 25 : 0;
   score += match.homeGoals !== null && match.homeGoals !== undefined ? 10 : 0;
   score += match.awayGoals !== null && match.awayGoals !== undefined ? 10 : 0;
-  score += Object.keys(match.homeMetricHits ?? {}).length * 3;
-  score += Object.keys(match.awayMetricHits ?? {}).length * 3;
   return score;
 }
 
@@ -1186,7 +1271,21 @@ export async function readPayload(): Promise<ScanPayload | null> {
     }
     const data = await redis.get<ScanPayload | string>(CACHE_KEY);
     const decoded = decodeRedisPayload(data);
-    return decoded ? sanitizeScanPayload(decoded) : null;
+    if (!decoded) return null;
+    const sanitized = sanitizeScanPayload(decoded);
+    const compacted = compactScanPayloadForRedis(sanitized);
+    const originalSize = JSON.stringify(decoded).length;
+    const compactSize = JSON.stringify(compacted).length;
+    if (compactSize < originalSize || decoded.matches || decoded.upcomingMatches) {
+      const compressed = gzipSync(JSON.stringify(compacted)).toString('base64');
+      await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
+        ex: 60 * 60 * 24 * 3,
+      });
+      await redis.set(CACHE_VERSION_KEY, CACHE_SCHEMA_VERSION, {
+        ex: 60 * 60 * 24 * 3,
+      });
+    }
+    return sanitized;
   } catch (err) {
     console.error('[cache] read failed, using file/memory fallback', err);
     const cached = memoryCache ?? readFileCache();
@@ -1196,6 +1295,7 @@ export async function readPayload(): Promise<ScanPayload | null> {
 
 export async function writePayload(payload: ScanPayload): Promise<void> {
   const sanitized = sanitizeScanPayload(payload);
+  const compacted = compactScanPayloadForRedis(sanitized);
   memoryCache = sanitized;
   const redis = getRedis();
   if (!redis) {
@@ -1204,7 +1304,7 @@ export async function writePayload(payload: ScanPayload): Promise<void> {
   }
   try {
     // Keep for 3 days; the daily cron refreshes it every morning.
-    const compressed = gzipSync(JSON.stringify(sanitized)).toString('base64');
+    const compressed = gzipSync(JSON.stringify(compacted)).toString('base64');
     await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
       ex: 60 * 60 * 24 * 3,
     });
@@ -1250,9 +1350,63 @@ export async function resetPayloadRefreshStatus(
     writeFileCache(resetPayload);
     return resetPayload;
   }
-  const compressed = gzipSync(JSON.stringify(resetPayload)).toString('base64');
+  const compacted = compactScanPayloadForRedis(sanitizeScanPayload(resetPayload));
+  const compressed = gzipSync(JSON.stringify(compacted)).toString('base64');
   await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
     ex: 60 * 60 * 24 * 3,
   });
   return resetPayload;
+}
+
+function compactScanPayloadForRedis(payload: ScanPayload): ScanPayload {
+  const { matches: _matches, upcomingMatches: _upcomingMatches, ...rest } = payload;
+  return rest;
+}
+
+
+async function compactRedisPayloadIfNeeded<T>(
+  redis: Redis,
+  key: string,
+  value: T,
+  compact: (input: T) => T,
+): Promise<T> {
+  const compacted = compact(value);
+  const original = JSON.stringify(value);
+  const normalized = JSON.stringify(compacted);
+  if (normalized.length >= original.length) return value;
+  const compressed = gzipSync(normalized).toString('base64');
+  await redis.set(key, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
+    ex: LONG_TERM_CACHE_TTL_SECONDS,
+  });
+  return compacted;
+}
+
+async function compactRedisScanPayloadIfNeeded(
+  redis: Redis,
+  payload: ScanPayload,
+): Promise<ScanPayload> {
+  const compacted = compactScanPayloadForRedis(payload);
+  const original = JSON.stringify(payload);
+  const normalized = JSON.stringify(compacted);
+  if (normalized.length >= original.length) return payload;
+  const compressed = gzipSync(normalized).toString('base64');
+  await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
+    ex: 60 * 60 * 24 * 3,
+  });
+  return compacted;
+}
+
+async function compactRedisMatchCacheIfNeeded(
+  redis: Redis,
+  cache: NormalizedMatchCache,
+): Promise<NormalizedMatchCache> {
+  const compacted = compactNormalizedMatchCacheForWrite(cache);
+  const original = JSON.stringify(cache);
+  const normalized = JSON.stringify(compacted);
+  if (normalized.length >= original.length) return cache;
+  const compressed = gzipSync(normalized).toString('base64');
+  await redis.set(MATCH_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
+    ex: LONG_TERM_CACHE_TTL_SECONDS,
+  });
+  return compacted;
 }

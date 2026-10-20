@@ -22,8 +22,10 @@ import {
 import { ProviderRateLimitError } from './rateLimit.js';
 import {
   currentSeason,
+  filterLeagueIds,
   leagueById,
   LEAGUE_IDS,
+  parseSkippedLeagueIds,
 } from '../../shared/leagues.js';
 import type { DataSource, ScanPayload, TeamStatRow } from '../../shared/types.js';
 
@@ -206,9 +208,17 @@ function mergePayloads(
 async function buildLive(
   now: Date,
   cachedPreviousLeagues: Partial<Record<DataSource, Set<number>>>,
-  targetLeagueIds: readonly number[] = LEAGUE_IDS,
+  leagueIds?: readonly number[],
 ): Promise<ScanPayload> {
   let primary: ScanPayload | null = null;
+
+  const skipped = parseSkippedLeagueIds();
+  const targetLeagueIds = filterLeagueIds(leagueIds ?? LEAGUE_IDS);
+  if (skipped.size > 0) {
+    console.info(
+      `[data] skipping configured leagues: ${[...skipped].map((id) => leagueById(id)?.name ?? id).join(', ')}`,
+    );
+  }
 
   if (process.env.API_FOOTBALL_KEY) {
     try {
