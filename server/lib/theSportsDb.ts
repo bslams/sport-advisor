@@ -689,6 +689,50 @@ async function fetchSeasonEvents(
   let lastRoundFetched = roundIndex > 0 ? roundValues[roundIndex - 1] : 0;
   let consecutiveEmpty = 0;
   let consecutiveLimited = 0;
+  let h2hSeasonStr = h2hCacheMatchesSeason ? cachedH2hSeasonStr : undefined;
+  let h2hLastRoundFetched = h2hCacheMatchesSeason
+    ? cached?.h2hLastRoundFetched ?? 0
+    : 0;
+  let h2hComplete = h2hCacheMatchesSeason && cached?.h2hComplete === true;
+  let h2hRateLimited = false;
+  const persistProgress = async () => {
+    const canonicalEvents = canonicalizeTeamIds([
+      ...byId.values(),
+      ...h2hById.values(),
+    ]);
+    const currentEventIds = new Set(byId.keys());
+    const h2hEventIds = new Set(h2hById.keys());
+    const seasonStart = latestCompetitionStart(
+      tsdbLeagueId,
+      [...byId.values()],
+      now,
+    );
+    const detectedSeasonKey =
+      tsdbLeagueId === '4406' && seasonStart
+        ? `${season}:${seasonStart.slice(0, 10)}`
+        : `${season}`;
+    const currentEvents = canonicalEvents.filter(
+      (event) =>
+        currentEventIds.has(event.idEvent) &&
+        (seasonStart === null || eventIso(event) >= seasonStart),
+    );
+    const h2hEvents = canonicalEvents.filter((event) =>
+      h2hEventIds.has(event.idEvent),
+    );
+    await writeTsdbLeagueEvents(tsdbLeagueId, {
+      seasonStr,
+      seasonKey: detectedSeasonKey,
+      lastRoundFetched: Math.max(
+        lastRoundFetched,
+        cacheMatchesSeason ? cached!.lastRoundFetched : 0,
+      ),
+      events: currentEvents,
+      h2hSeasonStr,
+      h2hLastRoundFetched,
+      h2hComplete,
+      h2hEvents,
+    });
+  };
   // Circuit breaker: if the key stays rate-limited for several rounds in a
   // row (even after each request's own retry/backoff), the key is clearly
   // exhausted for now — stop burning minutes hammering it for this league
@@ -781,8 +825,9 @@ async function fetchSeasonEvents(
     consecutiveEmpty = 0;
     lastRoundFetched = round;
     add(events);
-
+    await persistProgress();
   }
+
   // eventsnextleague.php may return only one fixture from an upcoming
   // matchday. Recheck that matchday separately so the other fixtures (for
   // example Fredrikstad–Bodø/Glimt alongside Aalesund–Start) are not missed.
@@ -824,16 +869,6 @@ async function fetchSeasonEvents(
     const iso = eventIso(event);
     return iso >= now.toISOString() && iso <= h2hWindowEnd.toISOString();
   });
-
-  let h2hSeasonStr = h2hCacheMatchesSeason
-    ? cachedH2hSeasonStr
-    : undefined;
-  let h2hLastRoundFetched = h2hCacheMatchesSeason
-    ? cached?.h2hLastRoundFetched ?? 0
-    : 0;
-  let h2hComplete =
-    h2hCacheMatchesSeason && cached?.h2hComplete === true;
-  let h2hRateLimited = false;
 
   if (hasUpcomingFixture && !h2hComplete && !skipPreviousSeason) {
     if (!h2hSeasonStr) {
@@ -942,7 +977,10 @@ async function fetchSeasonEvents(
   await writeTsdbLeagueEvents(tsdbLeagueId, {
     seasonStr,
     seasonKey: detectedSeasonKey,
-    lastRoundFetched: Math.max(lastRoundFetched, cacheMatchesSeason ? cached!.lastRoundFetched : 0),
+    lastRoundFetched: Math.max(
+      lastRoundFetched,
+      cacheMatchesSeason ? cached!.lastRoundFetched : 0,
+    ),
     events: currentEvents,
     h2hSeasonStr,
     h2hLastRoundFetched,
