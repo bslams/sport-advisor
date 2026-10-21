@@ -741,7 +741,14 @@ async function fetchSeasonEvents(
     'THESPORTSDB_ROUND_REQUESTS_PER_LEAGUE',
     DEFAULT_ROUND_REQUESTS_PER_LEAGUE,
   );
-  const roundRunStopIndex = Math.min(roundStopIndex, roundIndex + roundRunLimit);
+  const hasRealGapToBackfill =
+    latestCompletedRound > 0 &&
+    nextKnownRound !== undefined &&
+    latestCompletedRound + 1 <= nextKnownRound &&
+    upcomingRoundIndex >= 0;
+  const roundRunStopIndex = hasRealGapToBackfill
+    ? Math.min(roundValues.length, upcomingRoundIndex + 1)
+    : Math.min(roundStopIndex, roundIndex + roundRunLimit);
 
   const MAX_CONSECUTIVE_LIMITED = 3;
   const hasStartedMainRound = [...byId.values()].some((event) => {
