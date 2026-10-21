@@ -686,16 +686,8 @@ async function fetchSeasonEvents(
   const resumeFromPersistedRound = Math.max(
     persistedLastRound,
     latestCachedHistoryRound,
+    lastRoundFetched,
   );
-  const resumeFromPersistedIndex =
-    resumeFromPersistedRound > 0
-      ? Math.max(
-          0,
-          roundValues.findIndex(
-            (round) => round >= resumeFromPersistedRound + 1,
-          ),
-        )
-      : 0;
   const recheckBeforeRound =
     latestCachedHistoryRound > 0
       ? latestCachedHistoryRound - RECENT_ROUNDS_RECHECK_COUNT + 1
@@ -710,25 +702,20 @@ async function fetchSeasonEvents(
   let roundIndex =
     earliestMissingRoundIndex >= 0 ? earliestMissingRoundIndex : roundValues.length;
   if (resumeFromPersistedRound > 0) {
-    // The cache stores round numbers (e.g. 11), while roundIndex is an array
-    // index into roundValues (e.g. 11 means round 12). Keep both in the same
-    // units before comparing them, or an older round can be re-fetched.
-    const earliestPersistedGapIndex =
-      roundValues.findIndex(
-        (round) => round > resumeFromPersistedRound && !cachedHistoryRoundSet.has(round),
-      );
-    if (earliestPersistedGapIndex >= 0) {
-      roundIndex = Math.min(roundIndex, earliestPersistedGapIndex);
+    const resumeIndex = roundValues.findIndex(
+      (round) => round > resumeFromPersistedRound,
+    );
+    if (resumeIndex >= 0) {
+      roundIndex = Math.min(roundIndex, resumeIndex);
     } else {
-      roundIndex = Math.max(roundIndex, resumeFromPersistedIndex);
+      roundIndex = Math.max(roundIndex, roundValues.length);
     }
   }
   if (tsdbLeagueId === '4406') roundIndex = 0;
 
   if (resumeFromPersistedRound > 0) {
     const nextResumeRound =
-      roundValues[Math.max(roundIndex, resumeFromPersistedIndex)] ??
-      roundValues[roundValues.length - 1];
+      roundValues[roundIndex] ?? roundValues[roundValues.length - 1];
     console.info(
       `[thesportsdb] resume state ${tsdbLeagueId}: persisted round ${persistedLastRound}, history max ${latestCachedHistoryRound}, next fetch starts at ${nextResumeRound}`,
     );
