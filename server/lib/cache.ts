@@ -13,6 +13,7 @@ import {
   type DataSource,
 } from '../../shared/types.js';
 import { aggregateMetric, outcomeFor } from '../../shared/stats.js';
+import { leagueSeasonInfo } from '../../shared/leagues.js';
 
 const CACHE_KEY = 'sport-advisor:scan-payload';
 const CACHE_VERSION_KEY = 'sport-advisor:cache-version';
@@ -1187,6 +1188,33 @@ export function mergeNormalizedMatchCache(
     }
     const old = mergedMatches.get(item.key);
     mergedMatches.set(item.key, old ? mergeMatch(old, item) : item);
+  }
+  // Older builds could label TheSportsDB matches with the current season
+  // number although they were played before the league's current season
+  // started (e.g. J1's Feb–Jun 2026 special season vs. the 2026-27 season).
+  // Those leaked into team match logs, inflating "played" and polluting form
+  // and H2H. Relabel them as previous-season history.
+  for (const [key, item] of [...mergedMatches.entries()]) {
+    if (item.source !== 'thesportsdb' || item.season !== payload.season) continue;
+    const { startIso } = leagueSeasonInfo(item.leagueId, now, payload.season);
+    if (item.date >= startIso) continue;
+    const relabeled: NormalizedMatch = {
+      ...item,
+      season: payload.season - 1,
+      key: matchKey(
+        item.source,
+        item.leagueId,
+        payload.season - 1,
+        item.providerMatchId,
+        item.phase,
+      ),
+    };
+    mergedMatches.delete(key);
+    const existingPrevious = mergedMatches.get(relabeled.key);
+    mergedMatches.set(
+      relabeled.key,
+      existingPrevious ? mergeMatch(existingPrevious, relabeled) : relabeled,
+    );
   }
   const cutoff = now.getTime() + 7 * 24 * 60 * 60 * 1000;
   const matches = [...mergedMatches.values()].filter(

@@ -283,3 +283,88 @@ export function currentSeason(now: Date = new Date()): number {
   }
   return now.getUTCFullYear();
 }
+
+/**
+ * Leagues whose provider season is a single calendar year ("2026"). Every
+ * other league uses split-year seasons ("2026-2027").
+ */
+const CALENDAR_YEAR_LEAGUE_IDS = new Set([
+  253, // MLS
+  772, // Leagues Cup
+  292, // K League 1
+  169, // Chinese Super League
+  103, // Eliteserien
+  244, // Veikkausliiga
+  113, // Allsvenskan
+  71, // Brazil Série A
+  128, // Argentina Liga Profesional
+]);
+
+/**
+ * Leagues that switched from calendar-year to split-year seasons, keyed by the
+ * start year of their first split season. J1 played a Feb–Jun 2026 special
+ * half-season ("2026") and moved to an autumn–spring calendar from 2026-27.
+ */
+const SPLIT_SEASON_SINCE: Record<number, number> = {
+  98: 2026, // J1 League
+};
+
+/** Split-year seasons roll over on 1 July (0-based month index). */
+const SPLIT_SEASON_START_MONTH = 6;
+
+export interface LeagueSeasonInfo {
+  /** Start year of the provider season (e.g. 2026 for "2026-2027"). */
+  startYear: number;
+  /** Canonical provider season string for the current season. */
+  key: string;
+  /** Provider season strings that belong to the current season. */
+  current: string[];
+  /** Provider season strings for the season before the current one. */
+  previous: string[];
+  /** Earliest kickoff that can belong to the current season. */
+  startIso: string;
+}
+
+function isSplitSeasonLeague(leagueId: number, startYear: number): boolean {
+  const since = SPLIT_SEASON_SINCE[leagueId];
+  if (since !== undefined) return startYear >= since;
+  return !CALENDAR_YEAR_LEAGUE_IDS.has(leagueId);
+}
+
+/** Resolves a league's current/previous provider season labels and start. */
+export function leagueSeasonInfo(
+  leagueId: number,
+  now: Date = new Date(),
+  season: number = currentSeason(now),
+): LeagueSeasonInfo {
+  const envSeason =
+    typeof process !== 'undefined' ? process.env?.SEASON?.trim() : undefined;
+  const explicitSeason = /^\d{4}$/.test(envSeason ?? '');
+  const splitStartYear =
+    explicitSeason || now.getUTCMonth() >= SPLIT_SEASON_START_MONTH
+      ? season
+      : season - 1;
+
+  if (isSplitSeasonLeague(leagueId, splitStartYear)) {
+    const y = splitStartYear;
+    const key = `${y}-${y + 1}`;
+    const previous = isSplitSeasonLeague(leagueId, y - 1)
+      ? [`${y - 1}-${y}`]
+      : [`${y}`, `${y - 1}`];
+    return {
+      startYear: y,
+      key,
+      current: [key],
+      previous,
+      startIso: new Date(Date.UTC(y, SPLIT_SEASON_START_MONTH, 1)).toISOString(),
+    };
+  }
+
+  return {
+    startYear: season,
+    key: `${season}`,
+    current: [`${season}`],
+    previous: [`${season - 1}`],
+    startIso: new Date(Date.UTC(season, 0, 1)).toISOString(),
+  };
+}
