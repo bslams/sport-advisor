@@ -695,21 +695,34 @@ async function fetchSeasonEvents(
     .map((event) => Number(event.intRound))
     .filter((round) => Number.isInteger(round) && round > 0);
   const nextKnownRound = upcomingRounds.length > 0 ? Math.min(...upcomingRounds) : undefined;
-  const roundStopIndex =
-    nextKnownRound !== undefined
-      ? (() => {
-          const upcomingIndex = roundValues.findIndex(
-            (round) => round >= nextKnownRound,
-          );
-          return upcomingIndex >= 0
-            ? Math.max(roundIndex, upcomingIndex)
-            : roundValues.length;
-        })()
-      : roundValues.length;
+  const latestCompletedRound = Math.max(
+    latestCachedHistoryRound,
+    persistedLastRound,
+    ...[...byId.values()]
+      .filter(isFinished)
+      .map((event) => Number(event.intRound))
+      .filter((round) => Number.isInteger(round) && round > 0 && round <= MAX_ROUNDS),
+  );
   const upcomingRoundIndex =
     nextKnownRound !== undefined
       ? roundValues.findIndex((round) => round >= nextKnownRound)
       : -1;
+  const roundStopIndex =
+    nextKnownRound !== undefined && upcomingRoundIndex >= 0
+      ? upcomingRoundIndex + 1
+      : roundValues.length;
+
+  if (latestCompletedRound > 0 && nextKnownRound !== undefined && upcomingRoundIndex >= 0) {
+    const startIndex = roundValues.findIndex(
+      (round) => round >= latestCompletedRound + 1,
+    );
+    if (startIndex >= 0) {
+      roundIndex = Math.max(roundIndex, startIndex);
+      console.info(
+        `[thesportsdb] backfill anchor ${tsdbLeagueId}: latest completed round ${latestCompletedRound}; next known round ${nextKnownRound}; fetching ${roundValues.slice(startIndex, roundStopIndex).join(', ')}`,
+      );
+    }
+  }
 
   if (
     cacheMatchesSeason &&
@@ -731,11 +744,12 @@ async function fetchSeasonEvents(
   const roundRunStopIndex = Math.min(roundStopIndex, roundIndex + roundRunLimit);
 
   const MAX_CONSECUTIVE_LIMITED = 3;
+  const hasStartedMainRound = [...byId.values()].some((event) => {
+    const round = Number(event.intRound);
+    return Number.isInteger(round) && round >= 1 && round <= MAX_ROUNDS;
+  });
+
   if (isUefaRoundLeague) {
-    const hasStartedMainRound = [...byId.values()].some((event) => {
-      const round = Number(event.intRound);
-      return Number.isInteger(round) && round >= 1 && round <= MAX_ROUNDS;
-    });
     if (hasStartedMainRound) {
       console.info(
         `[thesportsdb] skipping qualification round 400 for ${tsdbLeagueId}; main rounds already started`,
@@ -855,7 +869,11 @@ async function fetchSeasonEvents(
     return iso >= now.toISOString() && iso <= h2hWindowEnd.toISOString();
   });
 
-  if (hasUpcomingFixture && !h2hComplete && !skipPreviousSeason) {
+  if (hasStartedMainRound) {
+    console.info(
+      `[thesportsdb] skipping previous-season H2H lookup for ${tsdbLeagueId}; main rounds already started`,
+    );
+  } else if (hasUpcomingFixture && !h2hComplete && !skipPreviousSeason) {
     if (!h2hSeasonStr) {
       for (const previousSeason of previousSeasonCandidates) {
         const result = await getEvents(
