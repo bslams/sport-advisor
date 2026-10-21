@@ -448,7 +448,7 @@ async function fetchSeasonEvents(
   }
 
   const calendarYearLeagueIds = new Set([
-    253, 292, 296, 188, 169, 307, 203, 94, 207, 103, 244, 113,
+    253, 292, 296, 188, 98, 169, 307, 203, 94, 207, 103, 244, 113,
   ]);
   const seasonStartIsoForLeague = (leagueId: number): string => {
     const seasonStart = calendarYearLeagueIds.has(leagueId)
@@ -1447,7 +1447,7 @@ export async function buildPayloadFromTheSportsDb(
   const toIso = toDate.toISOString();
 
   const calendarYearLeagueIds = new Set([
-    253, 292, 296, 188, 169, 307, 203, 94, 207, 103, 244, 113,
+    253, 292, 296, 188, 98, 169, 307, 203, 94, 207, 103, 244, 113,
   ]);
   const seasonStartIsoForLeague = (leagueId: number): string => {
     const seasonStart = calendarYearLeagueIds.has(leagueId)
