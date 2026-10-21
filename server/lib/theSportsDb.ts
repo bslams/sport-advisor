@@ -49,6 +49,17 @@ function configuredPositiveInt(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
+function looksLikeCloudflareChallenge(html: string): boolean {
+  const text = html.replace(/\s+/g, ' ').toLowerCase();
+  return (
+    text.includes('access denied') ||
+    text.includes('cloudflare') ||
+    text.includes('cf-wrapper') ||
+    text.includes('checking your browser') ||
+    text.includes('please wait') && text.includes('security check')
+  );
+}
+
 export async function providerRequest(
   url: string,
   init?: RequestInit,
@@ -70,6 +81,18 @@ export async function providerRequest(
   providerRequestCount += 1;
   try {
     const response = await fetchWithRateLimit(url, init);
+    const contentType = response.headers.get('content-type') ?? '';
+    const isHtml = contentType.includes('text/html') || contentType.includes('application/xhtml+xml');
+    const textPreview = isHtml || contentType === '' ? await response.clone().text() : '';
+    if (textPreview && looksLikeCloudflareChallenge(textPreview)) {
+      console.warn(
+        `[thesportsdb] Cloudflare access challenge detected for ${url}; treating as blocked response`,
+      );
+      return new Response(null, {
+        status: 403,
+        statusText: 'Cloudflare access challenge',
+      });
+    }
     console.info(
       `[thesportsdb] request ${response.status} ${url} (${Date.now() - startedAt}ms)`,
     );
