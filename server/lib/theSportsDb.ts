@@ -447,6 +447,16 @@ async function fetchSeasonEvents(
     );
   }
 
+  const calendarYearLeagueIds = new Set([
+    253, 292, 296, 188, 169, 307, 203, 94, 207, 103, 244, 113,
+  ]);
+  const seasonStartIsoForLeague = (leagueId: number): string => {
+    const seasonStart = calendarYearLeagueIds.has(leagueId)
+      ? new Date(Date.UTC(season, 0, 1))
+      : new Date(Date.UTC(season - 1, 7, 1));
+    return seasonStart.toISOString();
+  };
+
   const previousSeasonCandidates = tsdbPreviousSeasons(season);
   const cachedH2hSeasonStr = cached?.h2hSeasonStr;
   const h2hCacheMatchesSeason =
@@ -684,14 +694,23 @@ async function fetchSeasonEvents(
   const cachedHistoryRoundSet = new Set(
     cachedHistoryRounds.filter((round) => round < recheckBeforeRound),
   );
-  const firstMissingRoundIndex = roundValues.findIndex(
+  const earliestMissingRoundIndex = roundValues.findIndex(
     (round) => !cachedHistoryRoundSet.has(round),
   );
 
   let roundIndex =
-    firstMissingRoundIndex >= 0 ? firstMissingRoundIndex : roundValues.length;
+    earliestMissingRoundIndex >= 0 ? earliestMissingRoundIndex : roundValues.length;
   if (resumeFromPersistedRound > 0) {
-    roundIndex = Math.max(roundIndex, resumeFromPersistedRound + 1);
+    // If the cache only contains round 1 and the live feed already knows round
+    // 11 is upcoming, we must fetch 2..10 before moving on to 11. A stale
+    // resume marker must never jump past a real missing gap in the history.
+    const earliestPersistedGap =
+      roundValues.findIndex((round) => round > resumeFromPersistedRound && !cachedHistoryRoundSet.has(round));
+    if (earliestPersistedGap >= 0) {
+      roundIndex = Math.min(roundIndex, earliestPersistedGap);
+    } else {
+      roundIndex = Math.max(roundIndex, resumeFromPersistedRound + 1);
+    }
   }
   if (tsdbLeagueId === '4406') roundIndex = 0;
 
@@ -700,17 +719,6 @@ async function fetchSeasonEvents(
       `[thesportsdb] resume state ${tsdbLeagueId}: persisted round ${persistedLastRound}, history max ${latestCachedHistoryRound}, next fetch starts at ${Math.max(roundIndex, resumeFromPersistedRound + 1)}`,
     );
   }
-
-  // Persist immediately after each successful round so the next `npm run
-  // fetch:latest` resumes from the newest saved round instead of restarting from
-  // the earliest stale round in the provider cache.
-  const persistRoundProgress = async (round: number, events: TsdbEvent[]) => {
-    lastRoundFetched = Math.max(lastRoundFetched, round);
-    await addAndPersist(events);
-    console.info(
-      `[thesportsdb] persisted round ${round} for ${tsdbLeagueId}; next refresh resumes at ${Math.max(round + 1, roundIndex)}`,
-    );
-  };
 
   const upcomingRounds = [...byId.values()]
     .filter((event) => !isFinished(event) && event.intRound !== null)
@@ -743,24 +751,11 @@ async function fetchSeasonEvents(
       (round) => round >= latestCompletedRound + 1,
     );
     if (startIndex >= 0) {
-      roundIndex = Math.max(roundIndex, startIndex);
+      roundIndex = Math.min(roundIndex, startIndex);
       console.info(
         `[thesportsdb] backfill anchor ${tsdbLeagueId}: latest completed round ${latestCompletedRound}; next known round ${nextKnownRound}; fetching ${roundValues.slice(startIndex, roundStopIndex).join(', ')}`,
       );
     }
-  }
-
-  if (
-    cacheMatchesSeason &&
-    nextKnownRound !== undefined &&
-    roundStopIndex > roundIndex
-  ) {
-    console.info(
-      `[thesportsdb] round gap ${tsdbLeagueId}: ` +
-        `cached history ${roundValues[roundIndex - 1] ?? 'none'} → ` +
-        `upcoming ${nextKnownRound}; fetching ` +
-        `${roundValues.slice(roundIndex, roundStopIndex).join(', ')}`,
-    );
   }
 
   const roundRunLimit = configuredPositiveInt(
@@ -863,7 +858,11 @@ async function fetchSeasonEvents(
       continue;
     }
     consecutiveEmpty = 0;
-    await persistRoundProgress(round, events);
+    // Advance the resume cursor only after a round is successfully persisted.
+    // This prevents the next refresh from re-fetching older rounds like 2/3
+    // after a partial run has already landed 2 and 3 successfully.
+    lastRoundFetched = Math.max(lastRoundFetched, round);
+    await persistProgress();
   }
 
   if (
@@ -899,7 +898,7 @@ async function fetchSeasonEvents(
   const hasUpcomingFixture = [...byId.values()].some((event) => {
     if (isFinished(event)) return false;
     const iso = eventIso(event);
-    return iso >= now.toISOString() && iso <= h2hWindowEnd.toISOString();
+    return iso >= nowIso && iso <= h2hWindowEnd.toISOString();
   });
 
   if (hasStartedMainRound) {
@@ -1307,7 +1306,7 @@ function mergeTsdbEvents(
     strSeason: incoming.strSeason ?? existing.strSeason,
     intRound: incoming.intRound ?? existing.intRound,
     idHomeTeam: existing.idHomeTeam || incoming.idHomeTeam,
-    idAwayTeam: existing.idAwayTeam || incoming.idAwayTeam,
+    idAwayTeam: existing.idAwayTeam || incoming.idHomeTeam,
     strHomeTeam: existing.strHomeTeam || incoming.strHomeTeam,
     strAwayTeam: existing.strAwayTeam || incoming.strAwayTeam,
     intHomeScore: incoming.intHomeScore ?? existing.intHomeScore,
@@ -1444,6 +1443,16 @@ export async function buildPayloadFromTheSportsDb(
   toDate.setDate(toDate.getDate() + 7);
   const toIso = toDate.toISOString();
 
+  const calendarYearLeagueIds = new Set([
+    253, 292, 296, 188, 169, 307, 203, 94, 207, 103, 244, 113,
+  ]);
+  const seasonStartIsoForLeague = (leagueId: number): string => {
+    const seasonStart = calendarYearLeagueIds.has(leagueId)
+      ? new Date(Date.UTC(season, 0, 1))
+      : new Date(Date.UTC(season - 1, 7, 1));
+    return seasonStart.toISOString();
+  };
+
   const rows: TeamStatRow[] = [];
   const matches: NormalizedMatch[] = [];
   const upcomingMatches: NormalizedMatch[] = [];
@@ -1526,8 +1535,11 @@ export async function buildPayloadFromTheSportsDb(
     // started (1-2 finished matches) can look like it has many more played
     // matches than it actually does this season.
     const currentSeasonStrs = new Set(tsdbSeasons(season));
-    const isCurrentSeasonEvent = (ev: TsdbEvent): boolean =>
-      !ev.strSeason || currentSeasonStrs.has(ev.strSeason);
+    const currentSeasonStartIso = seasonStartIsoForLeague(leagueId);
+    const isCurrentSeasonEvent = (ev: TsdbEvent): boolean => {
+      if (ev.strSeason) return currentSeasonStrs.has(ev.strSeason);
+      return eventIso(ev) >= currentSeasonStartIso;
+    };
 
     /** Parses TheSportsDB's "2026-2027"/"2026" strSeason into a start-year
      * number for head-to-head display; falls back to the current season. */
