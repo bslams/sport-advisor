@@ -688,34 +688,36 @@ async function fetchSeasonEvents(
     latestCachedHistoryRound,
     lastRoundFetched,
   );
-  const recheckBeforeRound =
-    latestCachedHistoryRound > 0
-      ? latestCachedHistoryRound - RECENT_ROUNDS_RECHECK_COUNT + 1
-      : 0;
-  const cachedHistoryRoundSet = new Set(
-    cachedHistoryRounds.filter((round) => round < recheckBeforeRound),
+  const recentRecheckStartRound = Math.max(
+    1,
+    resumeFromPersistedRound - RECENT_ROUNDS_RECHECK_COUNT + 1,
   );
-  const earliestMissingRoundIndex = roundValues.findIndex(
-    (round) => !cachedHistoryRoundSet.has(round),
+  const cachedHistoryRoundSet = new Set(
+    cachedHistoryRounds.filter(
+      (round) =>
+        round >= recentRecheckStartRound && round <= resumeFromPersistedRound,
+    ),
+  );
+  const firstRecentGapRound = roundValues.findIndex(
+    (round) =>
+      round >= recentRecheckStartRound &&
+      round <= resumeFromPersistedRound &&
+      !cachedHistoryRoundSet.has(round),
+  );
+  const nextUncachedRoundIndex = roundValues.findIndex(
+    (round) => round > resumeFromPersistedRound && !cachedHistoryRoundSet.has(round),
   );
 
-  let roundIndex =
-    earliestMissingRoundIndex >= 0 ? earliestMissingRoundIndex : roundValues.length;
-  if (resumeFromPersistedRound > 0) {
-    const resumeIndex = roundValues.findIndex(
-      (round) => round > resumeFromPersistedRound,
-    );
-    if (resumeIndex >= 0) {
-      roundIndex = Math.min(roundIndex, resumeIndex);
-    } else {
-      roundIndex = Math.max(roundIndex, roundValues.length);
-    }
+  let roundIndex = roundValues.length;
+  if (firstRecentGapRound >= 0) {
+    roundIndex = firstRecentGapRound;
+  } else if (nextUncachedRoundIndex >= 0) {
+    roundIndex = nextUncachedRoundIndex;
   }
   if (tsdbLeagueId === '4406') roundIndex = 0;
 
   if (resumeFromPersistedRound > 0) {
-    const nextResumeRound =
-      roundValues[roundIndex] ?? roundValues[roundValues.length - 1];
+    const nextResumeRound = roundValues[roundIndex] ?? roundValues[roundValues.length - 1];
     console.info(
       `[thesportsdb] resume state ${tsdbLeagueId}: persisted round ${persistedLastRound}, history max ${latestCachedHistoryRound}, next fetch starts at ${nextResumeRound}`,
     );
