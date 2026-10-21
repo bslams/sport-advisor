@@ -603,8 +603,27 @@ function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
       .sort((a, b) => b.date.localeCompare(a.date));
     const matchLog = currentSeasonMatches(h2hMatchLog, payload.season);
     const form = formFromMatchLog(row.teamName, matchLog, payload.season);
+    const currentSeasonIds = new Set(matchLog.map((match) => match.fixtureId));
+    const season = METRIC_KEYS.reduce((acc, key) => {
+      const base = row.season?.[key];
+      const history = (base?.history ?? []).filter((item) => currentSeasonIds.has(item.fixtureId));
+      if (history.length > 0 || base?.history?.length === 0) {
+        acc[key] = aggregateMetric(history, base?.impliedPercent ?? null);
+      }
+      return acc;
+    }, {} as TeamStatRow['season']);
+    const lastN = METRIC_KEYS.reduce((acc, key) => {
+      const base = row.lastN?.[key];
+      const history = (base?.history ?? []).filter((item) => currentSeasonIds.has(item.fixtureId));
+      if (history.length > 0 || base?.history?.length === 0) {
+        acc[key] = aggregateMetric(history.slice(0, 10), base?.impliedPercent ?? null);
+      }
+      return acc;
+    }, {} as TeamStatRow['lastN']);
     return {
       ...row,
+      season,
+      lastN,
       matchLog,
       h2hMatchLog,
       seasonMatchesPlayed: matchLog.length,

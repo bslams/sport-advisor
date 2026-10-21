@@ -363,10 +363,13 @@ async function fetchSeasonEvents(
   let rateLimited = false;
   const byId = new Map<string, TsdbEvent>();
   const h2hById = new Map<string, TsdbEvent>();
+  const nowIso = now.toISOString();
   const upcomingWindowEnd = new Date(now);
   upcomingWindowEnd.setUTCDate(upcomingWindowEnd.getUTCDate() + 7);
-  const nowIso = now.toISOString();
   const upcomingWindowEndIso = upcomingWindowEnd.toISOString();
+  const backfillWindowEnd = new Date(now);
+  backfillWindowEnd.setUTCDate(backfillWindowEnd.getUTCDate() + 30);
+  const backfillWindowEndIso = backfillWindowEnd.toISOString();
 
   const addTo = (
     target: Map<string, TsdbEvent>,
@@ -690,7 +693,7 @@ async function fetchSeasonEvents(
     .filter((event) => !isFinished(event) && event.intRound !== null)
     .filter((event) => {
       const iso = eventIso(event);
-      return iso >= nowIso && iso <= upcomingWindowEndIso;
+      return iso >= nowIso && iso <= backfillWindowEndIso;
     })
     .map((event) => Number(event.intRound))
     .filter((round) => Number.isInteger(round) && round > 0);

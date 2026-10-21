@@ -1,5 +1,13 @@
 import './loadEnv';
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { Redis } from '@upstash/redis';
+
+const LOCAL_CACHE_FILES = [
+  join(process.cwd(), '.cache', 'sport-advisor-cache.json'),
+  join(process.cwd(), '.cache', 'sport-advisor-tsdb-events-cache.json'),
+  join(process.cwd(), '.cache', 'sport-advisor-normalized-match-cache.json'),
+];
 
 const REDIS_KEYS_TO_DELETE = new Set([
   'sport-advisor:scan-payload',
@@ -14,11 +22,19 @@ const REDIS_KEYS_TO_DELETE = new Set([
 const REDIS_PREFIXES_TO_DELETE = ['sport-advisor:'];
 
 async function main(): Promise<void> {
+  for (const file of LOCAL_CACHE_FILES) {
+    if (existsSync(file)) {
+      rmSync(file, { force: true });
+      console.log(`[redis:cleanup] deleted local cache ${file}`);
+    }
+  }
+
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
 
   if (!url || !token) {
-    throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be set.');
+    console.log('[redis:cleanup] no Redis credentials configured; local cache cleanup complete.');
+    return;
   }
 
   const redis = new Redis({ url, token });
