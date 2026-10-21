@@ -203,14 +203,94 @@ interface TsdbEvent {
   eventPagePath?: string;
 }
 
-/** Season strings TheSportsDB expects, e.g. "2026-2027" then "2026". */
-function tsdbSeasons(season: number): string[] {
-  return [`${season}-${season + 1}`, `${season}`];
+/**
+ * Leagues whose provider season is a single calendar year ("2026"). Every
+ * other league uses split-year seasons ("2026-2027").
+ */
+const CALENDAR_YEAR_LEAGUE_IDS = new Set([
+  253, // MLS
+  772, // Leagues Cup
+  292, // K League 1
+  169, // Chinese Super League
+  103, // Eliteserien
+  244, // Veikkausliiga
+  113, // Allsvenskan
+  71, // Brazil Série A
+  128, // Argentina Liga Profesional
+]);
+
+/**
+ * Leagues that switched from calendar-year to split-year seasons, keyed by the
+ * start year of their first split season. J1 played a Feb–Jun 2026 special
+ * half-season ("2026") and moved to an autumn–spring calendar from 2026-27.
+ */
+const SPLIT_SEASON_SINCE: Record<number, number> = {
+  98: 2026, // J1 League
+};
+
+/** Split-year seasons roll over on 1 July (0-based month index). */
+const SPLIT_SEASON_START_MONTH = 6;
+
+/** Bump to force a one-off round-by-round re-backfill of every league cache. */
+const TSDB_CACHE_SCHEMA = 'v2';
+
+export interface LeagueSeasonInfo {
+  /** Start year of the provider season (e.g. 2026 for "2026-2027"). */
+  startYear: number;
+  /** Canonical provider season string for the current season. */
+  key: string;
+  /** Provider season strings that belong to the current season. */
+  current: string[];
+  /** Provider season strings for the season before the current one. */
+  previous: string[];
+  /** Earliest kickoff that can belong to the current season. */
+  startIso: string;
 }
 
-/** Previous-season strings, in the same formats as the current season. */
-function tsdbPreviousSeasons(season: number): string[] {
-  return [`${season - 1}-${season}`, `${season - 1}`];
+function isSplitSeasonLeague(leagueId: number, startYear: number): boolean {
+  const since = SPLIT_SEASON_SINCE[leagueId];
+  if (since !== undefined) return startYear >= since;
+  return !CALENDAR_YEAR_LEAGUE_IDS.has(leagueId);
+}
+
+/** Resolves TheSportsDB's current/previous season labels for one league. */
+export function leagueSeasonInfo(
+  leagueId: number,
+  now: Date,
+  season: number = currentSeason(now),
+): LeagueSeasonInfo {
+  const explicitSeason = /^\d{4}$/.test(process.env.SEASON?.trim() ?? '');
+  const splitStartYear =
+    explicitSeason || now.getUTCMonth() >= SPLIT_SEASON_START_MONTH
+      ? season
+      : season - 1;
+
+  if (isSplitSeasonLeague(leagueId, splitStartYear)) {
+    const y = splitStartYear;
+    const key = `${y}-${y + 1}`;
+    const previous = isSplitSeasonLeague(leagueId, y - 1)
+      ? [`${y - 1}-${y}`]
+      : [`${y}`, `${y - 1}`];
+    return {
+      startYear: y,
+      key,
+      current: [key],
+      previous,
+      startIso: new Date(Date.UTC(y, SPLIT_SEASON_START_MONTH, 1)).toISOString(),
+    };
+  }
+
+  return {
+    startYear: season,
+    key: `${season}`,
+    current: [`${season}`],
+    previous: [`${season - 1}`],
+    startIso: new Date(Date.UTC(season, 0, 1)).toISOString(),
+  };
+}
+
+function isSeasonLabel(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^\d{4}(?:-\d{4})?$/.test(value.trim());
 }
 
 /**
@@ -259,10 +339,10 @@ interface TsdbTableRow {
 /** Fetches the provider's current league table, when that competition has one. */
 async function fetchLeagueTable(
   tsdbLeagueId: string,
-  season: number,
+  seasonStrs: string[],
   onRateLimited?: () => void,
 ): Promise<Map<string, number>> {
-  for (const seasonValue of tsdbSeasons(season)) {
+  for (const seasonValue of seasonStrs) {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const res = await providerRequest(
@@ -379,10 +459,10 @@ const UEFA_SCHEDULE_SLUGS: Record<string, string> = {
  */
 async function fetchSeasonEvents(
   tsdbLeagueId: string,
-  season: number,
+  seasonInfo: LeagueSeasonInfo,
   now: Date,
   skipPreviousSeason: boolean,
-): Promise<{ events: TsdbEvent[]; rateLimited: boolean }> {
+): Promise<{ events: TsdbEvent[]; rateLimited: boolean; currentSeasonStrs: string[] }> {
   let rateLimited = false;
   const byId = new Map<string, TsdbEvent>();
   const h2hById = new Map<string, TsdbEvent>();
@@ -394,15 +474,32 @@ async function fetchSeasonEvents(
   backfillWindowEnd.setUTCDate(backfillWindowEnd.getUTCDate() + 30);
   const backfillWindowEndIso = backfillWindowEnd.toISOString();
 
+  // Provider season labels accepted as "current season" for this league.
+  // Mutable: upcoming fixtures may reveal a label we did not anticipate.
+  const currentSeasonStrs = [...seasonInfo.current];
+  const isCurrentSeasonEvent = (event: TsdbEvent): boolean => {
+    if (event.strSeason) return currentSeasonStrs.includes(event.strSeason);
+    try {
+      return eventIso(event) >= seasonInfo.startIso;
+    } catch {
+      return false;
+    }
+  };
+
   const addTo = (
     target: Map<string, TsdbEvent>,
     events: TsdbEvent[] | null | undefined,
     seasonStr?: string,
+    accept?: (event: TsdbEvent) => boolean,
   ) => {
     for (const e of events ?? []) {
       if (!e?.idEvent) continue;
       const event =
         seasonStr && !e.strSeason ? { ...e, strSeason: seasonStr } : e;
+      // Non season-scoped feeds (eventspastleague, eventsnextleague, eventsday)
+      // can return prior-season events; keep them out of current-season data
+      // so they neither inflate stats nor confuse round resume detection.
+      if (accept && !accept(event)) continue;
       const existing = target.get(event.idEvent);
       target.set(
         event.idEvent,
@@ -410,54 +507,43 @@ async function fetchSeasonEvents(
       );
     }
   };
-  const add = (events: TsdbEvent[] | null | undefined) => addTo(byId, events);
+  const add = (events: TsdbEvent[] | null | undefined, seasonStr?: string) =>
+    addTo(byId, events, seasonStr, isCurrentSeasonEvent);
   const addH2h = (
     events: TsdbEvent[] | null | undefined,
     seasonStr?: string,
   ) => addTo(h2hById, events, seasonStr);
 
   const cached = await readTsdbLeagueEvents(tsdbLeagueId);
-  const cachedCompetitionStart = latestCompetitionStart(
-    tsdbLeagueId,
-    (cached?.events as TsdbEvent[]) ?? [],
-    now,
-  );
-  const seasonKey =
-    tsdbLeagueId === '4406' && cachedCompetitionStart
-      ? `${season}:${cachedCompetitionStart.slice(0, 10)}`
-      : `${season}`;
-  const cachedSeasonAliases = new Set<string>();
-  if (cached?.seasonKey) cachedSeasonAliases.add(cached.seasonKey);
-  if (cached?.seasonStr) cachedSeasonAliases.add(cached.seasonStr);
-  for (const candidate of tsdbSeasons(season)) {
-    cachedSeasonAliases.add(candidate);
-  }
-  cachedSeasonAliases.add(seasonKey);
+  const expectedSeasonKey = `${TSDB_CACHE_SCHEMA}/${seasonInfo.key}`;
+  const cachedSeasonKey = cached ? (cached.seasonKey ?? cached.seasonStr ?? '') : '';
+  // Argentina appends ":<tournament start>" to the key; compare the base only.
+  // (The previous check always evaluated to true, so a cache from another
+  // season or with skipped rounds was never rebuilt.)
   const cacheMatchesSeason =
-    cached !== null &&
-    (cachedSeasonAliases.has(seasonKey) ||
-      (cached.seasonKey ?? cached.seasonStr) === seasonKey);
-  if (cacheMatchesSeason) {
+    cached !== null && cachedSeasonKey.split(':')[0] === expectedSeasonKey;
+  if (cached && !cacheMatchesSeason) {
+    console.info(
+      `[thesportsdb] cache for ${tsdbLeagueId} is "${cachedSeasonKey}", expected "${expectedSeasonKey}"; ` +
+        're-walking all rounds of the current season',
+    );
+  }
+  const reuseCachedFinishedEvents = () => {
     // Scheduled events are a short-lived provider snapshot, not historical
     // data. Reusing them from the long-term cache can resurrect a fixture that
     // TheSportsDB has since cancelled or corrected. The normalized cache keeps
-    // the last known schedule when a refresh is rate-limited.
+    // the last known schedule when a refresh is rate-limited. Finished events
+    // from an outdated cache are still reused when they belong to the current
+    // season (filtered by `add`), but round progress is reset so any rounds
+    // missing from that cache get backfilled.
+    if (!cached) return;
     add(
-      (cached.events as TsdbEvent[]).filter((event) => isFinished(event)),
+      ((cached.events as TsdbEvent[]) ?? []).filter((event) => isFinished(event)),
     );
-  }
-
-  const calendarYearLeagueIds = new Set([
-    253, 292, 296, 188, 98, 169, 307, 203, 94, 207, 103, 244, 113,
-  ]);
-  const seasonStartIsoForLeague = (leagueId: number): string => {
-    const seasonStart = calendarYearLeagueIds.has(leagueId)
-      ? new Date(Date.UTC(season, 0, 1))
-      : new Date(Date.UTC(season - 1, 7, 1));
-    return seasonStart.toISOString();
   };
+  reuseCachedFinishedEvents();
 
-  const previousSeasonCandidates = tsdbPreviousSeasons(season);
+  const previousSeasonCandidates = seasonInfo.previous;
   const cachedH2hSeasonStr = cached?.h2hSeasonStr;
   const h2hCacheMatchesSeason =
     cachedH2hSeasonStr !== undefined &&
@@ -529,8 +615,8 @@ async function fetchSeasonEvents(
     );
     const detectedSeasonKey =
       tsdbLeagueId === '4406' && seasonStart
-        ? `${season}:${seasonStart.slice(0, 10)}`
-        : `${season}`;
+        ? `${expectedSeasonKey}:${seasonStart.slice(0, 10)}`
+        : expectedSeasonKey;
     const currentEvents = canonicalEvents.filter(
       (event) =>
         currentEventIds.has(event.idEvent) &&
@@ -553,8 +639,11 @@ async function fetchSeasonEvents(
       h2hEvents,
     });
   };
-  const addAndPersist = async (events: TsdbEvent[] | null | undefined) => {
-    add(events);
+  const addAndPersist = async (
+    events: TsdbEvent[] | null | undefined,
+    seasonStrValue?: string,
+  ) => {
+    add(events, seasonStrValue);
     await persistProgress();
   };
   const addH2hAndPersist = async (
@@ -565,14 +654,17 @@ async function fetchSeasonEvents(
     await persistProgress();
   };
 
-  let seasonStr = cacheMatchesSeason ? cached!.seasonStr : `${season}`;
+  let seasonStr =
+    cacheMatchesSeason && currentSeasonStrs.includes(cached!.seasonStr)
+      ? cached!.seasonStr
+      : currentSeasonStrs[0];
   let fullSeasonScheduleLoaded = false;
   if (!cacheMatchesSeason) {
     if (v2ApiKey()) {
-      for (const s of tsdbSeasons(season)) {
+      for (const s of seasonInfo.current) {
         const events = await fetchFullLeagueSeason(tsdbLeagueId, s);
         if (events && events.length > 0) {
-          add(events);
+          add(events, s);
           seasonStr = s;
           fullSeasonScheduleLoaded = true;
           console.info(
@@ -585,11 +677,34 @@ async function fetchSeasonEvents(
     }
   }
 
+  // Upcoming fixtures are by definition current-season, so fetch them first
+  // and use their season label as a safety net when the provider labels the
+  // season differently from what we expect (e.g. a league changing format).
+  const next = await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`);
+  const nextSeasonLabels = (next.events ?? [])
+    .map((event) => event?.strSeason?.trim())
+    .filter(isSeasonLabel);
+  if (
+    nextSeasonLabels.length > 0 &&
+    !nextSeasonLabels.some((label) => currentSeasonStrs.includes(label))
+  ) {
+    const counts = new Map<string, number>();
+    for (const label of nextSeasonLabels) {
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    const detected = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    console.warn(
+      `[thesportsdb] league ${tsdbLeagueId}: upcoming fixtures use season "${detected}" ` +
+        `(expected ${currentSeasonStrs.join(' / ')}); treating it as the current season`,
+    );
+    currentSeasonStrs.unshift(detected);
+    seasonStr = detected;
+    reuseCachedFinishedEvents();
+  }
+  await addAndPersist(next.events);
+
   const past = await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`);
   await addAndPersist(past.events);
-
-  const next = await getEvents(`${base()}/eventsnextleague.php?id=${tsdbLeagueId}`);
-  await addAndPersist(next.events);
 
   // Some free feeds need day-level supplementation because the round endpoint
   // can lag recently completed scores. Fill the recent and upcoming window by
@@ -638,10 +753,10 @@ async function fetchSeasonEvents(
   if (scheduleSlug) {
     const scheduleUrl =
       `https://www.thesportsdb.com/season/${tsdbLeagueId}-${scheduleSlug}/` +
-      `${season}-${season + 1}&r=400`;
+      `${seasonInfo.key}&r=400`;
     const scheduleHtml = await getHtml(scheduleUrl);
     if (scheduleHtml) {
-      const scheduleEvents = parseUefaScheduleEvents(scheduleHtml, season);
+      const scheduleEvents = parseUefaScheduleEvents(scheduleHtml, seasonInfo.startYear);
       const resolvedEvents = resolveScheduleTeamIds(
         scheduleEvents,
         byId.values(),
@@ -683,9 +798,11 @@ async function fetchSeasonEvents(
   const latestCachedHistoryRound =
     cachedHistoryRounds.length > 0 ? Math.max(...cachedHistoryRounds) : 0;
   const persistedLastRound = cacheMatchesSeason ? (cached?.lastRoundFetched ?? 0) : 0;
+  // Resume from the sequential round cursor only. Finished events from
+  // non-round feeds (past/day) can carry a much later round number, and
+  // resuming from them would permanently skip rounds never backfilled.
   const resumeFromPersistedRound = Math.max(
     persistedLastRound,
-    latestCachedHistoryRound,
     lastRoundFetched,
   );
   const recentRecheckStartRound = Math.max(
@@ -790,7 +907,7 @@ async function fetchSeasonEvents(
       let qualificationLimited = false;
       for (const candidate of [
         seasonStr,
-        ...tsdbSeasons(season).filter((value) => value !== seasonStr),
+        ...currentSeasonStrs.filter((value) => value !== seasonStr),
       ]) {
         const result = await getEvents(
           `${base()}/eventsround.php?id=${tsdbLeagueId}&r=${qualificationRound}&s=${candidate}`,
@@ -801,7 +918,7 @@ async function fetchSeasonEvents(
         }
         if (result.events && result.events.length > 0) {
           seasonStr = candidate;
-          await addAndPersist(result.events);
+          await addAndPersist(result.events, candidate);
           break;
         }
       }
@@ -832,7 +949,7 @@ async function fetchSeasonEvents(
     let limited = false;
     const seasonStrCandidates = [
       seasonStr,
-      ...tsdbSeasons(season).filter((candidate) => candidate !== seasonStr),
+      ...currentSeasonStrs.filter((candidate) => candidate !== seasonStr),
     ];
     for (const candidate of seasonStrCandidates) {
       const result = await getEvents(
@@ -861,6 +978,10 @@ async function fetchSeasonEvents(
       continue;
     }
     consecutiveEmpty = 0;
+    // Store the round's events. (Previously the fetched round was discarded,
+    // so season history only ever contained the ~15 events returned by
+    // eventspastleague and most teams never reached the qualifying sample.)
+    add(events, seasonStr);
     // Advance the resume cursor only after a round is successfully persisted.
     // This prevents the next refresh from re-fetching older rounds like 2/3
     // after a partial run has already landed 2 and 3 successfully.
@@ -875,7 +996,7 @@ async function fetchSeasonEvents(
     const upcomingRound = roundValues[upcomingRoundIndex];
     const candidates = [
       seasonStr,
-      ...tsdbSeasons(season).filter((candidate) => candidate !== seasonStr),
+      ...currentSeasonStrs.filter((candidate) => candidate !== seasonStr),
     ];
     for (const candidate of candidates) {
       const result = await getEvents(
@@ -884,7 +1005,7 @@ async function fetchSeasonEvents(
       if (result.limited) break;
       if (result.events && result.events.length > 0) {
         seasonStr = candidate;
-        await addAndPersist(result.events);
+        await addAndPersist(result.events, candidate);
         break;
       }
     }
@@ -954,7 +1075,7 @@ async function fetchSeasonEvents(
         const h2hRound = h2hRoundValues[h2hRoundIndex];
         const h2hSeasonStrCandidates = [
           h2hSeasonStr,
-          ...tsdbPreviousSeasons(season).filter(
+          ...previousSeasonCandidates.filter(
             (candidate) => candidate !== h2hSeasonStr,
           ),
         ];
@@ -1016,8 +1137,8 @@ async function fetchSeasonEvents(
   );
   const detectedSeasonKey =
     tsdbLeagueId === '4406' && seasonStart
-      ? `${season}:${seasonStart.slice(0, 10)}`
-      : `${season}`;
+      ? `${expectedSeasonKey}:${seasonStart.slice(0, 10)}`
+      : expectedSeasonKey;
   const currentEvents = canonicalEvents.filter(
     (event) =>
       currentEventIds.has(event.idEvent) &&
@@ -1048,7 +1169,7 @@ async function fetchSeasonEvents(
     );
   }
 
-  return { events: allEvents, rateLimited };
+  return { events: allEvents, rateLimited, currentSeasonStrs };
 }
 
 function decodeHtml(value: string): string {
@@ -1309,7 +1430,7 @@ function mergeTsdbEvents(
     strSeason: incoming.strSeason ?? existing.strSeason,
     intRound: incoming.intRound ?? existing.intRound,
     idHomeTeam: existing.idHomeTeam || incoming.idHomeTeam,
-    idAwayTeam: existing.idAwayTeam || incoming.idHomeTeam,
+    idAwayTeam: existing.idAwayTeam || incoming.idAwayTeam,
     strHomeTeam: existing.strHomeTeam || incoming.strHomeTeam,
     strAwayTeam: existing.strAwayTeam || incoming.strAwayTeam,
     intHomeScore: incoming.intHomeScore ?? existing.intHomeScore,
@@ -1446,16 +1567,6 @@ export async function buildPayloadFromTheSportsDb(
   toDate.setDate(toDate.getDate() + 7);
   const toIso = toDate.toISOString();
 
-  const calendarYearLeagueIds = new Set([
-    253, 292, 296, 188, 98, 169, 307, 203, 94, 207, 103, 244, 113,
-  ]);
-  const seasonStartIsoForLeague = (leagueId: number): string => {
-    const seasonStart = calendarYearLeagueIds.has(leagueId)
-      ? new Date(Date.UTC(season, 0, 1))
-      : new Date(Date.UTC(season - 1, 7, 1));
-    return seasonStart.toISOString();
-  };
-
   const rows: TeamStatRow[] = [];
   const matches: NormalizedMatch[] = [];
   const upcomingMatches: NormalizedMatch[] = [];
@@ -1488,9 +1599,10 @@ export async function buildPayloadFromTheSportsDb(
     console.info(
       `[thesportsdb] starting league ${league.name} (${leagueId}, provider ${tsdbId})`,
     );
+    const seasonInfo = leagueSeasonInfo(leagueId, now, season);
     const result = await fetchSeasonEvents(
       tsdbId,
-      season,
+      seasonInfo,
       now,
       cachedPreviousLeagues?.has(leagueId) ?? false,
     );
@@ -1537,12 +1649,16 @@ export async function buildPayloadFromTheSportsDb(
     // from the "played" history — otherwise a league whose new season just
     // started (1-2 finished matches) can look like it has many more played
     // matches than it actually does this season.
-    const currentSeasonStrs = new Set(tsdbSeasons(season));
-    const currentSeasonStartIso = seasonStartIsoForLeague(leagueId);
+    const currentSeasonStrs = new Set(result.currentSeasonStrs);
+    const previousSeasonStrs = new Set(
+      seasonInfo.previous.filter((value) => !currentSeasonStrs.has(value)),
+    );
     const isCurrentSeasonEvent = (ev: TsdbEvent): boolean => {
       if (ev.strSeason) return currentSeasonStrs.has(ev.strSeason);
-      return eventIso(ev) >= currentSeasonStartIso;
+      return eventIso(ev) >= seasonInfo.startIso;
     };
+    const isPreviousSeasonEvent = (ev: TsdbEvent): boolean =>
+      Boolean(ev.strSeason && previousSeasonStrs.has(ev.strSeason));
 
     /** Parses TheSportsDB's "2026-2027"/"2026" strSeason into a start-year
      * number for head-to-head display; falls back to the current season. */
@@ -1559,7 +1675,7 @@ export async function buildPayloadFromTheSportsDb(
       if (isFinished(ev)) {
         const eventSeason = isCurrentSeasonEvent(ev)
           ? season
-          : seasonNumberOf(ev) === season - 1
+          : isPreviousSeasonEvent(ev)
             ? season - 1
             : null;
         if (
@@ -1618,7 +1734,7 @@ export async function buildPayloadFromTheSportsDb(
         if (isCurrentSeasonEvent(ev)) {
           home.played.push({ ev, home: true, phase });
           away.played.push({ ev, home: false, phase });
-        } else if (ev.strSeason && seasonNumberOf(ev) === season - 1) {
+        } else if (isPreviousSeasonEvent(ev)) {
           home.previousPlayed.push({ ev, home: true, phase });
           away.previousPlayed.push({ ev, home: false, phase });
         }
@@ -1672,7 +1788,7 @@ export async function buildPayloadFromTheSportsDb(
       return canUseLeagueRanking(leagueId, ev.intRound, phase);
     });
     const standings = rankingNeeded
-      ? await fetchLeagueTable(tsdbId, season, () => {
+      ? await fetchLeagueTable(tsdbId, result.currentSeasonStrs, () => {
           result.rateLimited = true;
         })
       : new Map<string, number>();
