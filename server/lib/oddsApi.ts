@@ -113,18 +113,29 @@ function extractFixtureOdds(ev: OddsEvent): FixtureOdds {
  * Fetches upcoming odds for a league and returns a lookup keyed by
  * `${normHome}|${normAway}`. Returns null when disabled/unsupported.
  */
+// Set after an auth/quota failure (401/403/429). The Odds API answers 401 for
+// an invalid key AND for an exhausted monthly quota, so retrying other
+// leagues in the same run only wastes requests.
+let oddsDisabledReason: string | null = null;
+
 export async function fetchLeagueOdds(
   leagueId: number,
 ): Promise<Map<string, FixtureOdds> | null> {
   const key = process.env.ODDS_API_KEY;
   const sport = SPORT_KEYS[leagueId];
-  if (!key || !sport) return null;
+  if (!key || !sport || oddsDisabledReason) return null;
 
   try {
     const url = `${BASE}/sports/${sport}/odds?apiKey=${key}&regions=eu&markets=totals&oddsFormat=decimal`;
     const res = await fetchWithRateLimit(url);
     if (!res.ok) {
       console.warn(`[odds-api] ${sport} → ${res.status}`);
+      if (res.status === 401 || res.status === 403 || res.status === 429) {
+        oddsDisabledReason = `HTTP ${res.status}`;
+        console.warn(
+          `[odds-api] disabling odds requests for the rest of this run (${oddsDisabledReason}: invalid key or quota exhausted)`,
+        );
+      }
       return null;
     }
     const events = (await res.json()) as OddsEvent[];

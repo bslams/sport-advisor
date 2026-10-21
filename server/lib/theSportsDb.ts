@@ -522,6 +522,22 @@ async function fetchSeasonEvents(
   let h2hComplete = h2hCacheMatchesSeason && cached?.h2hComplete === true;
   let h2hRateLimited = false;
 
+  // Serialized snapshot of the last cache entry known to be stored. Writing an
+  // identical entry again only costs a Redis GET + SET of the whole events
+  // blob, so unchanged progress checkpoints are skipped.
+  let lastPersistedSnapshot: string | null = cached
+    ? JSON.stringify({
+        seasonStr: cached.seasonStr,
+        seasonKey: cached.seasonKey,
+        lastRoundFetched: cached.lastRoundFetched,
+        events: cached.events,
+        h2hSeasonStr: cached.h2hSeasonStr,
+        h2hLastRoundFetched: cached.h2hLastRoundFetched,
+        h2hComplete: cached.h2hComplete,
+        h2hEvents: cached.h2hEvents,
+      })
+    : null;
+
   const persistProgress = async () => {
     const canonicalEvents = canonicalizeTeamIds([
       ...byId.values(),
@@ -546,7 +562,7 @@ async function fetchSeasonEvents(
     const h2hEvents = canonicalEvents.filter((event) =>
       h2hEventIds.has(event.idEvent),
     );
-    await writeTsdbLeagueEvents(tsdbLeagueId, {
+    const entry = {
       seasonStr,
       seasonKey: detectedSeasonKey,
       lastRoundFetched: Math.max(
@@ -558,7 +574,11 @@ async function fetchSeasonEvents(
       h2hLastRoundFetched,
       h2hComplete,
       h2hEvents,
-    });
+    };
+    const snapshot = JSON.stringify(entry);
+    if (snapshot === lastPersistedSnapshot) return;
+    await writeTsdbLeagueEvents(tsdbLeagueId, entry);
+    lastPersistedSnapshot = snapshot;
   };
   const addAndPersist = async (
     events: TsdbEvent[] | null | undefined,
@@ -624,7 +644,44 @@ async function fetchSeasonEvents(
   }
   await addAndPersist(next.events);
 
-  const past = await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`);
+  // Quiet period: the provider confirms the league's next fixture is beyond
+  // the 7-day scan window (international break, winter break, off-season).
+  // Nothing fetched below can then produce a scan row, and the recent rounds
+  // stay inside the backfill window, so they are fetched on a later refresh
+  // once fixtures approach. Only applied to standard leagues whose next feed
+  // is reliable: daily-supplemented leagues (feeds known to miss fixtures),
+  // UEFA leagues and cache bootstraps keep the full flow.
+  const nextUpcomingIsos = (next.events ?? [])
+    .filter(
+      (event) => event?.idEvent && !isFinished(event) && isCurrentSeasonEvent(event),
+    )
+    .map((event) => {
+      try {
+        return eventIso(event);
+      } catch {
+        return null;
+      }
+    })
+    .filter((iso): iso is string => iso !== null && iso >= nowIso)
+    .sort();
+  const quietPeriod =
+    cacheMatchesSeason &&
+    !next.limited &&
+    nextUpcomingIsos.length > 0 &&
+    nextUpcomingIsos[0] > upcomingWindowEndIso &&
+    DAILY_SUPPLEMENT_DAYS_BY_LEAGUE[tsdbLeagueId] === undefined &&
+    !UEFA_SCHEDULE_SLUGS[tsdbLeagueId] &&
+    !ROUND_VALUES_BY_LEAGUE[tsdbLeagueId];
+  if (quietPeriod) {
+    console.info(
+      `[thesportsdb] league ${tsdbLeagueId}: next fixture ${nextUpcomingIsos[0]} is outside the 7-day window; ` +
+        'skipping round requests this refresh',
+    );
+  }
+
+  const past = quietPeriod
+    ? { events: null, limited: false }
+    : await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`);
   await addAndPersist(past.events);
 
   // Some free feeds need day-level supplementation because the round endpoint
@@ -704,63 +761,22 @@ async function fetchSeasonEvents(
     ? STANDARD_ROUNDS
     : ROUND_VALUES_BY_LEAGUE[tsdbLeagueId] ?? STANDARD_ROUNDS;
 
-  const cachedHistoryRounds = cacheMatchesSeason
-    ? ((cached!.events as TsdbEvent[]) ?? [])
-        .filter(isFinished)
-        .filter(
-          (event) =>
-            event.intRound !== null && event.intRound !== undefined,
-        )
-        .map((event) => Number(event.intRound))
-        .filter(
-          (round) => Number.isInteger(round) && round >= 0 && round <= MAX_ROUNDS,
-        )
-    : [];
-  const latestCachedHistoryRound =
-    cachedHistoryRounds.length > 0 ? Math.max(...cachedHistoryRounds) : 0;
-  const persistedLastRound = cacheMatchesSeason ? (cached?.lastRoundFetched ?? 0) : 0;
-  // Resume from the sequential round cursor only. Finished events from
-  // non-round feeds (past/day) can carry a much later round number, and
-  // resuming from them would permanently skip rounds never backfilled.
-  const resumeFromPersistedRound = Math.max(
-    persistedLastRound,
-    lastRoundFetched,
-  );
-  const recentRecheckStartRound = Math.max(
-    1,
-    resumeFromPersistedRound - RECENT_ROUNDS_RECHECK_COUNT + 1,
-  );
-  const cachedHistoryRoundSet = new Set(
-    cachedHistoryRounds.filter(
-      (round) =>
-        round >= recentRecheckStartRound && round <= resumeFromPersistedRound,
-    ),
-  );
-  const firstRecentGapRound = roundValues.findIndex(
-    (round) =>
-      round >= recentRecheckStartRound &&
-      round <= resumeFromPersistedRound &&
-      !cachedHistoryRoundSet.has(round),
-  );
-  const nextUncachedRoundIndex = roundValues.findIndex(
-    (round) => round > resumeFromPersistedRound && !cachedHistoryRoundSet.has(round),
-  );
-
-  let roundIndex = roundValues.length;
-  if (firstRecentGapRound >= 0) {
-    roundIndex = firstRecentGapRound;
-  } else if (nextUncachedRoundIndex >= 0) {
-    roundIndex = nextUncachedRoundIndex;
+  // A round counts as stored only when ALL of its matches are finished and
+  // stored. Non-round feeds (eventspastleague / eventsday) often contribute a
+  // single match of a later round, which must not hide the rest of that round.
+  const finishedPerRound = new Map<number, number>();
+  for (const event of byId.values()) {
+    if (!isFinished(event)) continue;
+    const round = Number(event.intRound);
+    if (!Number.isInteger(round) || round < 1 || round > MAX_ROUNDS) continue;
+    finishedPerRound.set(round, (finishedPerRound.get(round) ?? 0) + 1);
   }
-  if (tsdbLeagueId === '4406') roundIndex = 0;
-
-  if (resumeFromPersistedRound > 0) {
-    const nextResumeRound = roundValues[roundIndex] ?? roundValues[roundValues.length - 1];
-    console.info(
-      `[thesportsdb] resume state ${tsdbLeagueId}: persisted round ${persistedLastRound}, history max ${latestCachedHistoryRound}, next fetch starts at ${nextResumeRound}`,
-    );
-  }
-
+  const fullRoundSize = Math.max(0, ...finishedPerRound.values());
+  // Argentina restarts round numbers per tournament, so counts are ambiguous.
+  const isRoundFullyStored = (round: number): boolean =>
+    tsdbLeagueId !== '4406' &&
+    fullRoundSize > 0 &&
+    (finishedPerRound.get(round) ?? 0) >= fullRoundSize;
   const upcomingRounds = [...byId.values()]
     .filter((event) => !isFinished(event) && event.intRound !== null)
     .filter((event) => {
@@ -771,8 +787,7 @@ async function fetchSeasonEvents(
     .filter((round) => Number.isInteger(round) && round > 0);
   const nextKnownRound = upcomingRounds.length > 0 ? Math.min(...upcomingRounds) : undefined;
   const latestCompletedRound = Math.max(
-    latestCachedHistoryRound,
-    persistedLastRound,
+    0,
     ...[...byId.values()]
       .filter(isFinished)
       .map((event) => Number(event.intRound))
@@ -787,30 +802,47 @@ async function fetchSeasonEvents(
       ? upcomingRoundIndex + 1
       : roundValues.length;
 
-  if (latestCompletedRound > 0 && nextKnownRound !== undefined && upcomingRoundIndex >= 0) {
-    const startIndex = roundValues.findIndex(
-      (round) => round >= latestCompletedRound + 1,
-    );
-    if (startIndex >= 0) {
-      roundIndex = Math.min(roundIndex, startIndex);
-      console.info(
-        `[thesportsdb] backfill anchor ${tsdbLeagueId}: latest completed round ${latestCompletedRound}; next known round ${nextKnownRound}; fetching ${roundValues.slice(startIndex, roundStopIndex).join(', ')}`,
-      );
-    }
-  }
-
+  // Round window per refresh: only the latest N rounds before the next
+  // scheduled round (default 3, THESPORTSDB_BACKFILL_ROUNDS), plus the next
+  // round itself. Rounds already fully stored inside the window are skipped,
+  // so a normal daily run fetches just the latest round(s). Older gaps are
+  // NOT backfilled; raise THESPORTSDB_BACKFILL_ROUNDS (e.g. 40) for a one-off
+  // full-season backfill.
+  const backfillRounds = configuredPositiveInt(
+    'THESPORTSDB_BACKFILL_ROUNDS',
+    RECENT_ROUNDS_RECHECK_COUNT,
+  );
+  const windowEndRound = nextKnownRound ?? latestCompletedRound + 1;
+  const windowStartRound = Math.max(1, windowEndRound - backfillRounds);
+  const windowStartIndex = roundValues.findIndex((round) => round >= windowStartRound);
+  const windowEndIndex = roundValues.findIndex((round) => round > windowEndRound);
+  let roundIndex = windowStartIndex >= 0 ? windowStartIndex : roundValues.length;
   const roundRunLimit = configuredPositiveInt(
     'THESPORTSDB_ROUND_REQUESTS_PER_LEAGUE',
     DEFAULT_ROUND_REQUESTS_PER_LEAGUE,
   );
-  const hasRealGapToBackfill =
-    latestCompletedRound > 0 &&
-    nextKnownRound !== undefined &&
-    latestCompletedRound + 1 <= nextKnownRound &&
-    upcomingRoundIndex >= 0;
-  const roundRunStopIndex = hasRealGapToBackfill
-    ? Math.min(roundValues.length, upcomingRoundIndex + 1)
-    : Math.min(roundStopIndex, roundIndex + roundRunLimit);
+  const roundRunStopIndex = Math.min(
+    windowEndIndex >= 0 ? windowEndIndex : roundValues.length,
+    roundIndex + Math.max(roundRunLimit, backfillRounds + 1),
+  );
+
+  const plannedRounds = fullSeasonScheduleLoaded || quietPeriod
+    ? []
+    : roundValues
+        .slice(roundIndex, roundRunStopIndex)
+        .filter((round) => !isRoundFullyStored(round));
+  console.info(
+    `[thesportsdb] backfill plan ${tsdbLeagueId}: latest round seen ${latestCompletedRound}` +
+      (latestCompletedRound > 0
+        ? ` (${finishedPerRound.get(latestCompletedRound) ?? 0}/${fullRoundSize} matches stored)`
+        : '') +
+      `; next known round ${nextKnownRound ?? 'n/a'}; window ${windowStartRound}-${windowEndRound}; ` +
+      (plannedRounds.length > 0
+        ? `fetching rounds ${plannedRounds.join(', ')}`
+        : 'all rounds in window already stored'),
+  );
+
+  const fetchedRoundsThisRun = new Set<number>();
 
   const MAX_CONSECUTIVE_LIMITED = 3;
   const hasStartedMainRound = [...byId.values()].some((event) => {
@@ -854,13 +886,21 @@ async function fetchSeasonEvents(
   if (fullSeasonScheduleLoaded) {
     roundIndex = roundStopIndex;
   }
+  if (quietPeriod) {
+    roundIndex = Math.max(roundIndex, roundRunStopIndex);
+  }
 
   while (
     roundIndex < roundRunStopIndex &&
     consecutiveEmpty < 2 &&
     consecutiveLimited < MAX_CONSECUTIVE_LIMITED
   ) {
-    if (cacheMatchesSeason && cachedHistoryRoundSet.has(roundValues[roundIndex])) {
+    if (isRoundFullyStored(roundValues[roundIndex])) {
+      // Keep the sequential cursor moving across rounds that are already
+      // complete (e.g. a full round delivered by eventspastleague).
+      if (roundValues[roundIndex] === lastRoundFetched + 1) {
+        lastRoundFetched = roundValues[roundIndex];
+      }
       roundIndex++;
       continue;
     }
@@ -899,6 +939,7 @@ async function fetchSeasonEvents(
       continue;
     }
     consecutiveEmpty = 0;
+    fetchedRoundsThisRun.add(round);
     // Store the round's events. (Previously the fetched round was discarded,
     // so season history only ever contained the ~15 events returned by
     // eventspastleague and most teams never reached the qualifying sample.)
@@ -911,8 +952,10 @@ async function fetchSeasonEvents(
   }
 
   if (
+    !quietPeriod &&
     upcomingRoundIndex >= 0 &&
-    upcomingRoundIndex < roundValues.length
+    upcomingRoundIndex < roundValues.length &&
+    !fetchedRoundsThisRun.has(roundValues[upcomingRoundIndex])
   ) {
     const upcomingRound = roundValues[upcomingRoundIndex];
     const candidates = [
@@ -1070,19 +1113,8 @@ async function fetchSeasonEvents(
   );
   const allEvents = [...currentEvents, ...h2hEvents];
 
-  await writeTsdbLeagueEvents(tsdbLeagueId, {
-    seasonStr,
-    seasonKey: detectedSeasonKey,
-    lastRoundFetched: Math.max(
-      lastRoundFetched,
-      cacheMatchesSeason ? cached!.lastRoundFetched : 0,
-    ),
-    events: currentEvents,
-    h2hSeasonStr,
-    h2hLastRoundFetched,
-    h2hComplete,
-    h2hEvents,
-  });
+  // Same entry shape as every progress checkpoint; skipped when unchanged.
+  await persistProgress();
 
   if (h2hRateLimited) {
     console.warn(

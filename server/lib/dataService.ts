@@ -2,9 +2,11 @@ import {
   mergeNormalizedMatchCache,
   readNormalizedMatchCache,
   readPayload,
+  readProviderFlag,
   resetPayloadRefreshStatus,
   writeNormalizedMatchCache,
   writePayload,
+  writeProviderFlag,
 } from './cache.js';
 import { buildPayloadFromApi, PlanRestrictedError } from './apiFootball.js';
 import {
@@ -28,6 +30,59 @@ import {
   parseSkippedLeagueIds,
 } from '../../shared/leagues.js';
 import type { DataSource, ScanPayload, TeamStatRow } from '../../shared/types.js';
+
+type RefreshStatus = NonNullable<ScanPayload['refreshStatus']>;
+
+/** The refresh "day" used for daily completion tracking (Asia/Bangkok). */
+export function refreshStatusDate(now: Date = new Date()): string {
+  return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+}
+
+/** Today's refresh status from a cached payload, or undefined if stale/missing. */
+export function todaysRefreshStatus(
+  payload: ScanPayload | null | undefined,
+  now: Date = new Date(),
+): RefreshStatus | undefined {
+  const status = payload?.refreshStatus;
+  return status?.date === refreshStatusDate(now) ? status : undefined;
+}
+
+/**
+ * Records the outcome of refreshing specific leagues in today's status
+ * without discarding the other leagues' state. Used by single-league
+ * refreshes so the daily refresh does not call providers again for them.
+ */
+export function recordLeagueRefresh(
+  previous: RefreshStatus | undefined,
+  leagueIds: readonly number[],
+  incompleteLeagueIds: readonly number[],
+  now: Date = new Date(),
+): RefreshStatus {
+  const incomplete = new Set(incompleteLeagueIds);
+  const completed = new Set(previous?.completedLeagueIds ?? []);
+  const failed = new Set(previous?.failedLeagueIds ?? []);
+  for (const id of leagueIds) {
+    if (incomplete.has(id)) {
+      completed.delete(id);
+      failed.add(id);
+    } else {
+      completed.add(id);
+      failed.delete(id);
+    }
+  }
+  const completedLeagueIds = [...completed];
+  return {
+    date: refreshStatusDate(now),
+    attemptedLeagueIds: [
+      ...new Set([...(previous?.attemptedLeagueIds ?? []), ...leagueIds]),
+    ],
+    completedLeagueIds,
+    failedLeagueIds: [...failed],
+    unavailableLeagueIds: previous?.unavailableLeagueIds ?? [],
+    complete: LEAGUE_IDS.every((id) => completed.has(id)),
+    skipped: false,
+  };
+}
 
 function tagPayloadSource(payload: ScanPayload): ScanPayload {
   return {
@@ -220,7 +275,20 @@ async function buildLive(
     );
   }
 
-  if (process.env.API_FOOTBALL_KEY) {
+  // A plan restriction is a property of the API plan + season, not of the
+  // moment, so remember it for a few hours instead of spending a request on
+  // every refresh just to receive the same rejection. The flag expires, so a
+  // plan upgrade is picked up automatically within that window.
+  const apiFootballPlanFlag = `api-football-plan-restricted:${currentSeason(now)}`;
+  const apiFootballPlanRestricted =
+    Boolean(process.env.API_FOOTBALL_KEY) && (await readProviderFlag(apiFootballPlanFlag));
+  if (apiFootballPlanRestricted) {
+    console.info(
+      '[data] API-Football plan restriction remembered from a recent refresh; using fallbacks',
+    );
+  }
+
+  if (process.env.API_FOOTBALL_KEY && !apiFootballPlanRestricted) {
     try {
       const payload = await buildPayloadFromApi(
         now,
@@ -238,6 +306,7 @@ async function buildLive(
         console.warn(
           `[data] API-Football plan restricted (${err.message}); trying fallbacks`,
         );
+        await writeProviderFlag(apiFootballPlanFlag, 6 * 60 * 60);
       } else {
         throw err;
       }
@@ -498,7 +567,7 @@ export async function refreshPayload(now = new Date()): Promise<ScanPayload> {
         payload: preservedPayload,
       }
     : cached;
-  const date = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+  const date = refreshStatusDate(now);
   // refreshStatus is persisted with the payload. It is valid only for the
   // current Bangkok calendar date; tomorrow starts a fresh attempt for every
   // configured league, including leagues that failed today.

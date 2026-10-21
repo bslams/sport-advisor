@@ -66,10 +66,39 @@ function seasonStartYear(now: Date): number {
   return now.getUTCMonth() >= 6 ? y : y - 1;
 }
 
+// Per-run circuit breaker: once the host is unreachable (connect timeout, DNS
+// failure, refused connection…), every further request in the same run would
+// just burn another ~10-20s and fail the same way. Skip them instead — the
+// affected leagues stay "uncovered" and fall through to TheSportsDB exactly as
+// they did before. Reset at the start of every build so the next run retries.
+let hostUnreachableReason: string | null = null;
+
+const CONNECT_LEVEL_ERROR_CODES = new Set([
+  'UND_ERR_CONNECT_TIMEOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+]);
+
+function networkErrorCode(err: unknown): string | undefined {
+  const e = err as { code?: unknown; name?: unknown; cause?: { code?: unknown } } | null;
+  const code = e?.cause?.code ?? e?.code;
+  if (typeof code === 'string') return code;
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'REQUEST_TIMEOUT';
+  return undefined;
+}
+
+const REQUEST_TIMEOUT_MS = 25_000;
+
 async function fetchText(url: string): Promise<string | null> {
+  if (hostUnreachableReason) return null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetchWithRateLimit(url);
+      const res = await fetchWithRateLimit(url, {
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
       if (res.status === 429 || res.status === 403) {
         console.warn(`[football-data.co.uk] rate-limited; skipping ${url}`);
         return null;
@@ -85,11 +114,18 @@ async function fetchText(url: string): Promise<string | null> {
       }
       return await res.text();
     } catch (err) {
-      if (attempt === 0) {
+      const code = networkErrorCode(err);
+      // Connection-level failures won't fix themselves within a second, so
+      // don't retry them; transient errors (e.g. ECONNRESET) get one retry.
+      if (attempt === 0 && !(code && CONNECT_LEVEL_ERROR_CODES.has(code))) {
         await new Promise((r) => setTimeout(r, 1000));
         continue;
       }
-      console.warn(`[football-data.co.uk] fetch failed ${url}`, err);
+      hostUnreachableReason = code ?? (err instanceof Error ? err.message : String(err));
+      console.warn(
+        `[football-data.co.uk] fetch failed ${url} (${hostUnreachableReason}); ` +
+          'skipping remaining football-data.co.uk requests this run (TheSportsDB fallback continues)',
+      );
       return null;
     }
   }
@@ -352,6 +388,7 @@ export async function buildPayloadFromFootballDataCoUk(
   onlyLeagueIds?: number[],
   cachedPreviousLeagues?: Set<number>,
 ): Promise<ScanPayload> {
+  hostUnreachableReason = null;
   const season = currentSeason(now);
   const startYear = seasonStartYear(now);
   const fromIso = now.toISOString();
@@ -372,6 +409,7 @@ export async function buildPayloadFromFootballDataCoUk(
   const upcomingMatches: NormalizedMatch[] = [];
 
   for (const [leagueIdStr, div] of entries) {
+    if (hostUnreachableReason) break;
     const leagueId = Number(leagueIdStr);
     const league = leagueById(leagueId);
     if (!league) continue;

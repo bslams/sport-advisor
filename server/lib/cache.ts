@@ -1457,3 +1457,34 @@ async function compactRedisMatchCacheIfNeeded(
   });
   return compacted;
 }
+
+const PROVIDER_FLAG_PREFIX = 'sport-advisor:provider-flag:';
+const providerFlagMemory = new Map<string, number>();
+
+/**
+ * Short-lived provider hint (e.g. "this plan cannot access this season").
+ * Failures are treated as "flag not set" so the caller keeps its normal flow.
+ */
+export async function readProviderFlag(name: string): Promise<boolean> {
+  const memoryExpiry = providerFlagMemory.get(name);
+  if (memoryExpiry !== undefined && memoryExpiry > Date.now()) return true;
+  const redis = getRedis();
+  if (!redis) return false;
+  try {
+    return (await redis.get(`${PROVIDER_FLAG_PREFIX}${name}`)) !== null;
+  } catch (err) {
+    console.warn('[cache] provider flag read failed', err);
+    return false;
+  }
+}
+
+export async function writeProviderFlag(name: string, ttlSeconds: number): Promise<void> {
+  providerFlagMemory.set(name, Date.now() + ttlSeconds * 1000);
+  const redis = getRedis();
+  if (!redis) return;
+  try {
+    await redis.set(`${PROVIDER_FLAG_PREFIX}${name}`, 1, { ex: ttlSeconds });
+  } catch (err) {
+    console.warn('[cache] provider flag write failed', err);
+  }
+}
