@@ -37,11 +37,21 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
+      # Reuse node_modules between runs (keyed by OS + Node + lockfile), so
+      # npm ci only runs when package-lock.json changes.
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
       - name: Install dependencies
-        run: npm ci
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund --prefer-offline
 
       # Persist TheSportsDB's round-by-round backfill (and the scan payload)
       # between runs, so each day only fetches NEW rounds instead of redoing the
