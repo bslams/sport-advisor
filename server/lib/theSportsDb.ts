@@ -248,7 +248,9 @@ function unflaggedFinishedRounds(
   for (const event of events) {
     if (!event || !isFinished(event)) continue;
     const round = Number(event.intRound);
-    if (!Number.isInteger(round) || round < 1 || round > MAX_ROUNDS) continue;
+    if (!Number.isInteger(round)) continue;
+    // Main rounds 1..MAX_ROUNDS plus UEFA qualifying/play-off round 400.
+    if (round !== 400 && (round < 1 || round > MAX_ROUNDS)) continue;
     if (!flagged.has(round)) rounds.add(round);
   }
   return [...rounds].sort((a, b) => a - b);
