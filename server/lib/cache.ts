@@ -82,6 +82,17 @@ export interface TsdbLeagueEventsCache {
   /** Internal competition-season boundary, distinct from the provider season parameter. */
   seasonKey?: string;
   lastRoundFetched: number;
+  /**
+   * Rounds already fetched via eventsround whose matches are all settled
+   * (finished / postponed / cancelled), or confirmed empty. Never re-requested.
+   */
+  completedRounds?: number[];
+  /** Force-history flags: rounds already force-updated (flag 'Y'); others are 'N'. */
+  forcedRounds?: number[];
+  /** True when every history round up to the upcoming round has flag 'Y'. */
+  forceComplete?: boolean;
+  /** Season/tournament key the force flags belong to (flags reset on change). */
+  forceSeasonKey?: string;
   events: unknown[];
   h2hSeasonStr?: string;
   h2hLastRoundFetched?: number;

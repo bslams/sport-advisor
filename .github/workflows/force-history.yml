@@ -1,0 +1,78 @@
+name: Force refresh history
+
+# Manual-only job: force-refresh every current-season round (up to the upcoming
+# match) for TheSportsDB-backed leagues (`npm run force:history`).
+# Only rounds whose force flag is still 'N' are fetched; finished rounds are
+# flagged 'Y' in Redis, so re-running this workflow resumes where it stopped
+# (e.g. after a TheSportsDB rate-limit) until every round in every league is 'Y'.
+on:
+  workflow_dispatch:
+    inputs:
+      leagueId:
+        description: 'Optional league id (e.g. 262 = Liga MX). Leave empty for all leagues.'
+        required: false
+        default: ''
+        type: string
+
+# Never run two force jobs at the same time (they share the same Redis keys).
+concurrency:
+  group: force-history
+  cancel-in-progress: false
+
+jobs:
+  force-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Same local cache as the daily job (only used when Upstash isn't configured).
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: sport-advisor-cache-${{ github.run_id }}
+          restore-keys: |
+            sport-advisor-cache-
+
+      - name: Force refresh history
+        env:
+          THESPORTSDB_KEY: ${{ secrets.THESPORTSDB_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          SEASON: ${{ secrets.SEASON }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
+          LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json
+          LEAGUE_ID: ${{ inputs.leagueId }}
+        run: |
+          mkdir -p .cache
+          if [ -n "$LEAGUE_ID" ]; then
+            if ! [[ "$LEAGUE_ID" =~ ^[0-9]+$ ]]; then
+              echo "leagueId must be a number (got: $LEAGUE_ID)" >&2
+              exit 1
+            fi
+            npm run force:history -- --leagueId="$LEAGUE_ID"
+          else
+            npm run force:history
+          fi
+
+      - name: Show force-flag status
+        if: always()
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
+          LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json
+        run: npm run force:status
+

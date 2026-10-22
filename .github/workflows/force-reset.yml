@@ -1,0 +1,71 @@
+name: Reset force-history flags
+
+# Manual-only job: set every per-round force flag back to 'N'
+# (`npm run force:reset`). Stored matches are NOT deleted; the next
+# "Force refresh history" run will re-fetch all rounds again.
+on:
+  workflow_dispatch:
+    inputs:
+      leagueId:
+        description: 'Optional league id (e.g. 262 = Liga MX). Leave empty to reset all leagues.'
+        required: false
+        default: ''
+        type: string
+
+# Don't reset while a force-history run is writing the same Redis keys.
+concurrency:
+  group: force-history
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: sport-advisor-cache-${{ github.run_id }}
+          restore-keys: |
+            sport-advisor-cache-
+
+      - name: Reset force flags
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
+          LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json
+          LEAGUE_ID: ${{ inputs.leagueId }}
+        run: |
+          mkdir -p .cache
+          if [ -n "$LEAGUE_ID" ]; then
+            if ! [[ "$LEAGUE_ID" =~ ^[0-9]+$ ]]; then
+              echo "leagueId must be a number (got: $LEAGUE_ID)" >&2
+              exit 1
+            fi
+            npm run force:reset -- --leagueId="$LEAGUE_ID"
+          else
+            npm run force:reset
+          fi
+
+      - name: Show force-flag status
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
+          LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json
+        run: npm run force:status
+

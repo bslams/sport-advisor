@@ -126,25 +126,81 @@ Copy `.env.example` → `.env` and fill in:
 | `THESPORTSDB_KEY` | TheSportsDB key for the free backup provider (defaults to `123`). Premium keys remove V1 response caps. |
 | `THESPORTSDB_V2_KEY` | Optional premium V2 key. Enables the full league-season schedule endpoint during empty-cache bootstrap; a premium `THESPORTSDB_KEY` is reused when this is unset. |
 | `THESPORTSDB_MAX_REQUESTS` | Optional per-process TheSportsDB request cap; UEFA jobs default to 10. |
-| `THESPORTSDB_ROUND_REQUESTS_PER_LEAGUE` / `THESPORTSDB_H2H_ROUND_REQUESTS_PER_LEAGUE` | Optional per-run backfill limits (defaults 8 / 4); unfinished history resumes from Redis on the next run. |
+| `THESPORTSDB_H2H_ROUND_REQUESTS_PER_LEAGUE` | Optional per-run previous-season H2H round limit (default 4); unfinished history resumes from Redis on the next run. |
+| `THESPORTSDB_BACKFILL_ROUNDS` | Recent rounds rechecked before the current matchweek on every refresh (default 3). |
+| `THESPORTSDB_GAP_ROUNDS_PER_RUN` | Older missing current-season rounds backfilled per league per refresh (default 10). |
+| `THESPORTSDB_FORCE_ROUNDS_PER_RUN` | Rounds force-updated per league per `force:history` run (default 40 = all). |
 | `ODDS_API_KEY` | The Odds API key for market-implied Over/Under 2.5 (optional). |
 | `UPSTASH_REDIS_REST_URL` / `..._TOKEN` | Upstash Redis cache (falls back to in-memory). |
 | `GMAIL_USER` / `GMAIL_APP_PASSWORD` | Gmail sender (App Password, not login password). |
-
-Targeted TheSportsDB refreshes can be run independently. The raw league cache stores
-the last fetched rounds, so interrupted jobs resume without discarding existing data:
-
-```bash
-npm run refresh:league -- --leagueId=78
-npm run refresh:uefa -- --leagueId=2 --maxRequests=10
-npm run refresh:all-leagues
-```
-
-`refresh:all-leagues` processes non-UEFA competitions first, then runs Champions
-League, Europa League, and Conference League sequentially with a ten-request cap
-per competition.
 | `MAIL_TO` | Recipient (defaults to `GMAIL_USER`). |
 | `CRON_SECRET` | Bearer token protecting `/api/cron/daily`. |
+
+### Manual TheSportsDB refresh jobs
+
+Targeted TheSportsDB refreshes can be run independently. The raw league cache in
+Redis stores every fetched round, so interrupted jobs resume without discarding
+existing data:
+
+```bash
+npm run refresh:league -- --leagueId=78            # one league
+npm run refresh:league -- --leagueId=78 --force    # one league, even if already fetched today
+npm run refresh:uefa -- --leagueId=2 --maxRequests=10
+npm run refresh:all-leagues                        # every league
+npm run refresh:all-leagues -- --force             # every league, even if already fetched today
+```
+
+- A league already fetched successfully today (Asia/Bangkok date) is skipped
+  without any provider request unless `--force` is given.
+- Each refresh rechecks the current matchweek plus the 3 rounds before it, then
+  backfills older missing current-season rounds (oldest first, 10 per run).
+  Rounds already stored completely in Redis are never requested again. While
+  older rounds are still missing, the league stays "incomplete" for today, so
+  the next run continues with the next missing round.
+- `refresh:all-leagues` processes non-UEFA competitions first, then runs
+  Champions League, Europa League, and Conference League sequentially with a
+  ten-request cap per competition.
+- When TheSportsDB rate-limits or blocks the run (`Cloudflare access challenge`),
+  all further TheSportsDB requests in that run are skipped and cached data is
+  kept. Wait a few minutes and run the command again; it resumes where it stopped.
+
+### Force-refresh all history (manual job)
+
+Re-fetches **every current-season round up to the upcoming match** for every
+TheSportsDB league, even rounds that are already stored. Use it to pick up
+corrected scores or to rebuild history from scratch. Each round has a force
+flag stored in Redis (with the league's TheSportsDB event cache):
+
+| Flag | Meaning |
+| --- | --- |
+| `N` | Round not force-updated yet in the current cycle — fetched by the next `force:history` run. |
+| `Y` | Round already force-updated (all of its matches finished/postponed/cancelled) — never fetched again until the flags are reset. |
+
+```bash
+npm run force:history                        # all leagues
+npm run force:history -- --leagueId=262      # one league (e.g. Liga MX)
+npm run force:status                         # show flag-Y rounds and progress per league (no provider requests)
+npm run force:reset                          # reset all force flags back to N
+npm run force:reset -- --leagueId=262        # reset one league only
+```
+
+How it works:
+
+1. `force:history` walks the leagues (non-UEFA first, then UEFA). A league whose
+   rounds are all flag `Y` is skipped without any provider request.
+2. For every other league it fetches each round with flag `N`, oldest first,
+   about one request every 2 seconds. A round is set to flag `Y` once every match
+   in it is settled. The round in progress (upcoming match not played yet) is
+   fetched but stays `N`; it is not history yet.
+3. Progress is saved after every round. If TheSportsDB rate-limits/blocks the
+   run, the job stops immediately; run `npm run force:history` again later and
+   it continues with the remaining `N` rounds only. Repeat until the summary
+   says every league is complete.
+4. Stats are recalculated and stored in the scan payload after each league, so
+   the website shows the refreshed history right away.
+5. Run `npm run force:reset` to start a new force cycle. It only clears the
+   flags. Cached matches are kept. Flags also reset automatically when a league
+   starts a new season.
 
 ### Automatic Facebook social posts
 
@@ -258,6 +314,20 @@ matches, or history, run the
 workflow manually from the **Actions** tab. It runs
 `npm run reset:refresh-status`; run `npm run fetch:latest` afterward to retry
 all leagues.
+
+Two more manual-only workflows (no schedule; **Actions → select workflow → Run
+workflow**) drive the force-history job described above:
+
+| Workflow | Runs | Input |
+| --- | --- | --- |
+| [`force-history.yml`](.github/workflows/force-history.yml) | `npm run force:history`, then `npm run force:status` | Optional `leagueId` (empty = all leagues). Re-run it until the status shows every league complete. |
+| [`force-reset.yml`](.github/workflows/force-reset.yml) | `npm run force:reset`, then `npm run force:status` | Optional `leagueId` (empty = reset all leagues). |
+
+Both share the `force-history` concurrency group, so a reset never runs while a
+force refresh is writing the same Redis keys. They need the
+`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` secrets so the flags
+persist between runs (otherwise the `.cache` folder is carried over with
+`actions/cache`, like the daily job).
 
 Because it runs entirely inside the GitHub-hosted runner, it does **not** depend
 on the app being deployed — you only need the repo and the secrets below.

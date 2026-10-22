@@ -39,6 +39,20 @@ const DEFAULT_H2H_ROUND_REQUESTS_PER_LEAGUE = 4;
 let providerRequestCount = 0;
 let providerRateLimitTripped = false;
 
+/** True once TheSportsDB blocked/rate-limited this process (all later calls are skipped). */
+export function theSportsDbRateLimited(): boolean {
+  return providerRateLimitTripped;
+}
+
+/**
+ * Force-history mode (set by `npm run force:history`): every current-season
+ * round up to the upcoming round is re-fetched once, even if already stored,
+ * and flagged as force-updated so later runs skip it until the flags are reset.
+ */
+function forceHistoryMode(): boolean {
+  return process.env.THESPORTSDB_FORCE_HISTORY === '1';
+}
+
 function providerRequestBudget(): number | null {
   const raw = process.env.THESPORTSDB_MAX_REQUESTS?.trim();
   if (!raw) return null;
@@ -90,6 +104,9 @@ export async function providerRequest(
       console.warn(
         `[thesportsdb] Cloudflare access challenge detected for ${url}; treating as blocked response`,
       );
+      // Same as a 403/429: stop all further TheSportsDB requests in this
+      // process (previously every later league still sent a blocked request).
+      providerRateLimitTripped = true;
       return new Response(null, {
         status: 403,
         statusText: 'Cloudflare access challenge',
@@ -186,6 +203,56 @@ export const TSDB_LEAGUE_IDS: Record<number, string> = {
 };
 
 export const TSDB_SUPPORTED_LEAGUE_IDS = Object.keys(TSDB_LEAGUE_IDS).map(Number);
+
+export interface ForceHistoryStatus {
+  tsdbLeagueId: string;
+  /** All history rounds up to the upcoming round have force flag = 'Y'. */
+  complete: boolean;
+  /** Rounds whose force flag = 'Y'. */
+  forcedRounds: number[];
+}
+
+/** Force-history flags of a league for the current season (no provider calls). */
+export async function readForceHistoryStatus(
+  leagueId: number,
+  now: Date = new Date(),
+): Promise<ForceHistoryStatus | null> {
+  const tsdbLeagueId = TSDB_LEAGUE_IDS[leagueId];
+  if (!tsdbLeagueId) return null;
+  const entry = await readTsdbLeagueEvents(tsdbLeagueId);
+  const expectedKey = `${TSDB_CACHE_SCHEMA}/${leagueSeasonInfo(leagueId, now).key}`;
+  const valid =
+    entry !== null &&
+    typeof entry.forceSeasonKey === 'string' &&
+    entry.forceSeasonKey.split(':')[0] === expectedKey;
+  return {
+    tsdbLeagueId,
+    complete: valid && entry!.forceComplete === true,
+    forcedRounds: valid ? [...(entry!.forcedRounds ?? [])].sort((a, b) => a - b) : [],
+  };
+}
+
+/**
+ * Reset force-history flags to 'N' (all leagues, or only `leagueIds`).
+ * Cached events are kept; only the flags are cleared. Returns reset leagues.
+ */
+export async function resetForceHistoryFlags(leagueIds?: readonly number[]): Promise<number[]> {
+  const reset: number[] = [];
+  for (const [leagueIdStr, tsdbLeagueId] of Object.entries(TSDB_LEAGUE_IDS)) {
+    const leagueId = Number(leagueIdStr);
+    if (leagueIds && !leagueIds.includes(leagueId)) continue;
+    const entry = await readTsdbLeagueEvents(tsdbLeagueId);
+    if (!entry) continue;
+    if ((entry.forcedRounds?.length ?? 0) === 0 && entry.forceComplete !== true) continue;
+    await writeTsdbLeagueEvents(tsdbLeagueId, {
+      ...entry,
+      forcedRounds: [],
+      forceComplete: false,
+    });
+    reset.push(leagueId);
+  }
+  return reset;
+}
 
 interface TsdbEvent {
   idEvent: string;
@@ -354,6 +421,13 @@ const DAILY_SUPPLEMENT_DAYS_BY_LEAGUE: Record<string, number> = {
 };
 const RECENT_RESULT_RECHECK_DAYS = 2;
 const RECENT_ROUNDS_RECHECK_COUNT = 3;
+/** Older missing rounds backfilled per league per refresh (THESPORTSDB_GAP_ROUNDS_PER_RUN). */
+const DEFAULT_GAP_ROUNDS_PER_RUN = 10;
+const SETTLED_STATUS_PATTERN = /postpon|cancel|abandon|award|suspend|walkover/i;
+const UNSCORED_EVENT_SETTLED_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+const GAP_ROUND_REQUEST_SPACING_MS = 2100;
+/** Force-history rounds fetched per league per run (THESPORTSDB_FORCE_ROUNDS_PER_RUN). */
+const DEFAULT_FORCE_ROUNDS_PER_RUN = 40;
 const UEFA_SCHEDULE_SLUGS: Record<string, string> = {
   4480: 'uefa-champions-league',
   4481: 'uefa-europa-league',
@@ -383,7 +457,12 @@ async function fetchSeasonEvents(
   seasonInfo: LeagueSeasonInfo,
   now: Date,
   skipPreviousSeason: boolean,
-): Promise<{ events: TsdbEvent[]; rateLimited: boolean; currentSeasonStrs: string[] }> {
+): Promise<{
+  events: TsdbEvent[];
+  rateLimited: boolean;
+  currentSeasonStrs: string[];
+  backfillPending: boolean;
+}> {
   let rateLimited = false;
   const byId = new Map<string, TsdbEvent>();
   const h2hById = new Map<string, TsdbEvent>();
@@ -475,7 +554,7 @@ async function fetchSeasonEvents(
 
   const getEvents = async (
     url: string,
-  ): Promise<{ events: TsdbEvent[] | null; limited: boolean }> => {
+  ): Promise<{ events: TsdbEvent[] | null; limited: boolean; failed?: boolean }> => {
     try {
       const res = await providerRequest(url);
       if (res.status === 429 || res.status === 403) {
@@ -485,12 +564,12 @@ async function fetchSeasonEvents(
         );
         return { events: null, limited: true };
       }
-      if (!res.ok) return { events: null, limited: false };
+      if (!res.ok) return { events: null, limited: false, failed: true };
       const json = (await res.json()) as { events?: TsdbEvent[] | null };
       return { events: json.events ?? null, limited: false };
     } catch (err) {
       console.warn(`[thesportsdb] fetch failed ${url}`, err);
-      return { events: null, limited: false };
+      return { events: null, limited: false, failed: true };
     }
   };
 
@@ -521,6 +600,22 @@ async function fetchSeasonEvents(
     : 0;
   let h2hComplete = h2hCacheMatchesSeason && cached?.h2hComplete === true;
   let h2hRateLimited = false;
+  // Argentina restarts round numbers per tournament, so round ids are ambiguous.
+  const roundTrackingEnabled = tsdbLeagueId !== '4406';
+  const completedRounds = new Set<number>(
+    cacheMatchesSeason && roundTrackingEnabled ? (cached!.completedRounds ?? []) : [],
+  );
+  const completedRoundsList = () => [...completedRounds].sort((a, b) => a - b);
+  // Force-history flags ('Y' = round in forcedRounds). Only valid for the
+  // season/tournament key they were recorded under.
+  const forceMode = forceHistoryMode();
+  const forceFlagsValid =
+    cacheMatchesSeason &&
+    typeof cached!.forceSeasonKey === 'string' &&
+    cached!.forceSeasonKey === cached!.seasonKey;
+  const forcedRounds = new Set<number>(forceFlagsValid ? (cached!.forcedRounds ?? []) : []);
+  let forceComplete = forceFlagsValid && cached!.forceComplete === true;
+  let forceSeasonKey: string | undefined = forceFlagsValid ? cached!.forceSeasonKey : undefined;
 
   // Serialized snapshot of the last cache entry known to be stored. Writing an
   // identical entry again only costs a Redis GET + SET of the whole events
@@ -530,6 +625,10 @@ async function fetchSeasonEvents(
         seasonStr: cached.seasonStr,
         seasonKey: cached.seasonKey,
         lastRoundFetched: cached.lastRoundFetched,
+        completedRounds: cached.completedRounds ?? [],
+        forcedRounds: cached.forcedRounds ?? [],
+        forceComplete: cached.forceComplete ?? false,
+        forceSeasonKey: cached.forceSeasonKey,
         events: cached.events,
         h2hSeasonStr: cached.h2hSeasonStr,
         h2hLastRoundFetched: cached.h2hLastRoundFetched,
@@ -562,6 +661,12 @@ async function fetchSeasonEvents(
     const h2hEvents = canonicalEvents.filter((event) =>
       h2hEventIds.has(event.idEvent),
     );
+    // A new season/tournament key invalidates earlier force flags.
+    if (forceSeasonKey !== undefined && forceSeasonKey !== detectedSeasonKey) {
+      forcedRounds.clear();
+      forceComplete = false;
+    }
+    forceSeasonKey = detectedSeasonKey;
     const entry = {
       seasonStr,
       seasonKey: detectedSeasonKey,
@@ -569,6 +674,10 @@ async function fetchSeasonEvents(
         lastRoundFetched,
         cacheMatchesSeason ? cached!.lastRoundFetched : 0,
       ),
+      completedRounds: completedRoundsList(),
+      forcedRounds: [...forcedRounds].sort((a, b) => a - b),
+      forceComplete,
+      forceSeasonKey,
       events: currentEvents,
       h2hSeasonStr,
       h2hLastRoundFetched,
@@ -679,7 +788,16 @@ async function fetchSeasonEvents(
     );
   }
 
-  const past = quietPeriod
+  // Once TheSportsDB blocks this league's first request (Cloudflare / 429),
+  // every further request in the run fails the same way. Skip them; cached
+  // events are still used and the league stays incomplete for a retry.
+  if (rateLimited) {
+    console.warn(
+      `[thesportsdb] league ${tsdbLeagueId}: provider is blocking requests; ` +
+        'skipping the remaining requests for this league (cached data kept, retry next refresh)',
+    );
+  }
+  const past = quietPeriod || rateLimited
     ? { events: null, limited: false }
     : await getEvents(`${base()}/eventspastleague.php?id=${tsdbLeagueId}`);
   await addAndPersist(past.events);
@@ -699,7 +817,7 @@ async function fetchSeasonEvents(
         : tsdbLeagueId === '5281'
           ? Math.max(configuredDailySupplementDays, 40)
           : configuredDailySupplementDays;
-  if (apiKey() === '123' && dailySupplementDays !== undefined) {
+  if (apiKey() === '123' && dailySupplementDays !== undefined && !rateLimited) {
     const recentSupplementDays = Math.max(
       0,
       Math.min(dailySupplementDays, MAX_DAILY_SUPPLEMENT_DAYS),
@@ -728,7 +846,7 @@ async function fetchSeasonEvents(
   }
 
   const scheduleSlug = UEFA_SCHEDULE_SLUGS[tsdbLeagueId];
-  if (scheduleSlug) {
+  if (scheduleSlug && !rateLimited) {
     const scheduleUrl =
       `https://www.thesportsdb.com/season/${tsdbLeagueId}-${scheduleSlug}/` +
       `${seasonInfo.key}&r=400`;
@@ -771,12 +889,32 @@ async function fetchSeasonEvents(
     if (!Number.isInteger(round) || round < 1 || round > MAX_ROUNDS) continue;
     finishedPerRound.set(round, (finishedPerRound.get(round) ?? 0) + 1);
   }
-  const fullRoundSize = Math.max(0, ...finishedPerRound.values());
-  // Argentina restarts round numbers per tournament, so counts are ambiguous.
+  // Typical round size = the most common finished-match count per round
+  // (ties → larger), considering only counts of at least half the largest
+  // round. Using the plain maximum let one oversized round (rescheduled
+  // fixtures folded into it, e.g. 21 vs 15 in MLS) make every normal round
+  // look incomplete; the half-max floor stops sparse 1-match rounds from
+  // non-round feeds being mistaken for complete rounds.
+  const maxRoundCount = Math.max(0, ...finishedPerRound.values());
+  const roundSizeFrequency = new Map<number, number>();
+  for (const count of finishedPerRound.values()) {
+    if (count * 2 < maxRoundCount) continue;
+    roundSizeFrequency.set(count, (roundSizeFrequency.get(count) ?? 0) + 1);
+  }
+  const fullRoundSize = [...roundSizeFrequency.entries()].reduce(
+    (best, [size, freq]) =>
+      freq > best.freq || (freq === best.freq && size > best.size) ? { size, freq } : best,
+    { size: 0, freq: 0 },
+  ).size;
+  // A round is stored when it was fetched earlier with every match settled
+  // (persisted in Redis as `completedRounds`), or when the cache already holds
+  // a full round's worth of finished matches (caches written before
+  // `completedRounds` existed). Argentina restarts round numbers per
+  // tournament, so neither signal is reliable there.
   const isRoundFullyStored = (round: number): boolean =>
-    tsdbLeagueId !== '4406' &&
-    fullRoundSize > 0 &&
-    (finishedPerRound.get(round) ?? 0) >= fullRoundSize;
+    roundTrackingEnabled &&
+    (completedRounds.has(round) ||
+      (fullRoundSize > 0 && (finishedPerRound.get(round) ?? 0) >= fullRoundSize));
   const upcomingRounds = [...byId.values()]
     .filter((event) => !isFinished(event) && event.intRound !== null)
     .filter((event) => {
@@ -786,6 +924,18 @@ async function fetchSeasonEvents(
     .map((event) => Number(event.intRound))
     .filter((round) => Number.isInteger(round) && round > 0);
   const nextKnownRound = upcomingRounds.length > 0 ? Math.min(...upcomingRounds) : undefined;
+  // Rounds with fixtures inside the 7-day scan window. A single rescheduled
+  // match from an old round (e.g. MLS round 23 replayed in October) must not
+  // pin the window to that old round, so the current matchweek is the HIGHEST
+  // round playing this week.
+  const roundsThisWeek = [...byId.values()]
+    .filter((event) => !isFinished(event) && event.intRound !== null)
+    .filter((event) => {
+      const iso = eventIso(event);
+      return iso >= nowIso && iso <= upcomingWindowEndIso;
+    })
+    .map((event) => Number(event.intRound))
+    .filter((round) => Number.isInteger(round) && round > 0 && round <= MAX_ROUNDS);
   const latestCompletedRound = Math.max(
     0,
     ...[...byId.values()]
@@ -797,49 +947,82 @@ async function fetchSeasonEvents(
     nextKnownRound !== undefined
       ? roundValues.findIndex((round) => round >= nextKnownRound)
       : -1;
-  const roundStopIndex =
-    nextKnownRound !== undefined && upcomingRoundIndex >= 0
-      ? upcomingRoundIndex + 1
-      : roundValues.length;
 
-  // Round window per refresh: only the latest N rounds before the next
-  // scheduled round (default 3, THESPORTSDB_BACKFILL_ROUNDS), plus the next
-  // round itself. Rounds already fully stored inside the window are skipped,
-  // so a normal daily run fetches just the latest round(s). Older gaps are
-  // NOT backfilled; raise THESPORTSDB_BACKFILL_ROUNDS (e.g. 40) for a one-off
-  // full-season backfill.
+  // Round plan per refresh:
+  //  1. Recent window: the current matchweek plus the N rounds before it
+  //     (default 3, THESPORTSDB_BACKFILL_ROUNDS) - keeps latest results fresh.
+  //  2. Older gaps: any earlier round of the current season not yet stored,
+  //     oldest first, up to THESPORTSDB_GAP_ROUNDS_PER_RUN (default 10) per
+  //     refresh. Remaining gaps mark the league incomplete for today, so the
+  //     next run continues from the next missing round.
+  // Rounds already stored in Redis are never requested again.
   const backfillRounds = configuredPositiveInt(
     'THESPORTSDB_BACKFILL_ROUNDS',
     RECENT_ROUNDS_RECHECK_COUNT,
   );
-  const windowEndRound = nextKnownRound ?? latestCompletedRound + 1;
+  const gapRoundsPerRun = configuredPositiveInt(
+    'THESPORTSDB_GAP_ROUNDS_PER_RUN',
+    DEFAULT_GAP_ROUNDS_PER_RUN,
+  );
+  const currentMatchweek =
+    roundsThisWeek.length > 0
+      ? Math.max(...roundsThisWeek)
+      : nextKnownRound ?? latestCompletedRound + 1;
+  const windowEndRound = Math.min(
+    MAX_ROUNDS,
+    Math.max(currentMatchweek, latestCompletedRound),
+  );
   const windowStartRound = Math.max(1, windowEndRound - backfillRounds);
-  const windowStartIndex = roundValues.findIndex((round) => round >= windowStartRound);
-  const windowEndIndex = roundValues.findIndex((round) => round > windowEndRound);
-  let roundIndex = windowStartIndex >= 0 ? windowStartIndex : roundValues.length;
-  const roundRunLimit = configuredPositiveInt(
-    'THESPORTSDB_ROUND_REQUESTS_PER_LEAGUE',
-    DEFAULT_ROUND_REQUESTS_PER_LEAGUE,
+  const roundPlanningEnabled = !fullSeasonScheduleLoaded && !quietPeriod && !rateLimited;
+  const windowRounds = roundPlanningEnabled
+    ? roundValues.filter(
+        (round) =>
+          round >= windowStartRound &&
+          round <= windowEndRound &&
+          !isRoundFullyStored(round),
+      )
+    : [];
+  // Gap backfill only for plain 1..N round leagues with reliable round ids.
+  const gapBackfillEnabled =
+    roundPlanningEnabled && roundTrackingEnabled && !ROUND_VALUES_BY_LEAGUE[tsdbLeagueId];
+  const missingGapRounds = gapBackfillEnabled
+    ? roundValues.filter((round) => round < windowStartRound && !isRoundFullyStored(round))
+    : [];
+  const gapRounds = missingGapRounds.slice(0, gapRoundsPerRun);
+  // Force history: every round up to the current matchweek whose force flag
+  // is still 'N', oldest first, regardless of what is already stored.
+  const forceRoundsPerRun = configuredPositiveInt(
+    'THESPORTSDB_FORCE_ROUNDS_PER_RUN',
+    DEFAULT_FORCE_ROUNDS_PER_RUN,
   );
-  const roundRunStopIndex = Math.min(
-    windowEndIndex >= 0 ? windowEndIndex : roundValues.length,
-    roundIndex + Math.max(roundRunLimit, backfillRounds + 1),
-  );
-
-  const plannedRounds = fullSeasonScheduleLoaded || quietPeriod
-    ? []
-    : roundValues
-        .slice(roundIndex, roundRunStopIndex)
-        .filter((round) => !isRoundFullyStored(round));
+  const forceTargetRounds =
+    forceMode && !fullSeasonScheduleLoaded && !rateLimited
+      ? roundValues.filter((round) => round <= windowEndRound && !forcedRounds.has(round))
+      : [];
+  const forceRounds = forceTargetRounds.slice(0, forceRoundsPerRun);
+  const forceRoundSet = new Set(forceRounds);
+  const isForceRound = (round: number) => forceRoundSet.has(round);
+  const plannedRounds = forceMode
+    ? [...new Set([...forceRounds, ...windowRounds, ...gapRounds])].sort((a, b) => a - b)
+    : [...windowRounds, ...gapRounds];
+  if (forceMode) {
+    console.info(
+      `[thesportsdb] force history ${tsdbLeagueId}: rounds 1-${windowEndRound}; ` +
+        `flag Y: ${forcedRounds.size > 0 ? [...forcedRounds].sort((a, b) => a - b).join(', ') : 'none'}; ` +
+        `flag N: ${forceTargetRounds.length > 0 ? forceTargetRounds.join(', ') : 'none'}; ` +
+        `fetching ${forceRounds.length > 0 ? forceRounds.join(', ') : 'none'}`,
+    );
+  }
   console.info(
     `[thesportsdb] backfill plan ${tsdbLeagueId}: latest round seen ${latestCompletedRound}` +
       (latestCompletedRound > 0
         ? ` (${finishedPerRound.get(latestCompletedRound) ?? 0}/${fullRoundSize} matches stored)`
         : '') +
-      `; next known round ${nextKnownRound ?? 'n/a'}; window ${windowStartRound}-${windowEndRound}; ` +
+      `; current matchweek ${currentMatchweek}; window ${windowStartRound}-${windowEndRound}; ` +
+      `missing older rounds ${missingGapRounds.length > 0 ? missingGapRounds.join(', ') : 'none'}; ` +
       (plannedRounds.length > 0
         ? `fetching rounds ${plannedRounds.join(', ')}`
-        : 'all rounds in window already stored'),
+        : 'all rounds already stored'),
   );
 
   const fetchedRoundsThisRun = new Set<number>();
@@ -883,31 +1066,34 @@ async function fetchSeasonEvents(
     }
   }
 
-  if (fullSeasonScheduleLoaded) {
-    roundIndex = roundStopIndex;
-  }
-  if (quietPeriod) {
-    roundIndex = Math.max(roundIndex, roundRunStopIndex);
-  }
-
-  while (
-    roundIndex < roundRunStopIndex &&
-    consecutiveEmpty < 2 &&
-    consecutiveLimited < MAX_CONSECUTIVE_LIMITED
-  ) {
-    if (isRoundFullyStored(roundValues[roundIndex])) {
-      // Keep the sequential cursor moving across rounds that are already
-      // complete (e.g. a full round delivered by eventspastleague).
-      if (roundValues[roundIndex] === lastRoundFetched + 1) {
-        lastRoundFetched = roundValues[roundIndex];
-      }
-      roundIndex++;
+  const nowMs = now.getTime();
+  let roundsLeftUnfetched = 0;
+  // Rounds the provider answered this run (events or a confirmed empty round).
+  const answeredRoundsThisRun = new Set<number>();
+  for (let planIndex = 0; planIndex < plannedRounds.length; planIndex++) {
+    const round = plannedRounds[planIndex];
+    if (consecutiveLimited >= MAX_CONSECUTIVE_LIMITED) {
+      roundsLeftUnfetched = plannedRounds.length - planIndex;
+      break;
+    }
+    // Two empty rounds past the latest played round = end of the published
+    // schedule; skip the remaining future rounds (older gaps still proceed).
+    if (round > latestCompletedRound && consecutiveEmpty >= 2) {
+      answeredRoundsThisRun.add(round); // beyond the published schedule
       continue;
     }
-    await new Promise((r) => setTimeout(r, 1200));
-    const round = roundValues[roundIndex];
+    if (isRoundFullyStored(round) && !isForceRound(round)) continue;
+    // Older-gap / forced rounds are bulk backfill: pace them at the free key's
+    // ~30 requests/minute so a long backfill does not trip Cloudflare.
+    await new Promise((r) =>
+      setTimeout(
+        r,
+        forceMode || planIndex >= windowRounds.length ? GAP_ROUND_REQUEST_SPACING_MS : 1200,
+      ),
+    );
     let events: TsdbEvent[] | null = null;
     let limited = false;
+    let failed = false;
     const seasonStrCandidates = [
       seasonStr,
       ...currentSeasonStrs.filter((candidate) => candidate !== seasonStr),
@@ -920,22 +1106,33 @@ async function fetchSeasonEvents(
         limited = true;
         break;
       }
+      if (result.failed) failed = true;
       if (result.events && result.events.length > 0) {
         events = result.events;
         seasonStr = candidate;
         break;
       }
     }
-    roundIndex++;
     if (limited) {
       consecutiveLimited++;
       await persistProgress();
+      // Rate limited: stop here; this round and the rest resume next refresh.
+      roundsLeftUnfetched = plannedRounds.length - planIndex;
       break;
     }
 
     consecutiveLimited = 0;
+    if (!failed || (events && events.length > 0)) answeredRoundsThisRun.add(round);
     if (!events || events.length === 0) {
-      consecutiveEmpty++;
+      if (round > latestCompletedRound) {
+        consecutiveEmpty++;
+      } else if (!failed) {
+        // The provider confirmed this past round has no events (e.g. a
+        // skipped round number); remember it so it is not requested again.
+        if (roundTrackingEnabled) completedRounds.add(round);
+        if (isForceRound(round)) forcedRounds.add(round);
+        await persistProgress();
+      }
       continue;
     }
     consecutiveEmpty = 0;
@@ -944,15 +1141,54 @@ async function fetchSeasonEvents(
     // so season history only ever contained the ~15 events returned by
     // eventspastleague and most teams never reached the qualifying sample.)
     add(events, seasonStr);
-    // Advance the resume cursor only after a round is successfully persisted.
-    // This prevents the next refresh from re-fetching older rounds like 2/3
-    // after a partial run has already landed 2 and 3 successfully.
+    const roundEvents = events.filter((event) => event?.idEvent);
+    const roundSettled =
+      roundEvents.length > 0 && roundEvents.every((event) => isSettledEvent(event, nowMs));
+    if (roundTrackingEnabled && roundSettled) completedRounds.add(round);
+    // Force flag = 'Y' only once the round is fully history (all settled);
+    // an in-progress round stays 'N' and is re-forced on a later run.
+    if (isForceRound(round) && roundSettled) forcedRounds.add(round);
     lastRoundFetched = Math.max(lastRoundFetched, round);
     await persistProgress();
+  }
+  // Older gaps beyond this run's budget (or cut short by rate limiting) keep
+  // the league "incomplete" so the next refresh continues the backfill.
+  // Only rounds NOT requested this run count: a fetched round that is merely
+  // waiting for a rescheduled match must not force same-day retries.
+  const unfetchedGapRounds = missingGapRounds.filter(
+    (round) => !fetchedRoundsThisRun.has(round) && !isRoundFullyStored(round),
+  );
+  // Force history is complete when every target round is flagged 'Y' or was
+  // answered this run (in-progress / not-yet-played rounds are not history).
+  const forcePendingRounds = forceTargetRounds.filter(
+    (round) => !forcedRounds.has(round) && !answeredRoundsThisRun.has(round),
+  );
+  const forcePending =
+    forceMode && (rateLimited || roundsLeftUnfetched > 0 || forcePendingRounds.length > 0);
+  if (forceMode) {
+    forceComplete = !forcePending;
+    console.info(
+      `[thesportsdb] force history ${tsdbLeagueId}: ` +
+        (forceComplete
+          ? 'all history rounds force-updated (flag Y)'
+          : `still pending (flag N): ${forcePendingRounds.length > 0 ? forcePendingRounds.join(', ') : '(retry after rate limit)'}`),
+    );
+  }
+  const backfillPending =
+    unfetchedGapRounds.length > 0 || roundsLeftUnfetched > 0 || forcePending;
+  if (backfillPending) {
+    const stillMissing = unfetchedGapRounds;
+    console.info(
+      `[thesportsdb] league ${tsdbLeagueId}: older rounds still missing ` +
+        `${stillMissing.length > 0 ? stillMissing.join(', ') : '(retry pending)'}; ` +
+        'continuing on the next refresh',
+    );
   }
 
   if (
     !quietPeriod &&
+    // Once the provider has blocked this run, further calls only fail too.
+    !rateLimited &&
     upcomingRoundIndex >= 0 &&
     upcomingRoundIndex < roundValues.length &&
     !fetchedRoundsThisRun.has(roundValues[upcomingRoundIndex])
@@ -993,7 +1229,7 @@ async function fetchSeasonEvents(
     console.info(
       `[thesportsdb] skipping previous-season H2H lookup for ${tsdbLeagueId}; main rounds already started`,
     );
-  } else if (hasUpcomingFixture && !h2hComplete && !skipPreviousSeason) {
+  } else if (hasUpcomingFixture && !h2hComplete && !skipPreviousSeason && !rateLimited) {
     if (!h2hSeasonStr) {
       for (const previousSeason of previousSeasonCandidates) {
         const result = await getEvents(
@@ -1122,7 +1358,7 @@ async function fetchSeasonEvents(
     );
   }
 
-  return { events: allEvents, rateLimited, currentSeasonStrs };
+  return { events: allEvents, rateLimited, currentSeasonStrs, backfillPending };
 }
 
 function decodeHtml(value: string): string {
@@ -1411,6 +1647,20 @@ function isFinished(ev: TsdbEvent): boolean {
   return status === '' || status === 'null';
 }
 
+/**
+ * A round event that will not change any more: finished, postponed/cancelled,
+ * or so long past without a score that refetching it is pointless.
+ */
+function isSettledEvent(ev: TsdbEvent, nowMs: number): boolean {
+  if (isFinished(ev)) return true;
+  if (SETTLED_STATUS_PATTERN.test(ev.strStatus ?? '')) return true;
+  try {
+    return Date.parse(eventIso(ev)) < nowMs - UNSCORED_EVENT_SETTLED_AFTER_MS;
+  } catch {
+    return false;
+  }
+}
+
 function eventIso(ev: TsdbEvent): string {
   // TheSportsDB's strTimestamp is UTC but comes WITHOUT a timezone suffix
   // (e.g. "2026-08-23 16:00:00", "2026-08-23T16:00:00", or the API's
@@ -1562,7 +1812,7 @@ export async function buildPayloadFromTheSportsDb(
     const events = result.events;
     fetchedLeagueIds.push(leagueId);
     if (events.length === 0) {
-      if (result.rateLimited) incompleteLeagueIds.push(leagueId);
+      if (result.rateLimited || result.backfillPending) incompleteLeagueIds.push(leagueId);
       console.info(
         `[thesportsdb] completed league ${league.name} (${leagueId}): no events ` +
           `(${Date.now() - leagueStartedAt}ms)`,
@@ -1749,7 +1999,9 @@ export async function buildPayloadFromTheSportsDb(
       const phase = leaguePhaseForRound(leagueId, ev.intRound);
       return canUseLeagueRanking(leagueId, ev.intRound, phase);
     });
-    const standings = rankingNeeded
+    // Skip the table when the provider already blocked this league's requests
+    // (Cloudflare/429): it would fail the same way and cost another request.
+    const standings = rankingNeeded && !result.rateLimited
       ? await fetchLeagueTable(tsdbId, result.currentSeasonStrs, () => {
           result.rateLimited = true;
         })
@@ -1872,7 +2124,7 @@ export async function buildPayloadFromTheSportsDb(
         },
       });
     }
-    if (result.rateLimited) incompleteLeagueIds.push(leagueId);
+    if (result.rateLimited || result.backfillPending) incompleteLeagueIds.push(leagueId);
     console.info(
       `[thesportsdb] completed league ${league.name} (${leagueId}): ` +
         `${events.length} events, ${rows.filter((row) => row.leagueId === leagueId).length} rows ` +
