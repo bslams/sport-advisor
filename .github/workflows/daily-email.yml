@@ -4,21 +4,8 @@ name: Daily email
 # (removed from vercel.json): GitHub Actions runs the same self-contained job
 # (`npm run cron:local` → api/_local/runCron.ts), which refreshes match data and
 # sends the Gmail email in one process — no deployed endpoint required.
+# On-demand only. The scheduled run lives in daily-email-sequential.yml.
 on:
-  schedule:
-    # Run every 15 minutes from 17:00 UTC for 12 rounds.
-    - cron: '0 17 * * *'
-    - cron: '15 17 * * *'
-    - cron: '30 17 * * *'
-    - cron: '45 17 * * *'
-    - cron: '0 18 * * *'
-    - cron: '15 18 * * *'
-    - cron: '30 18 * * *'
-    - cron: '45 18 * * *'
-    - cron: '0 19 * * *'
-    - cron: '15 19 * * *'
-    - cron: '30 19 * * *'
-    - cron: '45 19 * * *'
   workflow_dispatch: {}
 
 # Never let two daily runs overlap (a run can take a few minutes to backfill).

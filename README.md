@@ -301,12 +301,19 @@ competition names, and their statistics are not mixed with qualifying results.
 ## Daily email scheduler (GitHub Actions)
 
 The highlights email is scheduled by
-[`.github/workflows/daily-email.yml`](.github/workflows/daily-email.yml). It runs
-the same self-contained job as `npm run cron:local` (refresh the match data, then
-send the Gmail email) every 30 minutes from **16:00 through 22:30 UTC =
-23:00 through 05:30 Asia/Bangkok**. Email delivery occurs only after all
-configured leagues are marked complete, and the workflow can also be run on
-demand from the **Actions** tab (**Run workflow**).
+[`.github/workflows/daily-email-sequential.yml`](.github/workflows/daily-email-sequential.yml)
+(**Daily email (sequential)**). It starts once a day at **03:00 Asia/Bangkok
+(20:00 UTC)** and runs up to **20 jobs strictly one after another**
+(`max-parallel: 1`), each on a fresh runner, executing the same self-contained
+job as `npm run cron:local` (refresh the match data, then send the Gmail
+email). Email delivery occurs only after all configured leagues are marked
+complete; once that happens, the remaining jobs skip completed leagues and do
+not resend the email.
+
+[`.github/workflows/daily-email.yml`](.github/workflows/daily-email.yml)
+(**Daily email**) has no schedule; run it on demand from the **Actions** tab
+(**Run workflow**). Both share the `daily-email` concurrency group, so they
+never overlap.
 
 To reset only today's provider completion flags without changing cached rows,
 matches, or history, run the

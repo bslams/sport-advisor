@@ -1,0 +1,89 @@
+name: Daily email (sequential)
+
+# Scheduled once a day at 03:00 Asia/Bangkok (20:00 UTC). One workflow run
+# executes up to 20 jobs strictly one after another (max-parallel: 1), each on
+# a fresh runner, running `npm run cron:local` (refresh match data → send the
+# Gmail email once every league is complete → social post).
+# Once today's refresh is complete and the email is sent, later jobs make no
+# provider requests: completed leagues are skipped and the email is not resent.
+on:
+  schedule:
+    - cron: '0 20 * * *' # 03:00 Asia/Bangkok
+  workflow_dispatch: {}
+
+# Shared with the on-demand "Daily email" workflow so they never overlap.
+concurrency:
+  group: daily-email
+  cancel-in-progress: false
+
+jobs:
+  send:
+    name: Daily email (job ${{ matrix.attempt }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      max-parallel: 1 # strictly one job after another
+      fail-fast: false # a failed job doesn't cancel the rest
+      matrix:
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      # Only used when Upstash isn't configured; each job saves a new entry and
+      # the next job restores the latest one.
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: sport-advisor-cache-${{ github.run_id }}-${{ matrix.attempt }}
+          restore-keys: |
+            sport-advisor-cache-
+
+      - name: Refresh data and send daily email
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          FOOTBALL_DATA_KEY: ${{ secrets.FOOTBALL_DATA_KEY }}
+          THESPORTSDB_KEY: ${{ secrets.THESPORTSDB_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          SEASON: ${{ secrets.SEASON }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          SOCIAL_POST_API_URL: ${{ secrets.SOCIAL_POST_API_URL }}
+          SOCIAL_POST_API_SECRET: ${{ secrets.SOCIAL_POST_API_SECRET }}
+          FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
+          FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
+          TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
+          TIKTOK_REFRESH_TOKEN: ${{ secrets.TIKTOK_REFRESH_TOKEN }}
+          TIKTOK_ACCESS_TOKEN_EXPIRES_AT: ${{ secrets.TIKTOK_ACCESS_TOKEN_EXPIRES_AT }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          TIKTOK_OAUTH_REDIRECT_URI: ${{ secrets.TIKTOK_OAUTH_REDIRECT_URI }}
+          TIKTOK_MEDIA_BASE_URL: ${{ secrets.TIKTOK_MEDIA_BASE_URL }}
+          TIKTOK_PRIVACY_LEVEL: ${{ secrets.TIKTOK_PRIVACY_LEVEL }}
+          LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
+          LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json
+        run: |
+          mkdir -p .cache
+          npm run cron:local
+
