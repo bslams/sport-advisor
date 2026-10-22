@@ -323,7 +323,16 @@ workflow**) drive the force-history job described above:
 | [`force-history.yml`](.github/workflows/force-history.yml) | `npm run force:history` | Optional `leagueId` (empty = all leagues). Re-run it until the status shows every league complete. |
 | [`force-reset.yml`](.github/workflows/force-reset.yml) | `npm run force:reset`, then `npm run force:status` | Optional `leagueId` (empty = reset all leagues). |
 
-Both share the `force-history` concurrency group, so a reset never runs while a
+To run the force job until it finishes without clicking repeatedly, start
+[`force-history-auto.yml`](.github/workflows/force-history-auto.yml)
+(**Force refresh history (sequential)**) once. It runs up to 10 jobs strictly
+one after another (`max-parallel: 1`), each on a fresh runner. Every job first
+checks the force flags in Redis (`npm run force:status`, no provider request):
+if no league is `[pending]` it skips; otherwise it runs `npm run force:history`
+with at most `roundsPerJob` rounds per league (input, default 10). Optional
+input `leagueId` limits it to one league. It has no schedule.
+
+All three share the `force-history` concurrency group, so a reset never runs while a
 force refresh is writing the same Redis keys. They need the
 `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` secrets so the flags
 persist between runs (otherwise the `.cache` folder is carried over with

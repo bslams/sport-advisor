@@ -1,0 +1,102 @@
+name: Force refresh history (sequential)
+
+# Start once manually. Runs up to 10 sequential jobs (one at a time, each on a
+# fresh runner). Each job force-updates rounds whose force flag is still 'N';
+# once every league is flagged 'Y', the remaining jobs skip all provider
+# requests (Redis-only status check). No schedule.
+on:
+  workflow_dispatch:
+    inputs:
+      leagueId:
+        description: 'Optional league id (e.g. 262 = Liga MX). Leave empty for all leagues.'
+        required: false
+        default: ''
+        type: string
+      roundsPerJob:
+        description: 'Max rounds force-updated per league per job.'
+        required: false
+        default: '10'
+        type: string
+
+# Shared with the manual force/reset workflows so they never overlap
+# (they all write the same Redis keys).
+concurrency:
+  group: force-history
+  cancel-in-progress: false
+
+jobs:
+  force-history:
+    name: Force refresh history (job ${{ matrix.attempt }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 1 # strictly one job after another
+      fail-fast: false # a failed job doesn't cancel the rest
+      matrix:
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      THESPORTSDB_KEY: ${{ secrets.THESPORTSDB_KEY }}
+      ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+      SEASON: ${{ secrets.SEASON }}
+      UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+      UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+      LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
+      LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json
+      THESPORTSDB_FORCE_ROUNDS_PER_RUN: ${{ inputs.roundsPerJob }}
+      LEAGUE_ID: ${{ inputs.leagueId }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      # Only used when Upstash isn't configured; each job saves a new cache entry
+      # and the next job restores the latest one.
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: sport-advisor-cache-${{ github.run_id }}-${{ matrix.attempt }}
+          restore-keys: |
+            sport-advisor-cache-
+
+      - name: Validate inputs
+        run: |
+          [[ -z "$LEAGUE_ID" || "$LEAGUE_ID" =~ ^[0-9]+$ ]] || { echo "leagueId must be a number" >&2; exit 1; }
+          [[ "$THESPORTSDB_FORCE_ROUNDS_PER_RUN" =~ ^[0-9]+$ ]] || { echo "roundsPerJob must be a number" >&2; exit 1; }
+
+      # Redis-only check (no provider request): skip the job when all complete.
+      - name: Check force status
+        id: status
+        run: |
+          mkdir -p .cache
+          ARGS=(); [ -n "$LEAGUE_ID" ] && ARGS=(-- --leagueId="$LEAGUE_ID")
+          npm run --silent force:status "${ARGS[@]}" | tee status.log
+          if grep -q '^\[pending\]' status.log; then
+            echo "complete=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+            echo "All leagues already force-updated; skipping this job."
+          fi
+
+      - name: Force refresh history
+        if: steps.status.outputs.complete != 'true'
+        run: |
+          ARGS=(); [ -n "$LEAGUE_ID" ] && ARGS=(-- --leagueId="$LEAGUE_ID")
+          npm run force:history "${ARGS[@]}"
+
