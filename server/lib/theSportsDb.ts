@@ -225,11 +225,33 @@ export async function readForceHistoryStatus(
     entry !== null &&
     typeof entry.forceSeasonKey === 'string' &&
     entry.forceSeasonKey.split(':')[0] === expectedKey;
+  const forcedRounds = valid ? [...(entry!.forcedRounds ?? [])].sort((a, b) => a - b) : [];
   return {
     tsdbLeagueId,
-    complete: valid && entry!.forceComplete === true,
-    forcedRounds: valid ? [...(entry!.forcedRounds ?? [])].sort((a, b) => a - b) : [],
+    // A stored "complete" goes stale once a new round is played (e.g. the
+    // flag was set before round 1 finished), so re-check against the events.
+    complete:
+      valid &&
+      entry!.forceComplete === true &&
+      unflaggedFinishedRounds((entry!.events as TsdbEvent[]) ?? [], forcedRounds).length === 0,
+    forcedRounds,
   };
+}
+
+/** Rounds with at least one finished event whose force flag is still 'N'. */
+function unflaggedFinishedRounds(
+  events: Iterable<TsdbEvent>,
+  forcedRounds: Iterable<number>,
+): number[] {
+  const flagged = new Set(forcedRounds);
+  const rounds = new Set<number>();
+  for (const event of events) {
+    if (!event || !isFinished(event)) continue;
+    const round = Number(event.intRound);
+    if (!Number.isInteger(round) || round < 1 || round > MAX_ROUNDS) continue;
+    if (!flagged.has(round)) rounds.add(round);
+  }
+  return [...rounds].sort((a, b) => a - b);
 }
 
 /**
@@ -1163,8 +1185,20 @@ async function fetchSeasonEvents(
   const forcePendingRounds = forceTargetRounds.filter(
     (round) => !forcedRounds.has(round) && !answeredRoundsThisRun.has(round),
   );
+  // Finished rounds never flagged 'Y' (e.g. played after an earlier run marked
+  // the league complete) keep force history pending.
+  const unflaggedPlayedRounds =
+    forceMode && !fullSeasonScheduleLoaded
+      ? unflaggedFinishedRounds(byId.values(), forcedRounds).filter(
+          (round) => !answeredRoundsThisRun.has(round),
+        )
+      : [];
   const forcePending =
-    forceMode && (rateLimited || roundsLeftUnfetched > 0 || forcePendingRounds.length > 0);
+    forceMode &&
+    (rateLimited ||
+      roundsLeftUnfetched > 0 ||
+      forcePendingRounds.length > 0 ||
+      unflaggedPlayedRounds.length > 0);
   if (forceMode) {
     forceComplete = !forcePending;
     console.info(
