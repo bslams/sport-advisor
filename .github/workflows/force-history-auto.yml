@@ -1,6 +1,6 @@
 name: Force refresh history (sequential)
 
-# Start once manually. Runs up to 10 sequential jobs (one at a time, each on a
+# Start once manually. Runs up to 20 sequential jobs (one at a time, each on a
 # fresh runner). Each job force-updates rounds whose force flag is still 'N';
 # once every league is flagged 'Y', the remaining jobs skip all provider
 # requests (Redis-only status check). No schedule.
@@ -33,7 +33,7 @@ jobs:
       max-parallel: 1 # strictly one job after another
       fail-fast: false # a failed job doesn't cancel the rest
       matrix:
-        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     env:
       THESPORTSDB_KEY: ${{ secrets.THESPORTSDB_KEY }}
       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}

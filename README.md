@@ -1,4 +1,4 @@
-# ⚽ Sport Advisor — Football Match Statistics Scanner
+# âš½ Sport Advisor â€” Football Match Statistics Scanner
 
 A responsive React web app (mobile + desktop) that scans **top-league** football
 fixtures starting within the **next 7 days**, computes per-team hit-rate
@@ -8,12 +8,12 @@ report via Gmail.
 
 - **Frontend:** Vite + React + TypeScript + Tailwind
 - **Backend:** Vercel serverless functions (`/api`)
-- **Data:** [API-Football](https://dashboard.api-football.com) → football-data.org
-  → football-data.co.uk (free half-time goals for Scotland/Turkey) → TheSportsDB,
+- **Data:** [API-Football](https://dashboard.api-football.com) â†’ football-data.org
+  â†’ football-data.co.uk (free half-time goals for Scotland/Turkey) â†’ TheSportsDB,
   with a deterministic mock-data fallback so the app always runs
 - **Cache:** Upstash Redis (free tier), refreshed once per day
 - **Email:** Gmail SMTP (App Password)
-- **Deploy:** GitHub → Vercel auto-deploy (web + `/api`); the daily email is
+- **Deploy:** GitHub â†’ Vercel auto-deploy (web + `/api`); the daily email is
   scheduled by **GitHub Actions** (`.github/workflows/daily-email.yml`)
 
 ---
@@ -24,20 +24,20 @@ England PL, England EFL Championship, England EFL Cup, England FA Cup, Spain La 
 Bundesliga, France Ligue 1, Italy Serie A,
 Scotland Premiership, Netherlands Eredivisie, Portugal Primeira Liga,
 Switzerland Super League, Norway Eliteserien, Finland Veikkausliiga, Sweden
-Allsvenskan, Belgium Jupiler Pro League, Mexico Liga MX, Brazil Série A,
+Allsvenskan, Belgium Jupiler Pro League, Mexico Liga MX, Brazil SÃ©rie A,
 Argentina Liga Profesional, Japan J1, USA MLS, North America Leagues Cup, Korea
 K1, China Super League, Australia A-League, Thai League 1,
-Saudi Pro League, Turkey Süper Lig, UEFA Champions/Europa/Conference League, AFC
+Saudi Pro League, Turkey SÃ¼per Lig, UEFA Champions/Europa/Conference League, AFC
 Champions League. Only the latest season is analysed.
 
 ## Scan conditions (OR-matched)
 
-Score in 1st-half · No score in 1st-half · Clean sheet 1st-half · No clean
-sheet in 1st-half · Score in full-time · No score in full-time · Clean sheet
-full-time · No clean sheet full-time · BTTS Yes · BTTS No · Over 2.5 · Under
+Score in 1st-half Â· No score in 1st-half Â· Clean sheet 1st-half Â· No clean
+sheet in 1st-half Â· Score in full-time Â· No score in full-time Â· Clean sheet
+full-time Â· No clean sheet full-time Â· BTTS Yes Â· BTTS No Â· Over 2.5 Â· Under
 2.5.
 
-A team qualifies if **any** enabled condition's hit-rate ≥ the threshold
+A team qualifies if **any** enabled condition's hit-rate â‰¥ the threshold
 (default **90%**) over the latest **N** matches (default **10**). When bookmaker
 odds are available (Over/Under 2.5, via The Odds API), the metric must also beat
 the market-implied probability. Clearing the inputs hides all results.
@@ -56,7 +56,7 @@ existing table-based desktop view remains in use.
 
 ```powershell
 npm install
-npm run dev          # http://localhost:5173  (uses mock data — no API needed)
+npm run dev          # http://localhost:5173  (uses mock data â€” no API needed)
 ```
 
 To exercise the real serverless API locally (no Vercel CLI required), run the
@@ -116,7 +116,7 @@ npm run lint           # type-check only (tsc --noEmit)
 
 ## Environment variables
 
-Copy `.env.example` → `.env` and fill in:
+Copy `.env.example` â†’ `.env` and fill in:
 
 | Variable | Purpose |
 | --- | --- |
@@ -173,8 +173,8 @@ flag stored in Redis (with the league's TheSportsDB event cache):
 
 | Flag | Meaning |
 | --- | --- |
-| `N` | Round not force-updated yet in the current cycle — fetched by the next `force:history` run. |
-| `Y` | Round already force-updated (all of its matches finished/postponed/cancelled) — never fetched again until the flags are reset. |
+| `N` | Round not force-updated yet in the current cycle â€” fetched by the next `force:history` run. |
+| `Y` | Round already force-updated (all of its matches finished/postponed/cancelled) â€” never fetched again until the flags are reset. |
 
 ```bash
 npm run force:history                        # all leagues
@@ -261,23 +261,23 @@ share the callback response.
 
 ### Getting the keys
 
-1. **API-Football** — register at <https://dashboard.api-football.com>, verify
+1. **API-Football** â€” register at <https://dashboard.api-football.com>, verify
    email, copy the API key from the dashboard. Free plan = 100 requests/day
    (the daily cron makes ~1 request per league).
 
-   > ⚠️ **Free-tier limitation:** API-Football's free plan only allows seasons
-   > **2022–2024**, so it cannot serve the *current* season's "next 7 days"
+   > âš ï¸ **Free-tier limitation:** API-Football's free plan only allows seasons
+   > **2022â€“2024**, so it cannot serve the *current* season's "next 7 days"
    > fixtures. When that happens the app automatically falls back to
    > **football-data.org** (below). Set `API_FOOTBALL_KEY` only if you have a
    > paid plan, or use it with `SEASON=2023` for historical testing. For real
    > current data on the free tier, use `FOOTBALL_DATA_KEY`.
-2. **Upstash Redis** — create a database at <https://console.upstash.com>, copy
+2. **Upstash Redis** â€” create a database at <https://console.upstash.com>, copy
    the **REST URL** and **REST token**.
-3. **Gmail App Password** — Google Account → Security → enable 2-Step
-   Verification → **App passwords** → generate a 16-character password.
-4. **football-data.org** — *optional fixtures fallback* for the Premier League, EFL Championship (`ELC`), La Liga, Bundesliga, Ligue 1, Serie A, Eredivisie, Portugal Primeira Liga, Brazil Série A, and UEFA Champions League. Free tier, 10 req/min. Signup: register → get token via email → store as `FOOTBALL_DATA_KEY`.
-5. **TheSportsDB** — *free backup that fills leagues the above don't cover* (EFL Cup, FA Cup, Scotland, Greece, Switzerland, Norway, Finland, Sweden, Belgium, Mexico, Argentina, J1, MLS, North America Leagues Cup, Chinese Super League, A-League, Thai, Saudi, Süper Lig, Europa League, Conference League). Public test key `123` works with no signup; a low-cost Patreon key lifts the free-tier caps and returns full-season history. Store as `THESPORTSDB_KEY` (defaults to `123`). North America Leagues Cup passed the latest-five official-source verification. EFL Cup and FA Cup are enabled with their current-season competition mappings; if no 2026-27 fixtures have started, no rows are emitted and stale prior-season matches are excluded. South Korea K1 and AFC Champions League remain configured in the scan list but have no reliable live-provider mapping, so they do not produce live rows. The provider cache keeps the current season for statistics and separately backfills the previous season for head-to-head history, so early-season J1 and Liga MX fixtures can still show prior meetings without inflating current-season counts. Argentina Liga Profesional uses the newest completed round-1 event to detect the active tournament dynamically, because TheSportsDB combines multiple tournaments under one calendar-year season label. TheSportsDB timestamps are normalized as UTC, including its `MM/DD/YYYY HH:mm:ss` response format. For all three UEFA competitions, the app supplements the league APIs with daily event queries and the public round-400 season schedule page: daily queries recover nearby fixtures, while the schedule page recovers qualifying fixtures omitted by the JSON API, including upcoming matches and regardless of which API key is configured. Saudi Pro League and Argentina Liga Profesional also receive bounded daily event reconciliation when the public key is used, because their round endpoints can temporarily report recently completed matches as `NS` with null scores.
-6. **football-data.co.uk** — *free, no key or signup required.* Supplies real half-time goals (`HTHG`/`HTAG`) for **Scotland (Premiership)** and **Turkey (Süper Lig)** — the two fallback leagues TheSportsDB doesn't provide first-half scores for, so their **Score in 1st-half** / **No clean sheet 1st-half** metrics are no longer blank. It's fully self-contained: historical results come from its current-season file (`mmz4281/<season>/{SC0,T1}.csv`, current season only — no prior-season matches are blended in, so early in a new season the sample size is simply however many matches have been played so far) and the upcoming fixture from the shared `fixtures.csv`, both using identical team names. `fixtures.csv` only lists near-term fixtures, so a league is covered here only when its next match is already posted there; otherwise that league gracefully falls back to TheSportsDB (fixture present, but 1st-half metrics show "no data"). Note: its *other* "extra leagues" files (Japan, MLS, etc.) contain full-time goals only — no half-time — which is why coverage here is limited to Scotland + Turkey.
+3. **Gmail App Password** â€” Google Account â†’ Security â†’ enable 2-Step
+   Verification â†’ **App passwords** â†’ generate a 16-character password.
+4. **football-data.org** â€” *optional fixtures fallback* for the Premier League, EFL Championship (`ELC`), La Liga, Bundesliga, Ligue 1, Serie A, Eredivisie, Portugal Primeira Liga, Brazil SÃ©rie A, and UEFA Champions League. Free tier, 10 req/min. Signup: register â†’ get token via email â†’ store as `FOOTBALL_DATA_KEY`.
+5. **TheSportsDB** â€” *free backup that fills leagues the above don't cover* (EFL Cup, FA Cup, Scotland, Greece, Switzerland, Norway, Finland, Sweden, Belgium, Mexico, Argentina, J1, MLS, North America Leagues Cup, Chinese Super League, A-League, Thai, Saudi, SÃ¼per Lig, Europa League, Conference League). Public test key `123` works with no signup; a low-cost Patreon key lifts the free-tier caps and returns full-season history. Store as `THESPORTSDB_KEY` (defaults to `123`). North America Leagues Cup passed the latest-five official-source verification. EFL Cup and FA Cup are enabled with their current-season competition mappings; if no 2026-27 fixtures have started, no rows are emitted and stale prior-season matches are excluded. South Korea K1 and AFC Champions League remain configured in the scan list but have no reliable live-provider mapping, so they do not produce live rows. The provider cache keeps the current season for statistics and separately backfills the previous season for head-to-head history, so early-season J1 and Liga MX fixtures can still show prior meetings without inflating current-season counts. Argentina Liga Profesional uses the newest completed round-1 event to detect the active tournament dynamically, because TheSportsDB combines multiple tournaments under one calendar-year season label. TheSportsDB timestamps are normalized as UTC, including its `MM/DD/YYYY HH:mm:ss` response format. For all three UEFA competitions, the app supplements the league APIs with daily event queries and the public round-400 season schedule page: daily queries recover nearby fixtures, while the schedule page recovers qualifying fixtures omitted by the JSON API, including upcoming matches and regardless of which API key is configured. Saudi Pro League and Argentina Liga Profesional also receive bounded daily event reconciliation when the public key is used, because their round endpoints can temporarily report recently completed matches as `NS` with null scores.
+6. **football-data.co.uk** â€” *free, no key or signup required.* Supplies real half-time goals (`HTHG`/`HTAG`) for **Scotland (Premiership)** and **Turkey (SÃ¼per Lig)** â€” the two fallback leagues TheSportsDB doesn't provide first-half scores for, so their **Score in 1st-half** / **No clean sheet 1st-half** metrics are no longer blank. It's fully self-contained: historical results come from its current-season file (`mmz4281/<season>/{SC0,T1}.csv`, current season only â€” no prior-season matches are blended in, so early in a new season the sample size is simply however many matches have been played so far) and the upcoming fixture from the shared `fixtures.csv`, both using identical team names. `fixtures.csv` only lists near-term fixtures, so a league is covered here only when its next match is already posted there; otherwise that league gracefully falls back to TheSportsDB (fixture present, but 1st-half metrics show "no data"). Note: its *other* "extra leagues" files (Japan, MLS, etc.) contain full-time goals only â€” no half-time â€” which is why coverage here is limited to Scotland + Turkey.
 
 UEFA qualifying fixtures are tracked separately from the main competition, so rows
 display as `UCL qualification`, `UEFA Europa League qualification`, or
@@ -290,11 +290,11 @@ competition names, and their statistics are not mixed with qualifying results.
 
 1. Push this repo to GitHub.
 2. Import the repo at <https://vercel.com/new> (framework auto-detected as Vite).
-3. Add all environment variables above in **Project → Settings → Environment
+3. Add all environment variables above in **Project â†’ Settings â†’ Environment
    Variables**.
 4. Deploy. Every push to the main branch auto-deploys.
 
-> The daily email is **not** scheduled by Vercel Cron anymore — it's run by
+> The daily email is **not** scheduled by Vercel Cron anymore â€” it's run by
 > GitHub Actions (see below). The `/api/cron/daily` endpoint still exists and
 > can be triggered manually if you want the serverless path.
 
@@ -322,7 +322,7 @@ workflow manually from the **Actions** tab. It runs
 `npm run reset:refresh-status`; run `npm run fetch:latest` afterward to retry
 all leagues.
 
-Two more manual-only workflows (no schedule; **Actions → select workflow → Run
+Two more manual-only workflows (no schedule; **Actions â†’ select workflow â†’ Run
 workflow**) drive the force-history job described above:
 
 | Workflow | Runs | Input |
@@ -332,7 +332,7 @@ workflow**) drive the force-history job described above:
 
 To run the force job until it finishes without clicking repeatedly, start
 [`force-history-auto.yml`](.github/workflows/force-history-auto.yml)
-(**Force refresh history (sequential)**) once. It runs up to 10 jobs strictly
+(**Force refresh history (sequential)**) once. It runs up to 20 jobs strictly
 one after another (`max-parallel: 1`), each on a fresh runner. Every job first
 checks the force flags in Redis (`npm run force:status`, no provider request):
 if no league is `[pending]` it skips; otherwise it runs `npm run force:history`
@@ -346,14 +346,14 @@ persist between runs (otherwise the `.cache` folder is carried over with
 `actions/cache`, like the daily job).
 
 Because it runs entirely inside the GitHub-hosted runner, it does **not** depend
-on the app being deployed — you only need the repo and the secrets below.
+on the app being deployed â€” you only need the repo and the secrets below.
 After a successful social post, `npm run cron:local` records the Bangkok
 calendar date and skips another social post on later runs that same day.
 `npm run social:local` remains a manual force-publish command.
 
 ### Required repository secrets
 
-Add these under **Repo → Settings → Secrets and variables → Actions → New
+Add these under **Repo â†’ Settings â†’ Secrets and variables â†’ Actions â†’ New
 repository secret** (same values as your `.env`). All are optional except the
 Gmail ones needed to actually send mail:
 
@@ -370,7 +370,7 @@ Gmail ones needed to actually send mail:
 
 If Upstash isn't configured, the workflow persists the provider cache (notably
 TheSportsDB's round backfill) between runs via `actions/cache`, so each day only
-fetches new rounds — this keeps the shared free TheSportsDB key from getting
+fetches new rounds â€” this keeps the shared free TheSportsDB key from getting
 rate-limited.
 
 ### Data loading behavior
