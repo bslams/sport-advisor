@@ -67,12 +67,4 @@ jobs:
             npm run force:history
           fi
 
-      - name: Show force-flag status
-        if: always()
-        env:
-          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
-          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
-          LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
-          LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json
-        run: npm run force:status
 

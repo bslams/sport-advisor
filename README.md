@@ -320,7 +320,7 @@ workflow**) drive the force-history job described above:
 
 | Workflow | Runs | Input |
 | --- | --- | --- |
-| [`force-history.yml`](.github/workflows/force-history.yml) | `npm run force:history`, then `npm run force:status` | Optional `leagueId` (empty = all leagues). Re-run it until the status shows every league complete. |
+| [`force-history.yml`](.github/workflows/force-history.yml) | `npm run force:history` | Optional `leagueId` (empty = all leagues). Re-run it until the status shows every league complete. |
 | [`force-reset.yml`](.github/workflows/force-reset.yml) | `npm run force:reset`, then `npm run force:status` | Optional `leagueId` (empty = reset all leagues). |
 
 Both share the `force-history` concurrency group, so a reset never runs while a
