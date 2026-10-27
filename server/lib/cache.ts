@@ -440,6 +440,40 @@ function normalizeTeamName(value: string): string {
     .trim();
 }
 
+type MatchLogItem = NonNullable<TeamStatRow['matchLog']>[number];
+
+const SAME_FIXTURE_WINDOW_MS = 36 * 60 * 60 * 1000;
+
+/**
+ * One team cannot play twice within ~1.5 days, so entries in a single team's
+ * log that close together with the same score are the same fixture reported
+ * by different providers under different spellings ("Como 1907" vs "Como").
+ * Prefers the entry whose names match the row's own team name.
+ */
+function dedupeTeamMatchLog(
+  teamName: string,
+  log: MatchLogItem[] | undefined,
+): MatchLogItem[] {
+  const own = normalizeTeamName(teamName);
+  const matchesOwnName = (m: MatchLogItem) =>
+    normalizeTeamName(m.homeTeam) === own || normalizeTeamName(m.awayTeam) === own;
+  const sorted = [...(log ?? [])].sort((a, b) => b.date.localeCompare(a.date));
+  const kept: MatchLogItem[] = [];
+  for (const item of sorted) {
+    const t = Date.parse(item.date);
+    const dupIndex = kept.findIndex(
+      (k) =>
+        k.season === item.season &&
+        Math.abs(Date.parse(k.date) - t) <= SAME_FIXTURE_WINDOW_MS &&
+        ((k.homeGoals === item.homeGoals && k.awayGoals === item.awayGoals) ||
+          (k.homeGoals === item.awayGoals && k.awayGoals === item.homeGoals)),
+    );
+    if (dupIndex === -1) kept.push(item);
+    else if (!matchesOwnName(kept[dupIndex]) && matchesOwnName(item)) kept[dupIndex] = item;
+  }
+  return kept;
+}
+
 function sourcePriority(source?: string): number {
   return (
     {
@@ -606,13 +640,14 @@ function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
     (row) => isRealDataSource(row.dataSource),
   );
   const distinctRows = dedupeRows(realRows, now).map((row) => {
-    const h2hMatchLog = (row.h2hMatchLog ?? row.matchLog ?? [])
-      .filter(
+    const h2hMatchLog = dedupeTeamMatchLog(
+      row.teamName,
+      (row.h2hMatchLog ?? row.matchLog ?? []).filter(
         (match) =>
           match.season === payload.season ||
           match.season === payload.season - 1,
-      )
-      .sort((a, b) => b.date.localeCompare(a.date));
+      ),
+    );
     const matchLog = currentSeasonMatches(h2hMatchLog, payload.season);
     const form = formFromMatchLog(row.teamName, matchLog, payload.season);
     const currentSeasonIds = new Set(matchLog.map((match) => match.fixtureId));
@@ -920,9 +955,7 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
         : undefined;
   const selectedSeason = sourceChanged ? preferred.season : season;
   const selectedPreviousSeason = sourceChanged ? preferred.previousSeason : previousSeason;
-  const mergedH2HMatchLog = [...logs.values()].sort((a, b) =>
-    b.date.localeCompare(a.date),
-  );
+  const mergedH2HMatchLog = dedupeTeamMatchLog(preferred.teamName, [...logs.values()]);
   const currentMatchLog = currentSeasonMatches(mergedH2HMatchLog);
   const previousIds = new Set(
     selectedPreviousSeason?.scoreFT?.history.map((item) => item.fixtureId) ?? [],
@@ -985,9 +1018,7 @@ function enrichRowFromCachedMatches(
     byId.set(matchLogKey(item), item);
   }
   for (const item of cachedLog) byId.set(matchLogKey(item), item);
-  const mergedH2HMatchLog = [...byId.values()].sort((a, b) =>
-    b.date.localeCompare(a.date),
-  );
+  const mergedH2HMatchLog = dedupeTeamMatchLog(row.teamName, [...byId.values()]);
   const currentMatches = currentSeasonMatches(mergedH2HMatchLog);
   const form = formFromMatchLog(row.teamName, currentMatches);
   return {
