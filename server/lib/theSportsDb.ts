@@ -662,10 +662,10 @@ async function fetchSeasonEvents(
     : null;
 
   const persistProgress = async () => {
-    const canonicalEvents = canonicalizeTeamIds([
+    const canonicalEvents = dedupeTsdbEvents(canonicalizeTeamIds([
       ...byId.values(),
       ...h2hById.values(),
-    ]);
+    ]));
     const currentEventIds = new Set(byId.keys());
     const h2hEventIds = new Set(h2hById.keys());
     const seasonStart = latestCompetitionStart(
@@ -1360,10 +1360,10 @@ async function fetchSeasonEvents(
     }
   }
 
-  const canonicalEvents = canonicalizeTeamIds([
+  const canonicalEvents = dedupeTsdbEvents(canonicalizeTeamIds([
     ...byId.values(),
     ...h2hById.values(),
-  ]);
+  ]));
   const currentEventIds = new Set(byId.keys());
   const h2hEventIds = new Set(h2hById.keys());
   const seasonStart = latestCompetitionStart(
@@ -1666,6 +1666,96 @@ function mergeTsdbEvents(
   };
 }
 
+/** Two events of the same pairing this close together are the same fixture. */
+const DUPLICATE_FIXTURE_WINDOW_MS = 36 * 60 * 60 * 1000;
+
+function eventQuality(ev: TsdbEvent): number {
+  let score = 0;
+  if (isFinished(ev)) score += 8;
+  if (ev.intHomeScoreHT != null && ev.intAwayScoreHT != null) score += 4;
+  if (ev.strTimestamp) score += 2;
+  if (!isSyntheticTeamId(ev.idHomeTeam) && !isSyntheticTeamId(ev.idAwayTeam)) score += 1;
+  return score;
+}
+
+/**
+ * TheSportsDB sometimes lists the same fixture under several idEvent values
+ * (re-imported events, timezone-shifted dates, schedule-page recovery). The
+ * same two teams cannot meet twice in one league within ~1.5 days, so collapse
+ * such clusters into the single most complete event.
+ */
+function dedupeTsdbEvents(events: TsdbEvent[]): TsdbEvent[] {
+  const pairKey = (ev: TsdbEvent): string => {
+    const a = ev.idHomeTeam || `n:${normalizedTeamName(ev.strHomeTeam)}`;
+    const b = ev.idAwayTeam || `n:${normalizedTeamName(ev.strAwayTeam)}`;
+    return a < b ? `${a}|${b}` : `${b}|${a}`;
+  };
+  const timeOf = (ev: TsdbEvent): number => {
+    try {
+      return Date.parse(eventIso(ev));
+    } catch {
+      return Number.NaN;
+    }
+  };
+
+  const groups = new Map<string, TsdbEvent[]>();
+  for (const ev of events) {
+    const key = pairKey(ev);
+    const list = groups.get(key);
+    if (list) list.push(ev);
+    else groups.set(key, [ev]);
+  }
+
+  const dropped = new Set<TsdbEvent>();
+  const replaced = new Map<TsdbEvent, TsdbEvent>();
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const sorted = [...list].sort((x, y) => timeOf(x) - timeOf(y));
+    let cluster: TsdbEvent[] = [];
+    const flush = () => {
+      if (cluster.length > 1) {
+        const ranked = [...cluster].sort(
+          (x, y) =>
+            eventQuality(y) - eventQuality(x) ||
+            Number(x.idEvent) - Number(y.idEvent),
+        );
+        const best = ranked[0];
+        let merged = best;
+        for (const other of ranked.slice(1)) {
+          // Fill gaps only (e.g. missing HT score) from the weaker duplicate.
+          merged = {
+            ...merged,
+            intHomeScoreHT: merged.intHomeScoreHT ?? other.intHomeScoreHT,
+            intAwayScoreHT: merged.intAwayScoreHT ?? other.intAwayScoreHT,
+            strTimestamp: merged.strTimestamp ?? other.strTimestamp,
+            intRound: merged.intRound ?? other.intRound,
+            strSeason: merged.strSeason ?? other.strSeason,
+          };
+          dropped.add(other);
+        }
+        replaced.set(best, merged);
+      }
+      cluster = [];
+    };
+    for (const ev of sorted) {
+      const last = cluster[cluster.length - 1];
+      if (
+        last &&
+        !(Math.abs(timeOf(ev) - timeOf(last)) <= DUPLICATE_FIXTURE_WINDOW_MS)
+      ) {
+        flush();
+      }
+      cluster.push(ev);
+    }
+    flush();
+  }
+
+  if (dropped.size === 0) return events;
+  return events
+    .filter((ev) => !dropped.has(ev))
+    .map((ev) => replaced.get(ev) ?? ev);
+}
+
 function isFinished(ev: TsdbEvent): boolean {
   if (ev.intHomeScore === null || ev.intAwayScore === null) return false;
   const status = (ev.strStatus || '').toLowerCase();
@@ -1845,7 +1935,7 @@ export async function buildPayloadFromTheSportsDb(
       now,
       cachedPreviousLeagues?.has(leagueId) ?? false,
     );
-    const events = result.events;
+    const events = dedupeTsdbEvents(result.events);
     fetchedLeagueIds.push(leagueId);
     if (events.length === 0) {
       if (result.rateLimited || result.backfillPending) incompleteLeagueIds.push(leagueId);

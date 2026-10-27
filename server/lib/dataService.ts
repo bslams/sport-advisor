@@ -232,14 +232,14 @@ function mergePayloads(
       ]),
     ],
     rows: [...higherPriority.rows, ...fallbackRows],
-    matches: [
-      ...(higherPriority.matches ?? []),
+    matches: dedupeMatches([
       ...fallbackMatches,
-    ],
-    upcomingMatches: [
-      ...(higherPriority.upcomingMatches ?? []),
+      ...(higherPriority.matches ?? []),
+    ]),
+    upcomingMatches: dedupeMatches([
       ...fallbackUpcomingMatches,
-    ],
+      ...(higherPriority.upcomingMatches ?? []),
+    ]),
   };
 }
 
@@ -461,6 +461,71 @@ function isRealPayload(payload: ScanPayload | null): payload is ScanPayload {
   );
 }
 
+type PayloadMatch = NonNullable<ScanPayload['matches']>[number];
+
+const DUPLICATE_MATCH_WINDOW_MS = 36 * 60 * 60 * 1000;
+
+function normalizedName(name: string | undefined | null): string {
+  return (name ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+/**
+ * Collapses the same fixture stored under different keys (provider event id
+ * changes, stale cache entries, timezone-shifted dates). Two teams never meet
+ * twice in one league within ~1.5 days. Later entries win ties, so callers
+ * should list higher-priority matches last.
+ */
+function dedupeMatches<T extends PayloadMatch>(list: T[]): T[] {
+  const teamKey = (id: unknown, name: string | undefined) =>
+    normalizedName(name) || String(id ?? '');
+  const quality = (m: T) =>
+    (m.homeGoals != null && m.awayGoals != null ? 2 : 0) +
+    (m.homeHalfTimeGoals != null && m.awayHalfTimeGoals != null ? 1 : 0);
+  const groups = new Map<string, { m: T; i: number }[]>();
+  list.forEach((m, i) => {
+    const a = teamKey(m.homeTeamId, m.homeTeam);
+    const b = teamKey(m.awayTeamId, m.awayTeam);
+    const key = `${m.leagueId}|${m.status}|${a < b ? `${a}|${b}` : `${b}|${a}`}`;
+    const g = groups.get(key);
+    if (g) g.push({ m, i });
+    else groups.set(key, [{ m, i }]);
+  });
+  const drop = new Set<number>();
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    g.sort((x, y) => Date.parse(x.m.date) - Date.parse(y.m.date));
+    let cluster: { m: T; i: number }[] = [];
+    const flush = () => {
+      if (cluster.length > 1) {
+        const best = cluster.reduce((acc, c) =>
+          quality(c.m) > quality(acc.m) ||
+          (quality(c.m) === quality(acc.m) && c.i > acc.i)
+            ? c
+            : acc,
+        );
+        for (const c of cluster) if (c !== best) drop.add(c.i);
+      }
+      cluster = [];
+    };
+    for (const c of g) {
+      const last = cluster[cluster.length - 1];
+      if (
+        last &&
+        !(Math.abs(Date.parse(c.m.date) - Date.parse(last.m.date)) <= DUPLICATE_MATCH_WINDOW_MS)
+      ) {
+        flush();
+      }
+      cluster.push(c);
+    }
+    flush();
+  }
+  return drop.size ? list.filter((_, i) => !drop.has(i)) : list;
+}
+
 function combineCachedPayloads(
   primary: ScanPayload | null,
   secondary: ScanPayload | null,
@@ -496,8 +561,8 @@ function combineCachedPayloads(
     ...primary,
     ...payload,
     rows: [...rows.values()],
-    matches: [...matches.values()],
-    upcomingMatches: [...upcomingMatches.values()],
+    matches: dedupeMatches([...matches.values()]),
+    upcomingMatches: dedupeMatches([...upcomingMatches.values()]),
   };
 }
 
