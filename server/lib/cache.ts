@@ -634,7 +634,111 @@ function dedupeMatches(matches: NormalizedMatch[]): NormalizedMatch[] {
   return [...merged.values()];
 }
 
-function sanitizeScanPayload(payload: ScanPayload): ScanPayload {
+/**
+ * The highest-priority provider that has rows for a league is that league's
+ * "base". Lower-priority providers (e.g. TheSportsDB) often spell the same
+ * club differently ("Como" vs "Como 1907"), which made their data appear as
+ * separate teams/matches. Rename lower-priority team names to the base
+ * provider's spelling so their data merges into the base league instead.
+ * Only unambiguous matches are renamed.
+ */
+function alignTeamNamesToBaseProvider(
+  payload: ScanPayload,
+  reference?: ScanPayload | null,
+): ScanPayload {
+  const refRows = [...(reference?.rows ?? []), ...payload.rows];
+  const owners = providerOwnersByLeague({ ...payload, rows: refRows });
+  if (owners.size === 0) return payload;
+
+  const baseNames = new Map<number, Set<string>>();
+  const addBase = (leagueId: number, name: string | undefined) => {
+    if (!name) return;
+    const set = baseNames.get(leagueId) ?? new Set<string>();
+    set.add(name);
+    baseNames.set(leagueId, set);
+  };
+  for (const row of refRows) {
+    const source = row.dataSource ?? reference?.source ?? payload.source;
+    if (source !== owners.get(row.leagueId)) continue;
+    addBase(row.leagueId, row.teamName);
+    addBase(row.leagueId, row.nextFixture?.opponent);
+    for (const m of row.h2hMatchLog ?? row.matchLog ?? []) {
+      addBase(row.leagueId, m.homeTeam);
+      addBase(row.leagueId, m.awayTeam);
+    }
+  }
+  for (const m of [
+    ...(reference?.matches ?? []),
+    ...(reference?.upcomingMatches ?? []),
+    ...(payload.matches ?? []),
+    ...(payload.upcomingMatches ?? []),
+  ]) {
+    if (m.source !== owners.get(m.leagueId)) continue;
+    addBase(m.leagueId, m.homeTeam);
+    addBase(m.leagueId, m.awayTeam);
+  }
+
+  const resolved = new Map<string, string>();
+  const canonical = (leagueId: number, source: string | undefined, name: string): string => {
+    const owner = owners.get(leagueId);
+    if (!name || !owner || source === owner) return name;
+    const names = baseNames.get(leagueId);
+    if (!names || names.has(name)) return name;
+    const cacheKey = `${leagueId}|${name}`;
+    const hit = resolved.get(cacheKey);
+    if (hit !== undefined) return hit;
+    const norm = normalizeTeamName(name);
+    let candidates = [...names].filter((b) => normalizeTeamName(b) === norm);
+    if (candidates.length === 0) {
+      candidates = [...names].filter((b) => namesLikelySame(b, name));
+    }
+    const distinct = new Set(candidates.map(normalizeTeamName));
+    const result = distinct.size === 1 ? candidates[0] : name;
+    resolved.set(cacheKey, result);
+    return result;
+  };
+
+  const alignLog = (
+    leagueId: number,
+    source: string | undefined,
+    log: TeamStatRow['matchLog'],
+  ) =>
+    log?.map((m) => ({
+      ...m,
+      homeTeam: canonical(leagueId, source, m.homeTeam),
+      awayTeam: canonical(leagueId, source, m.awayTeam),
+    }));
+  const alignMatch = (m: NormalizedMatch): NormalizedMatch => ({
+    ...m,
+    homeTeam: canonical(m.leagueId, m.source, m.homeTeam),
+    awayTeam: canonical(m.leagueId, m.source, m.awayTeam),
+  });
+
+  return {
+    ...payload,
+    rows: payload.rows.map((row) => {
+      const source = row.dataSource ?? payload.source;
+      if (source === owners.get(row.leagueId)) return row;
+      return {
+        ...row,
+        teamName: canonical(row.leagueId, source, row.teamName),
+        nextFixture: row.nextFixture
+          ? {
+              ...row.nextFixture,
+              opponent: canonical(row.leagueId, source, row.nextFixture.opponent),
+            }
+          : row.nextFixture,
+        matchLog: alignLog(row.leagueId, source, row.matchLog),
+        h2hMatchLog: alignLog(row.leagueId, source, row.h2hMatchLog),
+      };
+    }),
+    matches: payload.matches?.map(alignMatch),
+    upcomingMatches: payload.upcomingMatches?.map(alignMatch),
+  };
+}
+
+function sanitizeScanPayload(rawPayload: ScanPayload): ScanPayload {
+  const payload = alignTeamNamesToBaseProvider(rawPayload);
   const now = new Date(payload.generatedAt || Date.now());
   const realRows = payload.rows.filter(
     (row) => isRealDataSource(row.dataSource),
@@ -941,11 +1045,16 @@ function mergeRow(older: TeamStatRow, newer: TeamStatRow, now: Date): TeamStatRo
     return acc;
   }, {} as TeamStatRow['lastN']);
   const logs = new Map<string, NonNullable<TeamStatRow['h2hMatchLog']>[number]>();
-  for (const item of older.h2hMatchLog ?? older.matchLog ?? []) {
-    logs.set(matchLogKey(item), item);
-  }
-  for (const item of newer.h2hMatchLog ?? newer.matchLog ?? []) {
-    logs.set(matchLogKey(item), item);
+  // Stats, form and played count must come from the base (higher-priority)
+  // provider only. Mixing in another provider's log adds the same fixtures
+  // under different ids/names and can drop base fixtures from stat history.
+  // The lower-priority log is used only when the base row has none.
+  const preferredLog = preferred.h2hMatchLog ?? preferred.matchLog ?? [];
+  const logSources = sourceChanged
+    ? [preferredLog.length > 0 ? preferredLog : (secondary.h2hMatchLog ?? secondary.matchLog ?? [])]
+    : [older.h2hMatchLog ?? older.matchLog ?? [], newer.h2hMatchLog ?? newer.matchLog ?? []];
+  for (const source of logSources) {
+    for (const item of source) logs.set(matchLogKey(item), item);
   }
   const next =
     newer.nextFixture && new Date(newer.nextFixture.date).getTime() >= now.getTime()
@@ -1156,7 +1265,7 @@ export function mergeNormalizedMatchCache(
       protectedRichMatchKeys.add(dedupeMatchKey(match));
     }
   }
-  const sourcedPayload: ScanPayload = {
+  const sourcedPayload: ScanPayload = alignTeamNamesToBaseProvider({
     ...payload,
     rows: payload.rows.map((row) =>
       removeProtectedTsdbHistory(
@@ -1167,7 +1276,12 @@ export function mergeNormalizedMatchCache(
         protectedRichMatchKeys,
       ),
     ),
-  };
+  }, existing?.payload
+    ? {
+        ...existing.payload,
+        matches: [...(existing.payload.matches ?? []), ...(existing.matches ?? [])],
+      }
+    : null);
   const incomingMatches = normalizePayloadMatches(sourcedPayload);
   // A provider's current fixture snapshot is authoritative for the leagues it
   // successfully refreshed. Remove old scheduled records from those
