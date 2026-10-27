@@ -661,6 +661,83 @@ export function selectTopSocialMatches(
   return { windowKey: window.key, matches: selected };
 }
 
+async function publishToTikTok(
+  caption: string,
+  imageUrls: string[],
+): Promise<string> {
+  const token = await getTikTokAccessToken();
+  const baseUrl = process.env.TIKTOK_MEDIA_BASE_URL?.trim();
+  if (!token || !baseUrl) {
+    throw new Error(
+      'TikTok OAuth credentials and TIKTOK_MEDIA_BASE_URL are required',
+    );
+  }
+
+  const creatorResponse = await fetch(
+    'https://open.tiktokapis.com/v2/post/publish/creator_info/query/',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json; charset=UTF-8',
+      },
+    },
+  );
+  if (!creatorResponse.ok) {
+    throw new Error(
+      `TikTok creator info failed (${creatorResponse.status}): ${await creatorResponse.text()}`,
+    );
+  }
+  const creator = (await creatorResponse.json()) as {
+    data?: { privacy_level_options?: string[] };
+  };
+  const privacy =
+    process.env.TIKTOK_PRIVACY_LEVEL?.trim() ||
+    creator.data?.privacy_level_options?.[0];
+  if (!privacy) throw new Error('TikTok returned no usable privacy level');
+
+  const postResponse = await fetch(
+    'https://open.tiktokapis.com/v2/post/publish/content/init/',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        post_info: {
+          description: caption,
+          privacy_level: privacy,
+          disable_comment: false,
+          auto_add_music: false,
+        },
+        source_info: {
+          source: 'PULL_FROM_URL',
+          photo_cover_index: 0,
+          photo_images: imageUrls,
+        },
+        post_mode: 'DIRECT_POST',
+        media_type: 'PHOTO',
+      }),
+    },
+  );
+  if (!postResponse.ok) {
+    throw new Error(
+      `TikTok publish failed (${postResponse.status}): ${await postResponse.text()}`,
+    );
+  }
+  const result = (await postResponse.json()) as {
+    data?: { publish_id?: string };
+    error?: { code?: string; message?: string };
+  };
+  if (!result.data?.publish_id) {
+    throw new Error(
+      `TikTok publish returned no publish id: ${result.error?.code || 'unknown'} ${result.error?.message || ''}`,
+    );
+  }
+  return result.data.publish_id;
+}
+
 async function publishToFacebook(
   caption: string,
   images: GeneratedImage[],
@@ -675,82 +752,6 @@ async function publishToFacebook(
       throw new Error(`Generated image ${index + 1} has no materialized image data`);
     }
 
-    async function publishToTikTok(
-      caption: string,
-      imageUrls: string[],
-    ): Promise<string> {
-      const token = await getTikTokAccessToken();
-      const baseUrl = process.env.TIKTOK_MEDIA_BASE_URL?.trim();
-      if (!token || !baseUrl) {
-        throw new Error(
-          'TikTok OAuth credentials and TIKTOK_MEDIA_BASE_URL are required',
-        );
-      }
-
-      const creatorResponse = await fetch(
-        'https://open.tiktokapis.com/v2/post/publish/creator_info/query/',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json; charset=UTF-8',
-          },
-        },
-      );
-      if (!creatorResponse.ok) {
-        throw new Error(
-          `TikTok creator info failed (${creatorResponse.status}): ${await creatorResponse.text()}`,
-        );
-      }
-      const creator = (await creatorResponse.json()) as {
-        data?: { privacy_level_options?: string[] };
-      };
-      const privacy =
-        process.env.TIKTOK_PRIVACY_LEVEL?.trim() ||
-        creator.data?.privacy_level_options?.[0];
-      if (!privacy) throw new Error('TikTok returned no usable privacy level');
-
-      const postResponse = await fetch(
-        'https://open.tiktokapis.com/v2/post/publish/content/init/',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            post_info: {
-              description: caption,
-              privacy_level: privacy,
-              disable_comment: false,
-              auto_add_music: false,
-            },
-            source_info: {
-              source: 'PULL_FROM_URL',
-              photo_cover_index: 0,
-              photo_images: imageUrls,
-            },
-            post_mode: 'DIRECT_POST',
-            media_type: 'PHOTO',
-          }),
-        },
-      );
-      if (!postResponse.ok) {
-        throw new Error(
-          `TikTok publish failed (${postResponse.status}): ${await postResponse.text()}`,
-        );
-      }
-      const result = (await postResponse.json()) as {
-        data?: { publish_id?: string };
-        error?: { code?: string; message?: string };
-      };
-      if (!result.data?.publish_id) {
-        throw new Error(
-          `TikTok publish returned no publish id: ${result.error?.code || 'unknown'} ${result.error?.message || ''}`,
-        );
-      }
-      return result.data.publish_id;
-    }
     const form = new FormData();
     form.set('source', new Blob([image.data], {
       type: image.contentType || 'image/png',
@@ -802,9 +803,10 @@ async function publishSocialSelection(
       window: selection.windowKey,
     };
   }
-  const caption = buildSocialCaption(selection.matches);
-  const imageBatches = splitMatchesIntoImages(selection.matches);
-  const images = imageBatches.map((batch) => renderSocialImage(batch));
+  // One post = exactly ONE picture containing at most 5 popular matches.
+  const postMatches = selection.matches.slice(0, 5);
+  const caption = buildSocialCaption(postMatches);
+  const images = [renderSocialImage(postMatches)];
   const facebookEnabled =
     Boolean(process.env.FACEBOOK_PAGE_ID && process.env.FACEBOOK_PAGE_ACCESS_TOKEN);
   const tiktokEnabled = Boolean(
@@ -829,14 +831,10 @@ async function publishSocialSelection(
     }
     if (tiktokEnabled) {
       const mediaBase = process.env.TIKTOK_MEDIA_BASE_URL!.replace(/\/+$/, '');
-      const imageUrls = options.topFive
-        ? [
-          `${mediaBase}?date=${encodeURIComponent(selection.windowKey)}&selection=top5&batch=0`,
-          ]
-        : images.map(
-            (_, index) =>
-              `${mediaBase}?date=${encodeURIComponent(selection.windowKey)}&batch=${index}`,
-          );
+      // Exactly one picture per post.
+      const imageUrls = [
+        `${mediaBase}?date=${encodeURIComponent(selection.windowKey)}&selection=top5&batch=0`,
+      ];
       tiktokPostId = await publishToTikTok(caption, imageUrls);
     }
   } catch (error) {
@@ -866,7 +864,7 @@ export async function publishSocialMatches(
   now: Date = new Date(),
   options: { force?: boolean } = {},
 ) {
-  const selection = selectSocialMatches(payload, now);
+  const selection = selectTopSocialMatches(payload, now);
   return publishSocialSelection(selection, now, options);
 }
 

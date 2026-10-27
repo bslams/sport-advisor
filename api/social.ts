@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { refreshPayload } from '../server/lib/dataService.js';
-import { publishSocialMatches } from '../server/lib/socialPublisher.js';
+import { publishTopSocialMatches } from '../server/lib/socialPublisher.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -18,7 +18,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const now = new Date();
     const payload = await refreshPayload(now);
-    const social = await publishSocialMatches(payload, now, { force: true });
+    const social = await publishTopSocialMatches(payload, now);
     res.status(200).json({
       ok: true,
       generatedAt: payload.generatedAt,
