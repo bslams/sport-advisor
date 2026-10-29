@@ -1,4 +1,6 @@
 import { Resvg } from '@resvg/resvg-js';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ScanPayload, TeamStatRow, MetricKey } from '../../shared/types.js';
 import {
   DEFAULT_CRITERIA,
@@ -425,7 +427,19 @@ export function renderSocialImage(matches: SocialMatch[]): GeneratedImage {
     <text x="55" y="${footerY + 40}" fill="#18c9ff" font-size="17" letter-spacing="2" font-family="Arial,sans-serif">DATA-DRIVEN - WORLDWIDE LEAGUES - MATCH STATS</text>
     <text x="1145" y="${footerY + 60}" text-anchor="end" fill="#19c9ff" font-size="18" font-weight="700" font-family="Arial,sans-serif">SPORT ADVISOR</text>
   </svg>`;
-  const png = new Resvg(svg, { fitTo: { mode: 'width', value: 1600 } }).render().asPng();
+  // Serverless hosts (Vercel) have no system fonts, so bundle our own.
+  const fontFiles = ['Regular', 'Bold', 'ExtraBold', 'Italic']
+    .map((weight) => join(process.cwd(), 'server', 'fonts', `NotoSans-${weight}.ttf`))
+    .filter((file) => existsSync(file));
+  const png = new Resvg(svg.replace(/Arial,sans-serif/g, 'Noto Sans'), {
+    fitTo: { mode: 'width', value: 1600 },
+    font: {
+      fontFiles,
+      loadSystemFonts: fontFiles.length === 0,
+      defaultFontFamily: 'Noto Sans',
+      sansSerifFamily: 'Noto Sans',
+    },
+  }).render().asPng();
   return { data: Buffer.from(png), contentType: 'image/png' };
 }
 
