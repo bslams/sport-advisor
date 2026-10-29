@@ -39,9 +39,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const image = renderSocialImage(selected);
     if (!image.data) throw new Error('Generated image has no data');
-    res.setHeader('Content-Type', image.contentType || 'image/png');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.status(200).send(image.data);
+    // TikTok photo posts accept only JPEG/WebP, max 1080p.
+    const jpeg = await sharp(image.data)
+      .resize({ width: 1080, withoutEnlargement: true })
+      .flatten({ background: '#020c1d' })
+      .jpeg({ quality: 90 })
+      .toBuffer();
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Content-Length', String(jpeg.length));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(jpeg);
   } catch (error) {
     console.error('[api/social/media] failed', error);
     res.status(500).json({ ok: false, error: String(error) });
