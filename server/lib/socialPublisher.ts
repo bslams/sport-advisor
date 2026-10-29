@@ -720,31 +720,43 @@ async function publishToTikTok(
     creator.data?.privacy_level_options?.[0];
   if (!privacy) throw new Error('TikTok returned no usable privacy level');
 
-  const postResponse = await fetch(
-    'https://open.tiktokapis.com/v2/post/publish/content/init/',
-    {
+  const postBody = (privacyLevel: string) => JSON.stringify({
+    post_info: {
+      description: toTikTokCaption(caption),
+      privacy_level: privacyLevel,
+      disable_comment: false,
+      auto_add_music: false,
+    },
+    source_info: {
+      source: 'PULL_FROM_URL',
+      photo_cover_index: 0,
+      photo_images: imageUrls,
+    },
+    post_mode: 'DIRECT_POST',
+    media_type: 'PHOTO',
+  });
+  const sendPost = (privacyLevel: string) =>
+    fetch('https://open.tiktokapis.com/v2/post/publish/content/init/', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        post_info: {
-          description: toTikTokCaption(caption),
-          privacy_level: privacy,
-          disable_comment: false,
-          auto_add_music: false,
-        },
-        source_info: {
-          source: 'PULL_FROM_URL',
-          photo_cover_index: 0,
-          photo_images: imageUrls,
-        },
-        post_mode: 'DIRECT_POST',
-        media_type: 'PHOTO',
-      }),
-    },
-  );
+      body: postBody(privacyLevel),
+    });
+
+  let postResponse = await sendPost(privacy);
+  if (!postResponse.ok && privacy !== 'SELF_ONLY') {
+    const errorText = await postResponse.text();
+    // Until TikTok audits the app, only private posts are allowed.
+    if (!errorText.includes('unaudited_client_can_only_post_to_private_accounts')) {
+      throw new Error(`TikTok publish failed (${postResponse.status}): ${errorText}`);
+    }
+    console.warn(
+      `[social] TikTok app not audited yet; ${privacy} refused, posting as SELF_ONLY instead`,
+    );
+    postResponse = await sendPost('SELF_ONLY');
+  }
   if (!postResponse.ok) {
     throw new Error(
       `TikTok publish failed (${postResponse.status}): ${await postResponse.text()}`,
