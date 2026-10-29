@@ -192,62 +192,6 @@ function buildSocialCaption(matches: SocialMatch[]): string {
   return lines.join('\n').trim();
 }
 
-// TikTok's Content Posting API drops line breaks, so build a caption that
-// reads well as a single paragraph, using emoji and separators as dividers.
-const TIKTOK_TITLE = '🔥 Matchday Insights ⚽ Football stats for upcoming fixtures';
-const TIKTOK_MAX_HASHTAGS = 15;
-
-function buildTikTokCaption(matches: SocialMatch[]): string {
-  const parts: string[] = ['📊 Data-driven football signals for the upcoming fixtures.'];
-  let currentLeague = '';
-  for (const match of matches) {
-    if (match.league !== currentLeague) {
-      parts.push(`🏆 ${match.league}:`);
-      currentLeague = match.league;
-    }
-    const strip = (suffix: string) =>
-      match.conditions
-        .filter((condition) => condition.endsWith(` (${suffix})`))
-        .map((condition) => condition.slice(0, -` (${suffix})`.length));
-    const groups = [
-      ['🤝 Both', strip('both team')],
-      [`🏠 ${match.home}`, strip('home')],
-      [`✈️ ${match.away}`, strip('away')],
-    ] as const;
-    const details = groups
-      .filter(([, items]) => items.length > 0)
-      .map(([label, items]) => `${label}: ${items.join(', ')}`)
-      .join(' | ');
-    parts.push(`⚽ ${match.home} vs ${match.away} ➜ ${details}.`);
-  }
-  parts.push(
-    '🌍 Stay tuned for more global football insights!',
-    '⚠️ Statistics are for analysis only and are not guaranteed outcomes.',
-  );
-
-  // Prefer tags for the teams and leagues in this post, then generic ones.
-  const specific = new Set<string>();
-  for (const match of matches) {
-    for (const value of [match.league, match.home, match.away]) {
-      const tag = hashtagPart(value);
-      if (tag) specific.add(tag);
-    }
-  }
-  const tags = [
-    'FootballStats',
-    ...specific,
-    'Football',
-    'Soccer',
-    'วิเคราะห์บอล',
-    'ฟุตบอล',
-    'Matchday',
-    'Prediction',
-  ];
-  const uniqueTags = [...new Set(tags)].slice(0, TIKTOK_MAX_HASHTAGS);
-  parts.push(uniqueTags.map((tag) => `#${tag}`).join(' '));
-  return parts.join(' ').slice(0, 4000);
-}
-
 function wrappedLineCount(value: string, maxChars: number): number {
   const words = value
     .split(/\s+/)
@@ -776,7 +720,6 @@ async function publishToTikTok(
       },
       body: JSON.stringify({
         post_info: {
-          title: TIKTOK_TITLE,
           description: caption,
           privacy_level: privacy,
           disable_comment: false,
@@ -906,7 +849,8 @@ async function publishSocialSelection(
       const imageUrls = [
         `${mediaBase}?date=${encodeURIComponent(selection.windowKey)}&selection=top5&batch=0`,
       ];
-      tiktokPostId = await publishToTikTok(buildTikTokCaption(postMatches), imageUrls);
+      // Same caption as Facebook, including line breaks.
+      tiktokPostId = await publishToTikTok(caption, imageUrls);
     }
   } catch (error) {
     try {
