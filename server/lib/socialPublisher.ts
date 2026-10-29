@@ -675,6 +675,15 @@ export function selectTopSocialMatches(
   return { windowKey: window.key, matches: selected };
 }
 
+// TikTok collapses plain "\n" and drops empty lines in API captions. Use CRLF
+// line breaks and an invisible braille blank (U+2800) on empty lines.
+function toTikTokCaption(caption: string): string {
+  return caption
+    .split('\n')
+    .map((line) => (line.trim() === '' ? '\u2800' : line))
+    .join('\r\n');
+}
+
 async function publishToTikTok(
   caption: string,
   imageUrls: string[],
@@ -720,7 +729,7 @@ async function publishToTikTok(
       },
       body: JSON.stringify({
         post_info: {
-          description: caption,
+          description: toTikTokCaption(caption),
           privacy_level: privacy,
           disable_comment: false,
           auto_add_music: false,
