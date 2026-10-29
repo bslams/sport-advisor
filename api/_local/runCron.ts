@@ -7,7 +7,7 @@ import {
   publishSocialMatches,
   selectSocialMatches,
 } from '../../server/lib/socialPublisher.js';
-import { hasSocialPostForDate, markSocialPosted } from '../../server/lib/socialPostStatus.js';
+import { hasSocialPostForDate } from '../../server/lib/socialPostStatus.js';
 import { buildEmailSubject } from '../../shared/emailContent.js';
 
 const TIME_ZONE = 'Asia/Bangkok';
@@ -55,9 +55,8 @@ async function postSocial(
         reason: 'not-configured',
       };
     }
-    const result = await publishSocialMatches(payload, now, { force: true });
-    await markSocialPosted(date, now);
-    return result;
+    // publishSocialMatches saves the latest-post record itself.
+    return publishSocialMatches(payload, now, { force: true });
   }
   const response = await fetch(endpoint, {
     method: 'POST',
@@ -69,7 +68,7 @@ async function postSocial(
   if (!response.ok) {
     throw new Error(`Social API failed (${response.status}): ${body}`);
   }
-  await markSocialPosted(date, now);
+  // The remote endpoint saves the latest-post record in the shared Redis.
   return JSON.parse(body) as unknown;
 }
 

@@ -17,6 +17,7 @@ import {
 import { LEAGUES } from '../../shared/leagues.js';
 import { sendSocialFailureEmail } from './email.js';
 import { getTikTokAccessToken } from './tiktokAuth.js';
+import { markSocialPosted } from './socialPostStatus.js';
 
 const TIME_ZONE = 'Asia/Bangkok';
 
@@ -872,6 +873,17 @@ async function publishSocialSelection(
   console.log(
     `[social] published Facebook=${facebookPostId || 'skipped'} TikTok=${tiktokPostId || 'skipped'} images=${images.length} fixtures=${selection.matches.length}`,
   );
+  try {
+    await markSocialPosted(bangkokDate(now), now, {
+      window: selection.windowKey,
+      fixtures: postMatches.length,
+      facebookPostId,
+      tiktokPostId,
+      caption,
+    });
+  } catch (statusError) {
+    console.error('[social] failed to save latest post record', statusError);
+  }
   return {
     enabled: true as const,
     posted: 1,

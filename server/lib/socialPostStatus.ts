@@ -2,13 +2,21 @@ import { Redis } from '@upstash/redis';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+// Single key = only the LATEST post is kept; each new post overwrites it.
 const SOCIAL_POST_STATUS_KEY = 'sport-advisor:social-post-status';
 const SOCIAL_POST_STATUS_FILE =
   process.env.LOCAL_SOCIAL_POST_STATUS_FILE ||
   join(process.cwd(), '.cache', 'social-post-status.json');
-const SOCIAL_POST_STATUS_TTL_SECONDS = 60 * 60 * 24 * 3;
 
-interface SocialPostStatus {
+export interface SocialPostDetails {
+  window?: string;
+  fixtures?: number;
+  facebookPostId?: string;
+  tiktokPostId?: string;
+  caption?: string;
+}
+
+interface SocialPostStatus extends SocialPostDetails {
   date: string;
   postedAt: string;
 }
@@ -72,22 +80,36 @@ export async function hasSocialPostForDate(date: string): Promise<boolean> {
   return status?.date === date;
 }
 
+export async function getLatestSocialPost(): Promise<SocialPostStatus | null> {
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const status = parseStatus(await redis.get(SOCIAL_POST_STATUS_KEY));
+      if (status) return status;
+    } catch (err) {
+      console.error('[social-status] Redis read failed, using file fallback', err);
+    }
+  }
+  return memoryStatus ?? readFileStatus();
+}
+
 export async function markSocialPosted(
   date: string,
   postedAt = new Date(),
+  details: SocialPostDetails = {},
 ): Promise<void> {
   const status: SocialPostStatus = {
     date,
     postedAt: postedAt.toISOString(),
+    ...details,
   };
   memoryStatus = status;
 
   const redis = getRedis();
   if (redis) {
     try {
-      await redis.set(SOCIAL_POST_STATUS_KEY, status, {
-        ex: SOCIAL_POST_STATUS_TTL_SECONDS,
-      });
+      // Overwrites the previous record, so only the latest post remains.
+      await redis.set(SOCIAL_POST_STATUS_KEY, status);
       return;
     } catch (err) {
       console.error('[social-status] Redis write failed, using file fallback', err);
