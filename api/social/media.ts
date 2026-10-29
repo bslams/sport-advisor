@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import sharp from 'sharp';
 import { getPayload } from '../../server/lib/dataService.js';
 import {
   renderSocialImage,
