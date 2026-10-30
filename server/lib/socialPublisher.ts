@@ -18,6 +18,8 @@ import { LEAGUES } from '../../shared/leagues.js';
 import { sendSocialFailureEmail } from './email.js';
 import { getTikTokAccessToken } from './tiktokAuth.js';
 import { markSocialPosted } from './socialPostStatus.js';
+import { isXConfigured, publishToX } from './xPublisher.js';
+import { isThreadsConfigured, publishToThreads } from './threadsPublisher.js';
 
 const TIME_ZONE = 'Asia/Bangkok';
 
@@ -191,6 +193,26 @@ function buildSocialCaption(matches: SocialMatch[]): string {
       .join(' ')}`,
   );
   return lines.join('\n').trim();
+}
+
+// Short caption for platforms with small text limits (X: 280, Threads: 500).
+// Adds matches one by one while the text still fits.
+function buildShortCaption(
+  matches: SocialMatch[],
+  maxLength: number,
+  hashtags: string[],
+): string {
+  const head = ['🔥 Matchday Insights', '📊 Football stats for upcoming fixtures', ''];
+  const tail = ['', hashtags.map((tag) => `#${tag}`).join(' ')];
+  const body: string[] = [];
+  for (const match of matches) {
+    const line = `⚽ ${match.home} vs ${match.away}`;
+    const candidate = [...head, ...body, line, ...tail].join('\n');
+    // String length counts emoji as 2, which matches X's weighting.
+    if (candidate.length > maxLength) break;
+    body.push(line);
+  }
+  return [...head, ...body, ...tail].join('\n').trim().slice(0, maxLength);
 }
 
 function wrappedLineCount(value: string, maxChars: number): number {
@@ -849,7 +871,7 @@ async function publishSocialSelection(
     (process.env.TIKTOK_ACCESS_TOKEN || process.env.TIKTOK_REFRESH_TOKEN) &&
       process.env.TIKTOK_MEDIA_BASE_URL,
   );
-  if (!facebookEnabled && !tiktokEnabled) {
+  if (!facebookEnabled && !tiktokEnabled && !isXConfigured() && !isThreadsConfigured()) {
     return {
       enabled: false as const,
       posted: 0,
@@ -882,8 +904,45 @@ async function publishSocialSelection(
     }
     throw error;
   }
+
+  // X and Threads run independently: a failure is emailed but does not
+  // fail the whole job, so Facebook/TikTok are not re-posted on retry.
+  let xPostId: string | undefined;
+  let threadsPostId: string | undefined;
+  const leagueTags = [
+    ...new Set(postMatches.map((match) => hashtagPart(match.league)).filter(Boolean)),
+  ];
+  if (isXConfigured()) {
+    try {
+      const xText = buildShortCaption(postMatches, 270, [
+        'FootballStats',
+        ...leagueTags.slice(0, 2),
+      ]);
+      xPostId = await publishToX(xText, images[0]);
+    } catch (error) {
+      console.error('[social] X post failed', error);
+      await sendSocialFailureEmail(error, now, selection.matches.length).catch(() => {});
+    }
+  }
+  if (isThreadsConfigured()) {
+    try {
+      const mediaBase = (
+        process.env.SOCIAL_MEDIA_BASE_URL || process.env.TIKTOK_MEDIA_BASE_URL || ''
+      ).replace(/\/+$/, '');
+      if (!mediaBase) {
+        throw new Error('SOCIAL_MEDIA_BASE_URL (or TIKTOK_MEDIA_BASE_URL) is required for Threads');
+      }
+      const imageUrl = `${mediaBase}?date=${encodeURIComponent(selection.windowKey)}&selection=top5&batch=0&v=${Date.now()}`;
+      // Threads turns only one hashtag into a topic tag.
+      const threadsText = buildShortCaption(postMatches, 500, ['FootballStats']);
+      threadsPostId = await publishToThreads(threadsText, imageUrl);
+    } catch (error) {
+      console.error('[social] Threads post failed', error);
+      await sendSocialFailureEmail(error, now, selection.matches.length).catch(() => {});
+    }
+  }
   console.log(
-    `[social] published Facebook=${facebookPostId || 'skipped'} TikTok=${tiktokPostId || 'skipped'} images=${images.length} fixtures=${selection.matches.length}`,
+    `[social] published Facebook=${facebookPostId || 'skipped'} TikTok=${tiktokPostId || 'skipped'} X=${xPostId || 'skipped'} Threads=${threadsPostId || 'skipped'} images=${images.length} fixtures=${selection.matches.length}`,
   );
   try {
     await markSocialPosted(bangkokDate(now), now, {
@@ -891,6 +950,8 @@ async function publishSocialSelection(
       fixtures: postMatches.length,
       facebookPostId,
       tiktokPostId,
+      xPostId,
+      threadsPostId,
       caption,
     });
   } catch (statusError) {
@@ -904,6 +965,8 @@ async function publishSocialSelection(
     images: images.length,
     facebookPostId,
     tiktokPostId,
+    xPostId,
+    threadsPostId,
   };
 }
 

@@ -61,6 +61,13 @@ jobs:
           TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
           TIKTOK_OAUTH_REDIRECT_URI: ${{ secrets.TIKTOK_OAUTH_REDIRECT_URI }}
           TIKTOK_MEDIA_BASE_URL: ${{ secrets.TIKTOK_MEDIA_BASE_URL }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          SOCIAL_MEDIA_BASE_URL: ${{ secrets.SOCIAL_MEDIA_BASE_URL }}
           TIKTOK_PRIVACY_LEVEL: ${{ secrets.TIKTOK_PRIVACY_LEVEL }}
           LOCAL_CACHE_FILE: ${{ github.workspace }}/.cache/scan-payload.json
           LOCAL_TSDB_EVENTS_CACHE_FILE: ${{ github.workspace }}/.cache/tsdb-events.json

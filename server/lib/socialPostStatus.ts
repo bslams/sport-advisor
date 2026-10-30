@@ -13,6 +13,8 @@ export interface SocialPostDetails {
   fixtures?: number;
   facebookPostId?: string;
   tiktokPostId?: string;
+  xPostId?: string;
+  threadsPostId?: string;
   caption?: string;
 }
 
