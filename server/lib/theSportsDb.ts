@@ -1559,7 +1559,8 @@ function parseUefaEventPage(
   return null;
 }
 
-function normalizedTeamName(name: string): string {
+function normalizedTeamName(name: string | null | undefined): string {
+  if (typeof name !== 'string') return '';
   return name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -1601,12 +1602,15 @@ function canonicalizeTeamIds(events: TsdbEvent[]): TsdbEvent[] {
     remember(event.strAwayTeam, event.idAwayTeam);
   }
 
+  const lookup = (name: string, fallback: string) => {
+    const key = normalizedTeamName(name);
+    return (key && ids.get(key)) || fallback;
+  };
+
   return events.map((event) => ({
     ...event,
-    idHomeTeam:
-      ids.get(normalizedTeamName(event.strHomeTeam)) ?? event.idHomeTeam,
-    idAwayTeam:
-      ids.get(normalizedTeamName(event.strAwayTeam)) ?? event.idAwayTeam,
+    idHomeTeam: lookup(event.strHomeTeam, event.idHomeTeam),
+    idAwayTeam: lookup(event.strAwayTeam, event.idAwayTeam),
   }));
 }
 
@@ -1617,8 +1621,10 @@ function resolveScheduleTeamIds(
 ): TsdbEvent[] {
   const ids = new Map<string, string>();
   for (const event of existingEvents) {
-    if (event.idHomeTeam) ids.set(normalizedTeamName(event.strHomeTeam), event.idHomeTeam);
-    if (event.idAwayTeam) ids.set(normalizedTeamName(event.strAwayTeam), event.idAwayTeam);
+    const homeKey = normalizedTeamName(event.strHomeTeam);
+    const awayKey = normalizedTeamName(event.strAwayTeam);
+    if (event.idHomeTeam && homeKey) ids.set(homeKey, event.idHomeTeam);
+    if (event.idAwayTeam && awayKey) ids.set(awayKey, event.idAwayTeam);
   }
 
   const resolve = (name: string): string => {
