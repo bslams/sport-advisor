@@ -737,6 +737,79 @@ function alignTeamNamesToBaseProvider(
   };
 }
 
+const FULL_TIME_METRICS = new Set<MetricKey>([
+  'scoreFT',
+  'noScoreFT',
+  'cleanSheetFT',
+  'noCleanSheetFT',
+  'bttsYes',
+  'bttsNo',
+  'over25',
+  'under25',
+]);
+
+function fullTimeHit(key: MetricKey, teamGoals: number, oppGoals: number): boolean | null {
+  switch (key) {
+    case 'scoreFT': return teamGoals >= 1;
+    case 'noScoreFT': return teamGoals === 0;
+    case 'cleanSheetFT': return oppGoals === 0;
+    case 'noCleanSheetFT': return oppGoals >= 1;
+    case 'bttsYes': return teamGoals >= 1 && oppGoals >= 1;
+    case 'bttsNo': return !(teamGoals >= 1 && oppGoals >= 1);
+    case 'over25': return teamGoals + oppGoals > 2.5;
+    case 'under25': return teamGoals + oppGoals < 2.5;
+    default: return null;
+  }
+}
+
+/**
+ * The match log is the authoritative list of played matches (it drives the
+ * "played" count and form). Metric histories can drift from it when cached
+ * rows are merged across refreshes/providers (a match present in the log but
+ * missing from history, or with a different fixture id), which produced e.g.
+ * "score in full-time = 100%" for a team that failed to score in a logged
+ * match. Rebuild each metric history from the match log: reuse the stored
+ * entry when present, recompute full-time metrics from the logged score, and
+ * add missing matches (half-time metrics without data stay null).
+ */
+function historyAlignedToMatchLog(
+  teamName: string,
+  key: MetricKey,
+  history: MatchResult[] | undefined,
+  matchLog: MatchLogItem[],
+): MatchResult[] {
+  const own = normalizeTeamName(teamName);
+  const byId = new Map<number, MatchResult>();
+  const byDay = new Map<string, MatchResult>();
+  for (const item of history ?? []) {
+    byId.set(item.fixtureId, item);
+    byDay.set(item.date.slice(0, 10), item);
+  }
+  return matchLog.map((match) => {
+    const existing = byId.get(match.fixtureId) ?? byDay.get(match.date.slice(0, 10));
+    const home = normalizeTeamName(match.homeTeam);
+    const away = normalizeTeamName(match.awayTeam);
+    const isHome = home === own || (away !== own && namesLikelySame(match.homeTeam, teamName));
+    const isAway = !isHome && (away === own || namesLikelySame(match.awayTeam, teamName));
+    const opponent = isHome ? match.awayTeam : match.homeTeam;
+    if (!isHome && !isAway) {
+      return existing ?? { fixtureId: match.fixtureId, date: match.date, opponent, hit: null };
+    }
+    const teamGoals = isHome ? match.homeGoals : match.awayGoals;
+    const oppGoals = isHome ? match.awayGoals : match.homeGoals;
+    const hit = FULL_TIME_METRICS.has(key)
+      ? fullTimeHit(key, teamGoals, oppGoals)
+      : existing?.hit ?? null;
+    return {
+      ...(existing ?? {}),
+      fixtureId: match.fixtureId,
+      date: match.date,
+      opponent: existing?.opponent ?? opponent,
+      hit,
+    };
+  });
+}
+
 function sanitizeScanPayload(rawPayload: ScanPayload): ScanPayload {
   const payload = alignTeamNamesToBaseProvider(rawPayload);
   const now = new Date(payload.generatedAt || Date.now());
@@ -754,20 +827,22 @@ function sanitizeScanPayload(rawPayload: ScanPayload): ScanPayload {
     );
     const matchLog = currentSeasonMatches(h2hMatchLog, payload.season);
     const form = formFromMatchLog(row.teamName, matchLog, payload.season);
-    const currentSeasonIds = new Set(matchLog.map((match) => match.fixtureId));
     const season = METRIC_KEYS.reduce((acc, key) => {
       const base = row.season?.[key];
-      const history = (base?.history ?? []).filter((item) => currentSeasonIds.has(item.fixtureId));
-      if (history.length > 0 || base?.history?.length === 0) {
+      const history = historyAlignedToMatchLog(row.teamName, key, base?.history, matchLog);
+      if (history.length > 0 || base) {
         acc[key] = aggregateMetric(history, base?.impliedPercent ?? null);
       }
       return acc;
     }, {} as TeamStatRow['season']);
     const lastN = METRIC_KEYS.reduce((acc, key) => {
-      const base = row.lastN?.[key];
-      const history = (base?.history ?? []).filter((item) => currentSeasonIds.has(item.fixtureId));
-      if (history.length > 0 || base?.history?.length === 0) {
-        acc[key] = aggregateMetric(history.slice(0, 10), base?.impliedPercent ?? null);
+      const base = row.lastN?.[key] ?? row.season?.[key];
+      const history = season[key]?.history ?? [];
+      if (history.length > 0 || base) {
+        acc[key] = aggregateMetric(
+          history.slice(0, 10),
+          row.lastN?.[key]?.impliedPercent ?? base?.impliedPercent ?? null,
+        );
       }
       return acc;
     }, {} as TeamStatRow['lastN']);
