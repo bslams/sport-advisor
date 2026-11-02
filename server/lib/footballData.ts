@@ -152,8 +152,11 @@ async function fetchMatches(
     for (let attempt = 0; attempt < 4; attempt++) {
       const res = await fetchWithRateLimit(url, { headers: { 'X-Auth-Token': key } });
       if (res.status === 429) {
+        // Throw so callers do not mistake a rate-limited empty response for
+        // "the league has no data" (which wiped cached rows and blocked the
+        // TheSportsDB fallback).
         console.warn(`[football-data] ${code} rate-limited; skipping this league`);
-        return [];
+        throw new ProviderRateLimitError('football-data', res.status);
       }
       if (res.status === 404) {
         // Season/competition not available on this plan → try the next URL.
@@ -598,6 +601,18 @@ export async function buildPayloadFromFootballData(
           round: t.next.round,
         },
       });
+    }
+
+    // Only claim the league as covered when it produced usable rows. An
+    // empty result (no fixture in the 7-day window, empty provider response)
+    // must leave the league uncovered so TheSportsDB can fill it and the
+    // cache merge does not wipe the previously cached rows.
+    if (rows.length > rowsBeforeLeague) {
+      fetchedLeagueIds.push(leagueId);
+    } else {
+      console.warn(
+        `[football-data] league ${league.name} (${leagueId}) produced no upcoming rows; leaving it for fallback providers`,
+      );
     }
   }
 
