@@ -267,6 +267,9 @@ export async function buildPayloadFromFootballData(
     try {
       matches = await fetchMatches(code, season, true);
     } catch (err) {
+      if (err instanceof ProviderRateLimitError) {
+        incompleteLeagueIds.push(leagueId);
+      }
       const message = err instanceof Error ? err.message : String(err);
       console.error(
         `[football-data] league ${league.name} (${leagueId}, competition ${code}) ` +
@@ -274,9 +277,8 @@ export async function buildPayloadFromFootballData(
       );
       continue;
     }
-    // A successful current-season request is enough to mark this league
-    // complete; data availability is separate from rate-limit status.
-    fetchedLeagueIds.push(leagueId);
+    // The league is marked fetched only after it produces rows (see below).
+    const rowsBeforeLeague = rows.length;
 
     // Previous season's matches are retained separately for previous-season
     // statistics and head-to-head history.
