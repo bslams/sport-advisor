@@ -26,6 +26,7 @@ import {
   filterAndSortResults,
   recommendedDisplayMetrics,
   normalizeTeamForMatch,
+  findOpponentRow,
   ResultsSortColumn,
 } from '../lib/resultsView';
 import type { CombinedMetricKey } from '../lib/resultsView';
@@ -523,20 +524,7 @@ export function ResultsTable({ rows, criteria, allRows = rows }: Props) {
             const leagueCountry = leagueCountryName(r.leagueId);
             const flagCode = countryFlagCode(leagueById(r.leagueId)?.country ?? '');
             const nextRound = formatRound(r.nextFixture?.round);
-            const opponentRow = r.nextFixture
-              ? allRows.find(
-                  (row) =>
-                    row.leagueId === r.leagueId &&
-                    row.nextFixture?.fixtureId === r.nextFixture?.fixtureId &&
-                    row.teamId !== r.teamId,
-                ) ??
-                allRows.find(
-                  (row) =>
-                    row.leagueId === r.leagueId &&
-                    normalizeTeamForMatch(row.teamName) ===
-                      normalizeTeamForMatch(r.nextFixture!.opponent),
-                )
-              : undefined;
+            const opponentRow = findOpponentRow(r, allRows);
             return (
             <tr
               key={`${r.leagueId}-${r.teamId}-${r.nextFixture?.phase ?? 'main'}`}

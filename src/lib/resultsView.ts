@@ -230,6 +230,66 @@ export function normalizeTeamForMatch(value: string): string {
     .replace(/[^a-z0-9]+/g, '');
 }
 
+const TEAM_STOP_WORDS = new Set([
+  'fc', 'afc', 'cf', 'sc', 'ac', 'as', 'club', 'football', 'fk', 'pae', 'gfs',
+  'nps', 'aps', 'ao', 'the', 'of',
+]);
+
+function teamTokens(value: string): string[] {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter((t) => t && !TEAM_STOP_WORDS.has(t));
+}
+
+function tokenLike(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4) return false;
+  return a.startsWith(b) || b.startsWith(a) || a.slice(0, 5) === b.slice(0, 5);
+}
+
+/** Loose team-name comparison tolerant of provider spelling differences. */
+export function teamNamesLikelySame(left: string, right: string): boolean {
+  if (normalizeTeamForMatch(left) === normalizeTeamForMatch(right)) return true;
+  const l = teamTokens(left);
+  const r = teamTokens(right);
+  if (l.length === 0 || r.length === 0) return false;
+  const [short, long] = l.length <= r.length ? [l, r] : [r, l];
+  return short.every((s) => long.some((t) => tokenLike(s, t)));
+}
+
+/**
+ * Find the row of the next-fixture opponent. Providers (notably for Greek and
+ * Scottish leagues) can use different fixture ids per team row and spell
+ * club names differently, so fall back progressively.
+ */
+export function findOpponentRow(
+  row: TeamStatRow,
+  allRows: TeamStatRow[],
+): TeamStatRow | undefined {
+  const fixture = row.nextFixture;
+  if (!fixture) return undefined;
+  const sameLeague = allRows.filter(
+    (c) => c.leagueId === row.leagueId && c !== row && c.teamId !== row.teamId,
+  );
+  const opp = normalizeTeamForMatch(fixture.opponent);
+  const day = fixture.date.slice(0, 10);
+  return (
+    sameLeague.find((c) => c.nextFixture?.fixtureId === fixture.fixtureId) ??
+    sameLeague.find((c) => normalizeTeamForMatch(c.teamName) === opp) ??
+    sameLeague.find(
+      (c) =>
+        c.nextFixture?.date.slice(0, 10) === day &&
+        c.nextFixture.home !== fixture.home &&
+        teamNamesLikelySame(c.nextFixture.opponent, row.teamName),
+    ) ??
+    sameLeague.find((c) => teamNamesLikelySame(c.teamName, fixture.opponent))
+  );
+}
+
 function teamSearchAliases(teamName: string): string[] {
   const normalized = teamName
     .normalize('NFKD')
@@ -343,19 +403,7 @@ function resultOpposingFormSearchText(
   const fixture = row.nextFixture;
   if (!fixture) return 'no opposing form';
 
-  const opponentRow =
-    allRows.find(
-      (candidate) =>
-        candidate.leagueId === row.leagueId &&
-        candidate.nextFixture?.fixtureId === fixture.fixtureId &&
-        candidate.teamId !== row.teamId,
-    ) ??
-    allRows.find(
-      (candidate) =>
-        candidate.leagueId === row.leagueId &&
-        normalizeTeamForMatch(candidate.teamName) ===
-          normalizeTeamForMatch(fixture.opponent),
-    );
+  const opponentRow = findOpponentRow(row, allRows);
 
   return opponentRow
     ? resultFormSearchText(opponentRow)

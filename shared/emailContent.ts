@@ -433,10 +433,25 @@ function opponentRowForFixture(
   );
   if (sameFixtureOpponent) return sameFixtureOpponent;
 
-  return allRows.find(
-    (candidate) =>
-      candidate.leagueId === row.leagueId &&
-      normalizedTeamName(candidate.teamName) === normalizedOpponent,
+  const sameLeague = allRows.filter(
+    (c) => c.leagueId === row.leagueId && c.teamId !== row.teamId,
+  );
+  const fixture = row.nextFixture!;
+  const ownName = normalizedTeamName(row.teamName);
+  return (
+    sameLeague.find((c) => c.nextFixture?.fixtureId === fixture.fixtureId) ??
+    sameLeague.find((c) => normalizedTeamName(c.teamName) === normalizedOpponent) ??
+    sameLeague.find(
+      (c) =>
+        c.nextFixture?.date.slice(0, 10) === fixture.date.slice(0, 10) &&
+        c.nextFixture.home !== fixture.home &&
+        normalizedTeamName(c.nextFixture.opponent) === ownName,
+    ) ??
+    sameLeague.find((c) => {
+      const a = normalizedTeamName(c.teamName);
+      return a.length >= 4 && normalizedOpponent.length >= 4 &&
+        (a.includes(normalizedOpponent) || normalizedOpponent.includes(a));
+    })
   );
 }
 

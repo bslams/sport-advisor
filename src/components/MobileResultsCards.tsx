@@ -29,6 +29,7 @@ import {
   emptyResultsFilters,
   filterAndSortResults,
   normalizeTeamForMatch,
+  findOpponentRow,
   recommendedDisplayMetrics,
   ResultsFilters,
   ResultsSortColumn,
@@ -313,20 +314,7 @@ function ResultsCard({
   const nextRound = formatRound(row.nextFixture?.round);
   const recommended = recommendedDisplayMetrics(row, criteria);
   const headToHead = previousMeetingsForRow(row);
-  const opponentRow = row.nextFixture
-    ? allRows.find(
-        (candidate) =>
-          candidate.leagueId === row.leagueId &&
-          candidate.nextFixture?.fixtureId === row.nextFixture?.fixtureId &&
-          candidate.teamId !== row.teamId,
-      ) ??
-      allRows.find(
-        (candidate) =>
-          candidate.leagueId === row.leagueId &&
-          normalizeTeamForMatch(candidate.teamName) ===
-            normalizeTeamForMatch(row.nextFixture!.opponent),
-      )
-    : undefined;
+  const opponentRow = findOpponentRow(row, allRows);
   const [showDetails, setShowDetails] = useState(true);
 
   return (
