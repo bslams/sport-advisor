@@ -15,6 +15,7 @@ export interface SocialPostDetails {
   tiktokPostId?: string;
   xPostId?: string;
   threadsPostId?: string;
+  instagramPostId?: string;
   caption?: string;
 }
 

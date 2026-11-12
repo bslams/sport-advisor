@@ -283,6 +283,26 @@ Where to set `TIKTOK_PRIVACY_LEVEL`:
 If it is unset, the first privacy option TikTok returns for the creator is used
 (may be private).
 
+#### Instagram
+
+Requires an Instagram **Business/Creator** account linked to a Facebook Page and a token with instagram_content_publish (a long-lived Page token works).
+
+| Variable | Description |
+| --- | --- |
+| INSTAGRAM_USER_ID | Instagram business account id (GET /{page-id}?fields=instagram_business_account) |
+| INSTAGRAM_ACCESS_TOKEN | Long-lived token with instagram_basic + instagram_content_publish |
+
+Set them in .env and as GitHub Actions secrets. Instagram downloads the JPEG from SOCIAL_MEDIA_BASE_URL (or TIKTOK_MEDIA_BASE_URL). Failures are emailed but do not stop other platforms.
+
+#### Testing X, Threads and Instagram with mock data
+
+```bash
+NODE_OPTIONS=--use-system-ca npx tsx api/_local/socialMockPost.ts            # all three
+NODE_OPTIONS=--use-system-ca npx tsx api/_local/socialMockPost.ts --only=x   # just X
+```
+
+Posts are public and labelled "TEST POST" - delete them afterwards. Threads/Instagram need the deployed `?mock=1` media endpoint.
+
 #### Testing TikTok with mock data
 
 When there are no real matches, use the clearly-labelled mock post

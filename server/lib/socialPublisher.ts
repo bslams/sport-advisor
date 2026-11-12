@@ -20,6 +20,7 @@ import { getTikTokAccessToken } from './tiktokAuth.js';
 import { markSocialPosted } from './socialPostStatus.js';
 import { isXConfigured, publishToX } from './xPublisher.js';
 import { isThreadsConfigured, publishToThreads } from './threadsPublisher.js';
+import { isInstagramConfigured, publishToInstagram } from './instagramPublisher.js';
 
 const TIME_ZONE = 'Asia/Bangkok';
 
@@ -448,7 +449,7 @@ export function renderSocialImage(matches: SocialMatch[]): GeneratedImage {
     ${rows}${empty}
     <text x="55" y="${footerY}" fill="#ffffff" font-size="26" font-style="italic" font-family="Arial,sans-serif">Stay tuned for more football insights!</text>
     <text x="55" y="${footerY + 40}" fill="#18c9ff" font-size="17" letter-spacing="2" font-family="Arial,sans-serif">DATA-DRIVEN - WORLDWIDE LEAGUES - MATCH STATS</text>
-    <text x="1145" y="${footerY + 60}" text-anchor="end" fill="#19c9ff" font-size="18" font-weight="700" font-family="Arial,sans-serif">SPORT ADVISOR</text>
+    <text x="1145" y="${footerY + 60}" text-anchor="end" fill="#19c7ff" font-size="18" font-weight="700" font-family="Arial,sans-serif">SPORT ADVISOR</text>
   </svg>`;
   // Serverless hosts (Vercel) have no system fonts, so bundle our own.
   const fontFiles = ['Regular', 'Bold', 'ExtraBold', 'Italic']
@@ -721,6 +722,10 @@ export const MOCK_SOCIAL_MATCHES: SocialMatch[] = [
   },
 ];
 
+export function buildMockShortCaption(maxLength: number, hashtags: string[]): string {
+  return `🧪 TEST POST – sample data\n${buildShortCaption(MOCK_SOCIAL_MATCHES, maxLength - 30, hashtags)}`;
+}
+
 export function buildMockSocialCaption(): string {
   return `🧪 TEST POST – sample data, not real matches\n\n${buildSocialCaption(MOCK_SOCIAL_MATCHES)}`;
 }
@@ -891,7 +896,7 @@ async function publishSocialSelection(
     (process.env.TIKTOK_ACCESS_TOKEN || process.env.TIKTOK_REFRESH_TOKEN) &&
       process.env.TIKTOK_MEDIA_BASE_URL,
   );
-  if (!facebookEnabled && !tiktokEnabled && !isXConfigured() && !isThreadsConfigured()) {
+  if (!facebookEnabled && !tiktokEnabled && !isXConfigured() && !isThreadsConfigured() && !isInstagramConfigured()) {
     return {
       enabled: false as const,
       posted: 0,
@@ -961,8 +966,24 @@ async function publishSocialSelection(
       await sendSocialFailureEmail(error, now, selection.matches.length).catch(() => {});
     }
   }
+  let instagramPostId: string | undefined;
+  if (isInstagramConfigured()) {
+    try {
+      const mediaBase = (
+        process.env.SOCIAL_MEDIA_BASE_URL || process.env.TIKTOK_MEDIA_BASE_URL || ''
+      ).replace(/\/+$/, '');
+      if (!mediaBase) {
+        throw new Error('SOCIAL_MEDIA_BASE_URL (or TIKTOK_MEDIA_BASE_URL) is required for Instagram');
+      }
+      const imageUrl = `${mediaBase}?date=${encodeURIComponent(selection.windowKey)}&selection=top5&batch=0&v=${Date.now()}`;
+      instagramPostId = await publishToInstagram(caption, imageUrl);
+    } catch (error) {
+      console.error('[social] Instagram post failed', error);
+      await sendSocialFailureEmail(error, now, selection.matches.length).catch(() => {});
+    }
+  }
   console.log(
-    `[social] published Facebook=${facebookPostId || 'skipped'} TikTok=${tiktokPostId || 'skipped'} X=${xPostId || 'skipped'} Threads=${threadsPostId || 'skipped'} images=${images.length} fixtures=${selection.matches.length}`,
+    `[social] published Facebook=${facebookPostId || 'skipped'} TikTok=${tiktokPostId || 'skipped'} X=${xPostId || 'skipped'} Threads=${threadsPostId || 'skipped'} Instagram=${instagramPostId || 'skipped'} images=${images.length} fixtures=${selection.matches.length}`,
   );
   try {
     await markSocialPosted(bangkokDate(now), now, {
@@ -972,6 +993,7 @@ async function publishSocialSelection(
       tiktokPostId,
       xPostId,
       threadsPostId,
+      instagramPostId,
       caption,
     });
   } catch (statusError) {
@@ -987,6 +1009,7 @@ async function publishSocialSelection(
     tiktokPostId,
     xPostId,
     threadsPostId,
+    instagramPostId,
   };
 }
 
