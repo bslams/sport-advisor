@@ -853,16 +853,18 @@ async function publishSocialSelection(
   now: Date,
   options: { force?: boolean; topFive?: boolean } = {},
 ) {
-  if (selection.matches.length === 0 && !options.force) {
+  // One post = exactly ONE picture containing at most 5 popular matches.
+  const postMatches = selection.matches.slice(0, 5);
+  if (postMatches.length === 0) {
+    // Never publish an empty (wallpaper-only) picture, even when forced.
     return {
       enabled: true as const,
       posted: 0,
       selected: 0,
       window: selection.windowKey,
+      reason: 'no-qualifying-matches',
     };
   }
-  // One post = exactly ONE picture containing at most 5 popular matches.
-  const postMatches = selection.matches.slice(0, 5);
   const caption = buildSocialCaption(postMatches);
   const images = [renderSocialImage(postMatches)];
   const facebookEnabled =
