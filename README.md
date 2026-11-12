@@ -28,7 +28,8 @@ Allsvenskan, Belgium Jupiler Pro League, Mexico Liga MX, Brazil SÃ©rie A,
 Argentina Liga Profesional, Japan J1, USA MLS, North America Leagues Cup, Korea
 K1, China Super League, Australia A-League, Thai League 1,
 Saudi Pro League, Turkey SÃ¼per Lig, UEFA Champions/Europa/Conference League, AFC
-Champions League. Only the latest season is analysed.
+Champions League, UEFA Nations League (TheSportsDB id 4490; World Cup
+qualifiers are not available from the free providers). Only the latest season is analysed.
 
 ## Scan conditions (OR-matched)
 
@@ -258,6 +259,55 @@ The callback exchanges the one-time authorization code and returns the
 `access_token` and `refresh_token` once in a no-store response. Copy them into
 the GitHub Actions secrets with the same names. Never commit these values or
 share the callback response.
+
+#### Public TikTok posts
+
+`TIKTOK_PRIVACY_LEVEL=PUBLIC_TO_EVERYONE` alone is not enough. TikTok only
+allows it when:
+
+1. the TikTok account is public (app → Settings and privacy → Privacy →
+   *Private account* off), and
+2. the developer app has passed the TikTok Content Posting API audit (Direct
+   Post). Until then TikTok rejects public posts with
+   `unaudited_client_can_only_post_to_private_accounts` and the publisher
+   automatically retries as `SELF_ONLY` (private).
+
+Where to set `TIKTOK_PRIVACY_LEVEL`:
+
+| Location | Needed? |
+| --- | --- |
+| GitHub Actions secret | **Yes** — `social-post.yml` runs the publisher. |
+| Vercel env var | Only if you publish through the serverless endpoints; `/api/social/media` only serves images. |
+| Local `.env` | For local scripts below. |
+
+If it is unset, the first privacy option TikTok returns for the creator is used
+(may be private).
+
+#### Testing TikTok with mock data
+
+When there are no real matches, use the clearly-labelled mock post
+("🧪 TEST POST – sample data"). Delete the test post afterwards.
+
+```bash
+# Option A – fully local: renders a 6 s MP4 (ffmpeg from tiktok-audit/) and
+# uploads it directly. No deploy needed. Prints the allowed privacy levels.
+NODE_OPTIONS=--use-system-ca npx tsx api/_local/tiktokMockLocal.ts
+
+# Option B – live server: TikTok pulls the photo from the deployed
+# /api/social/media?mock=1 endpoint. Deploy first, then verify:
+curl -s -o /dev/null -w "%{http_code} %{content_type}\n" \
+  "https://sport-advisor.vercel.app/api/social/media?date=2026-11-12&batch=0&mock=1"
+# expect: 200 image/jpeg   (note: `curl -I` sends HEAD and returns 405)
+NODE_OPTIONS=--use-system-ca npx tsx api/_local/tiktokMockPost.ts
+```
+
+`NODE_OPTIONS=--use-system-ca` is only needed behind a TLS-intercepting proxy
+(`SELF_SIGNED_CERT_IN_CHAIN` errors). In PowerShell use
+`$env:NODE_OPTIONS="--use-system-ca"` instead.
+
+Option B requires `sport-advisor.vercel.app` to be a verified URL property in
+the TikTok developer portal. Social posting never publishes an empty
+(background-only) image: if no match qualifies, the post is skipped.
 
 ### Getting the keys
 
