@@ -24,6 +24,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
+    if (req.query.mock === '1') {
+      const mock = renderSocialImage(MOCK_SOCIAL_MATCHES);
+      if (!mock.data) throw new Error('Mock image has no data');
+      const jpegMock = await sharp(mock.data)
+        .resize({ width: 1080, withoutEnlargement: true })
+        .flatten({ background: '#020c1d' })
+        .jpeg({ quality: 90 })
+        .toBuffer();
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Content-Length', String(jpegMock.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(jpegMock);
+      return;
+    }
     const payload = await getPayload();
     const now = new Date(`${date}T12:00:00+07:00`);
     const topFive = req.query.selection === 'top5';
