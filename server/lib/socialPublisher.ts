@@ -707,7 +707,25 @@ function toTikTokCaption(caption: string): string {
     .join('\r\n');
 }
 
-async function publishToTikTok(
+// Clearly-labelled test fixtures for trying the social pipeline when there
+// are no real matches.
+export const MOCK_SOCIAL_MATCHES: SocialMatch[] = [
+  {
+    fixtureId: 900001,
+    date: new Date(Date.now() + 6 * 3600_000).toISOString(),
+    leagueId: 0,
+    league: 'Test Post (sample data)',
+    home: 'Sample Home FC',
+    away: 'Sample Away FC',
+    conditions: ['Over 2.5 (both team)', 'BTTS = Yes (home)', 'Score in full-time (away)'],
+  },
+];
+
+export function buildMockSocialCaption(): string {
+  return `🧪 TEST POST – sample data, not real matches\n\n${buildSocialCaption(MOCK_SOCIAL_MATCHES)}`;
+}
+
+export async function publishToTikTok(
   caption: string,
   imageUrls: string[],
 ): Promise<string> {

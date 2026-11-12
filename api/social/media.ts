@@ -6,6 +6,7 @@ import {
   selectTopSocialMatches,
   splitMatchesIntoImages,
   selectSocialMatches,
+  MOCK_SOCIAL_MATCHES,
 } from '../../server/lib/socialPublisher.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
