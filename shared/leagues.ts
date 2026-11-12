@@ -43,6 +43,7 @@ export const LEAGUES: LeagueConfig[] = [
   { id: 3, name: 'UEFA Europa League', country: 'World' },
   { id: 848, name: 'UEFA Europa Conference League', country: 'World' },
   { id: 17, name: 'AFC Champions League', country: 'World' },
+  { id: 5, name: 'UEFA Nations League', country: 'World' },
 ];
 
 export const LEAGUE_IDS = LEAGUES.map((l) => l.id);
@@ -368,3 +369,4 @@ export function leagueSeasonInfo(
     startIso: new Date(Date.UTC(season, 0, 1)).toISOString(),
   };
 }
+
