@@ -14,12 +14,16 @@ export async function sendDailyEmail(
   payload: ScanPayload,
   now: Date = new Date(),
   window: EmailWindow = {},
+  options: { force?: boolean } = {},
 ) {
-  if (payload.refreshStatus?.complete !== true) {
-    return { sent: false, reason: 'refresh-incomplete' as const };
-  }
-  if (payload.refreshStatus?.skipped) {
-    return { sent: false, reason: 'refresh-complete' as const };
+  // `force` bypasses the once-per-day / refresh-status guards (used by `npm run email:local`).
+  if (!options.force) {
+    if (payload.refreshStatus?.complete !== true) {
+      return { sent: false, reason: 'refresh-incomplete' as const };
+    }
+    if (payload.refreshStatus?.skipped) {
+      return { sent: false, reason: 'refresh-complete' as const };
+    }
   }
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD;

@@ -1,5 +1,6 @@
 // Send the daily email using the LATEST STORED data, without refreshing.
 // `npm run email:local`. Useful to test/send the email off the current cache.
+// Always sends (forced), even if today's email was already sent.
 import './loadEnv';
 import { getPayload } from '../../server/lib/dataService.js';
 import { sendDailyEmail } from '../../server/lib/email.js';
@@ -12,7 +13,8 @@ async function main() {
     `Using stored payload: source=${payload.source}, rows=${payload.rows.length}, generatedAt=${payload.generatedAt}`,
   );
   console.log('Subject:', buildEmailSubject(payload, now));
-  const result = await sendDailyEmail(payload, now);
+  // Always force: send even if today's email was already sent or the refresh is incomplete.
+  const result = await sendDailyEmail(payload, now, {}, { force: true });
   console.log('Email result:', result);
 }
 
