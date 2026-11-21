@@ -215,6 +215,23 @@ function displayMetricStat(
   return aggregateMetric(history, first.impliedPercent);
 }
 
+/** "No clean sheet ..." metrics are only shown alongside other qualifying metrics. */
+const NO_CLEAN_SHEET_KEYS: DisplayMetricKey[] = [
+  'noCleanSheet1H',
+  'noCleanSheet2H',
+  'noCleanSheetFT',
+  'noCleanSheetBothH',
+];
+
+function isNoCleanSheetKey(key: DisplayMetricKey): boolean {
+  return NO_CLEAN_SHEET_KEYS.includes(key);
+}
+
+function isNoCleanSheetLabel(label: string): boolean {
+  const metricLabel = label.replace(/ \((home|away)\)$/, '');
+  return NO_CLEAN_SHEET_KEYS.some((key) => displayMetricLabel(key) === metricLabel);
+}
+
 function displayMetricLabel(key: DisplayMetricKey): string {
   if (COMBINED_METRIC_KEYS.includes(key as CombinedMetricKey)) {
     return COMBINED_METRIC_LABELS[key as CombinedMetricKey];
@@ -727,6 +744,8 @@ function headToHeadPairs(
     ].filter((key) => recA.includes(key) && recB.includes(key));
     if (sharedMetricLabels.length === 0 && !hasDirectionalMatch) continue;
     if (matched.length === 0) continue;
+    // Skip fixtures whose only qualifying labels (shared/home/away) are "No clean sheet ...".
+    if (matched.every(isNoCleanSheetLabel)) continue;
     const phase = home.nextFixture?.phase ?? 'main';
     const h2h = (home.h2hMatchLog ?? home.matchLog ?? [])
       .filter(
@@ -932,7 +951,13 @@ function recommendationSection(
   }
   const entries = rows
     .map((row) => {
-      const recommendations = displayRecommendations(row, criteria);
+      const allRecommendations = displayRecommendations(row, criteria);
+      // Hide the team when it only qualifies for "No clean sheet ..." metrics.
+      const recommendations = allRecommendations.every((metric) =>
+        isNoCleanSheetKey(metric.key),
+      )
+        ? []
+        : allRecommendations;
       return {
         row,
         opponent: opponentRowForFixture(

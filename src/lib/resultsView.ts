@@ -164,6 +164,33 @@ export function recommendedDisplayMetrics(
   ];
 }
 
+/** "No clean sheet ..." metrics are only shown alongside other qualifying metrics. */
+const NO_CLEAN_SHEET_KEYS: DisplayMetricKey[] = [
+  'noCleanSheet1H',
+  'noCleanSheet2H',
+  'noCleanSheetFT',
+  'noCleanSheetBothH',
+];
+
+export function isNoCleanSheetKey(key: DisplayMetricKey): boolean {
+  return NO_CLEAN_SHEET_KEYS.includes(key);
+}
+
+/** Accepts plain or directional labels, e.g. "No clean sheet full-time (home)". */
+export function isNoCleanSheetLabel(label: string): boolean {
+  const metricLabel = label.replace(/ \((home|away)\)$/, '');
+  return NO_CLEAN_SHEET_KEYS.some((key) => displayMetricLabel(key) === metricLabel);
+}
+
+/** True when a team qualifies, but only for "No clean sheet ..." metrics. */
+export function hasOnlyNoCleanSheetRecommendations(
+  row: TeamStatRow,
+  criteria: ScanCriteria,
+): boolean {
+  const recommended = recommendedDisplayMetrics(row, criteria);
+  return recommended.length > 0 && recommended.every(isNoCleanSheetKey);
+}
+
 export type ResultsFilters = {
   team: string;
   next: string;
@@ -440,6 +467,7 @@ export function filterAndSortResults(
   allRows: TeamStatRow[] = rows,
 ): TeamStatRow[] {
   const result = rows.filter((row) => {
+    if (hasOnlyNoCleanSheetRecommendations(row, criteria)) return false;
     if (
       filters.team &&
       !resultTeamSearchText(row).includes(normalizeSearchQuery(filters.team))

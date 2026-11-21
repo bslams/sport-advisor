@@ -20,6 +20,7 @@ import {
   displayMetricStat,
   HALF_COMPARISON_KEYS,
   headToHeadDirectionalLabels,
+  isNoCleanSheetLabel,
   type DisplayMetricKey,
 } from './resultsView';
 
@@ -378,6 +379,8 @@ export function buildHeadToHeadRows({
       return recommendationOrder(a) - recommendationOrder(b);
     }    );
     if (matched.length === 0) continue;
+    // Skip fixtures whose only qualifying labels (shared/home/away) are "No clean sheet ...".
+    if (matched.every(isNoCleanSheetLabel)) continue;
     const phase = home.nextFixture?.phase ?? 'main';
     const h2h = (home.h2hMatchLog ?? home.matchLog ?? [])
       .filter(
