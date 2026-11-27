@@ -1,14 +1,15 @@
 name: Daily email (sequential)
 
-# Scheduled once a day at 03:00 Asia/Bangkok (20:00 UTC). One workflow run
-# executes up to 20 jobs strictly one after another (max-parallel: 1), each on
-# a fresh runner, running `npm run cron:local` (refresh match data → send the
-# Gmail email once every league is complete → social post).
+# Triggered once a day at 03:00 Asia/Bangkok by an Upstash QStash schedule that
+# calls this workflow's workflow_dispatch API (see api/_local/qstashSchedules.ts;
+# `npm run qstash:sync`). GitHub's own `on: schedule` is not used: it is often
+# delayed or skipped. One workflow run executes up to 20 jobs strictly one after
+# another (max-parallel: 1), each on a fresh runner, running `npm run cron:local`
+# (refresh match data → send the Gmail email once every league is complete →
+# social post).
 # Once today's refresh is complete and the email is sent, later jobs make no
 # provider requests: completed leagues are skipped and the email is not resent.
 on:
-  schedule:
-    - cron: '0 20 * * *' # 03:00 Asia/Bangkok
   workflow_dispatch: {}
 
 # Shared with the on-demand "Daily email" workflow so they never overlap.

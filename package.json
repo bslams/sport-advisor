@@ -23,7 +23,11 @@
     "cron:local": "tsx api/_local/runCron.ts",
     "social:local": "tsx api/_local/socialPost.ts",
     "email:local": "tsx api/_local/emailOnly.ts",
-    "email:preview": "tsx api/_local/emailPreview.ts"
+    "email:preview": "tsx api/_local/emailPreview.ts",
+    "qstash:sync": "tsx api/_local/qstashSchedules.ts sync",
+    "qstash:list": "tsx api/_local/qstashSchedules.ts list",
+    "qstash:delete": "tsx api/_local/qstashSchedules.ts delete",
+    "qstash:trigger": "tsx api/_local/qstashSchedules.ts trigger"
   },
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",

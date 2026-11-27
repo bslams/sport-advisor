@@ -14,7 +14,8 @@ report via Gmail.
 - **Cache:** Upstash Redis (free tier), refreshed once per day
 - **Email:** Gmail SMTP (App Password)
 - **Deploy:** GitHub â†’ Vercel auto-deploy (web + `/api`); the daily email is
-  scheduled by **GitHub Actions** (`.github/workflows/daily-email.yml`)
+  scheduled by **Upstash QStash**, which triggers the GitHub Actions workflow
+  `.github/workflows/daily-email-sequential.yml`
 
 ---
 
@@ -365,15 +366,36 @@ competition names, and their statistics are not mixed with qualifying results.
 4. Deploy. Every push to the main branch auto-deploys.
 
 > The daily email is **not** scheduled by Vercel Cron anymore â€” it's run by
-> GitHub Actions (see below). The `/api/cron/daily` endpoint still exists and
+> a QStash-triggered GitHub Actions workflow (see below). The `/api/cron/daily` endpoint still exists and
 > can be triggered manually if you want the serverless path.
 
-## Daily email scheduler (GitHub Actions)
+## Daily email scheduler (QStash → GitHub Actions)
 
-The highlights email is scheduled by
+The highlights email runs as
 [`.github/workflows/daily-email-sequential.yml`](.github/workflows/daily-email-sequential.yml)
-(**Daily email (sequential)**). It starts once a day at **03:00 Asia/Bangkok
-(20:00 UTC)** and runs up to **20 jobs strictly one after another**
+(**Daily email (sequential)**). The workflow has no `on: schedule` (GitHub's
+cron is often delayed or skipped); instead an **Upstash QStash** schedule calls
+GitHub's `workflow_dispatch` API once a day at **03:00 Asia/Bangkok
+(20:00 UTC)**, with retries if GitHub doesn't accept the request.
+
+Manage the schedule from your machine (needs `QSTASH_TOKEN` and
+`GITHUB_DISPATCH_TOKEN` in `.env`; see `.env.example`):
+
+```bash
+npm run qstash:sync      # create/update the schedule (safe to re-run)
+npm run qstash:list      # show schedules with last/next run times
+npm run qstash:trigger   # fire the same dispatch once, right now (test)
+npm run qstash:delete    # remove the schedule
+```
+
+The schedules are defined in
+[`api/_local/qstashSchedules.ts`](api/_local/qstashSchedules.ts) — edit
+`SCHEDULES` and run `npm run qstash:sync` to change the time or add another
+workflow. `GITHUB_DISPATCH_TOKEN` must be a fine-grained PAT limited to this
+repo with **Actions: Read and write**; QStash stores it to call GitHub, so
+rotate it with a new token + `npm run qstash:sync`.
+
+Each run executes up to **20 jobs strictly one after another**
 (`max-parallel: 1`), each on a fresh runner, executing the same self-contained
 job as `npm run cron:local` (refresh the match data, then send the Gmail
 email). Email delivery occurs only after all configured leagues are marked
