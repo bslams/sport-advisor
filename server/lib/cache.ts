@@ -2,6 +2,7 @@ import { Redis } from '@upstash/redis';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import {
   METRIC_KEYS,
   type MatchResult,
@@ -467,6 +468,139 @@ async function redisHasCompatibleSchema(redis: Redis, key: string): Promise<bool
   return Number(version) === expected;
 }
 
+// ---------------------------------------------------------------------------
+// Shared payload rows
+//
+// The scan payload's `rows` (the bulk of both keys, ~2 MB compressed) are the
+// same in `scan-payload` and in `normalized-match-cache.payload`. Redis keeps
+// one copy: the normalized cache stores the rows plus their hash (also kept
+// in a tiny sidecar key), and the scan payload stores only that hash in place
+// of `rows` when they match. Readers get exactly the same objects back. If
+// the rows differ, the scan payload is stored in full as before. The scan
+// payload keeps its own 3-day TTL; the shared rows live in the long-lived
+// normalized cache.
+// ---------------------------------------------------------------------------
+const MATCH_CACHE_ROWS_HASH_KEY = 'sport-advisor:normalized-match-cache-rows-hash';
+const NORMALIZED_ROWS_HASH_FIELD = 'payloadRowsHash';
+const SCAN_ROWS_REF_FIELD = 'rowsRef';
+const SCAN_PAYLOAD_TTL_SECONDS = 60 * 60 * 24 * 3;
+/** Lets back-to-back reads (scan payload + normalized cache) share one download. */
+const NORMALIZED_READ_MEMO_MS = 10_000;
+
+let normalizedRawMemo: { data: string; at: number } | null = null;
+let pendingNormalizedWrite: Promise<void> | null = null;
+
+function hashPayloadRows(rows: unknown): string {
+  // Prefixed so the stored value never parses as JSON (Upstash auto-deserializes).
+  return `sha256:${createHash('sha256').update(JSON.stringify(rows ?? null)).digest('hex')}`;
+}
+
+function encodeCompressed(value: unknown): string {
+  return `${COMPRESSED_PAYLOAD_PREFIX}${gzipSync(JSON.stringify(value)).toString('base64')}`;
+}
+
+async function readNormalizedRaw(
+  redis: Redis,
+): Promise<NormalizedMatchCache | string | null> {
+  if (normalizedRawMemo && Date.now() - normalizedRawMemo.at < NORMALIZED_READ_MEMO_MS) {
+    return normalizedRawMemo.data;
+  }
+  const data = await readRedisWithFallback<NormalizedMatchCache | string>(
+    redis,
+    MATCH_CACHE_KEY,
+    () => null,
+  );
+  normalizedRawMemo = typeof data === 'string' ? { data, at: Date.now() } : null;
+  return data;
+}
+
+/** Decodes the stored normalized cache and splits off the internal rows hash. */
+function decodeNormalized(
+  data: NormalizedMatchCache | string | null,
+): { cache: NormalizedMatchCache; rowsHash: string | undefined } | null {
+  if (!data) return null;
+  const parsed = (
+    typeof data === 'string'
+      ? JSON.parse(
+          gunzipSync(Buffer.from(data.slice(COMPRESSED_PAYLOAD_PREFIX.length), 'base64')).toString(
+            'utf8',
+          ),
+        )
+      : data
+  ) as NormalizedMatchCache & { [NORMALIZED_ROWS_HASH_FIELD]?: string };
+  const { [NORMALIZED_ROWS_HASH_FIELD]: rowsHash, ...cache } = parsed;
+  return { cache: cache as NormalizedMatchCache, rowsHash };
+}
+
+async function storeNormalizedMatchCache(
+  redis: Redis,
+  compacted: NormalizedMatchCache,
+): Promise<void> {
+  const rowsHash = compacted.payload ? hashPayloadRows(compacted.payload.rows) : null;
+  const stored = rowsHash
+    ? { ...compacted, [NORMALIZED_ROWS_HASH_FIELD]: rowsHash }
+    : compacted;
+  normalizedRawMemo = null;
+  // The cache and its rows-hash sidecar are written atomically, so a reader
+  // never sees a hash that does not belong to the stored rows.
+  const tx = redis.multi();
+  tx.set(MATCH_CACHE_KEY, encodeCompressed(stored), { ex: LONG_TERM_CACHE_TTL_SECONDS });
+  if (rowsHash) {
+    tx.set(MATCH_CACHE_ROWS_HASH_KEY, rowsHash, { ex: LONG_TERM_CACHE_TTL_SECONDS });
+  } else {
+    tx.del(MATCH_CACHE_ROWS_HASH_KEY);
+  }
+  await tx.exec();
+  normalizedRawMemo = null;
+}
+
+async function storeScanPayload(redis: Redis, compacted: ScanPayload): Promise<void> {
+  // A normalized-cache write started just before (same refresh) decides which
+  // rows are shared, so wait for it.
+  if (pendingNormalizedWrite) await pendingNormalizedWrite.catch(() => undefined);
+  let stored: unknown = compacted;
+  try {
+    const normalizedRowsHash = await redis.get<string>(MATCH_CACHE_ROWS_HASH_KEY);
+    if (
+      typeof normalizedRowsHash === 'string' &&
+      hashPayloadRows(compacted.rows) === normalizedRowsHash
+    ) {
+      // Same key order as the full payload, with `rows` swapped for the hash.
+      stored = Object.fromEntries(
+        Object.entries(compacted).map(([key, value]) =>
+          key === 'rows' ? [SCAN_ROWS_REF_FIELD, normalizedRowsHash] : [key, value],
+        ),
+      );
+    }
+  } catch (err) {
+    console.warn('[cache] rows hash lookup failed; storing full scan payload', err);
+  }
+  await redis.set(CACHE_KEY, encodeCompressed(stored), { ex: SCAN_PAYLOAD_TTL_SECONDS });
+}
+
+/** Reads the stored scan payload, restoring shared rows from the normalized cache. */
+async function readStoredScanPayload(redis: Redis): Promise<ScanPayload | null> {
+  const decoded = decodeRedisPayload(await redis.get<ScanPayload | string>(CACHE_KEY)) as
+    | (ScanPayload & { [SCAN_ROWS_REF_FIELD]?: string })
+    | null;
+  if (!decoded) return null;
+  const rowsRef = decoded[SCAN_ROWS_REF_FIELD];
+  if (typeof rowsRef !== 'string') return decoded;
+  const normalized = decodeNormalized(await readNormalizedRaw(redis));
+  if (!normalized?.cache.payload || normalized.rowsHash !== rowsRef) {
+    // Only possible if another process rewrote the rows in between; treat
+    // the scan payload as missing (callers already handle that case).
+    console.warn('[cache] scan payload rows reference is stale; treating it as missing');
+    return null;
+  }
+  const rows = normalized.cache.payload.rows;
+  return Object.fromEntries(
+    Object.entries(decoded).map(([key, value]) =>
+      key === SCAN_ROWS_REF_FIELD ? ['rows', rows] : [key, value],
+    ),
+  ) as unknown as ScanPayload;
+}
+
 export async function readNormalizedMatchCache(): Promise<NormalizedMatchCache | null> {
   const redis = getRedis();
   if (!redis) {
@@ -480,27 +614,18 @@ export async function readNormalizedMatchCache(): Promise<NormalizedMatchCache |
       console.warn('[cache] ignoring stale normalized match cache schema');
       return null;
     }
-    const data = await readRedisWithFallback<NormalizedMatchCache | string>(
-      redis,
-      MATCH_CACHE_KEY,
-      () => null,
-    );
-    if (!data) return null;
-    const parsed = typeof data === 'string'
-      ? JSON.parse(
-          gunzipSync(Buffer.from(data.slice(COMPRESSED_PAYLOAD_PREFIX.length), 'base64')).toString(
-            'utf8',
-          ),
-        ) as NormalizedMatchCache
-      : data;
+    const decoded = decodeNormalized(await readNormalizedRaw(redis));
+    if (!decoded) return null;
+    const parsed = decoded.cache;
     const sanitized = sanitizeNormalizedMatchCache(parsed);
     const compacted = compactNormalizedMatchCacheForWrite(sanitized);
     const originalSize = JSON.stringify(parsed).length;
     const compactSize = JSON.stringify(compacted).length;
-    if (compactSize < originalSize || parsed.matches || parsed.upcomingMatches || parsed.payload?.matches || parsed.payload?.upcomingMatches) {
-      await redis.set(MATCH_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${gzipSync(JSON.stringify(compacted)).toString('base64')}`, {
-        ex: LONG_TERM_CACHE_TTL_SECONDS,
-      });
+    // Rewrite only when compaction actually shrinks the stored value or a
+    // legacy field is present. (`parsed.matches` used to be in this check, but
+    // it is always an array, so every read re-uploaded the whole cache.)
+    if (compactSize < originalSize || parsed.upcomingMatches || parsed.payload?.matches || parsed.payload?.upcomingMatches) {
+      await storeNormalizedMatchCache(redis, compacted);
       await redis.set(MATCH_CACHE_VERSION_KEY, MATCH_CACHE_SCHEMA_VERSION, {
         ex: LONG_TERM_CACHE_TTL_SECONDS,
       });
@@ -523,17 +648,24 @@ export async function writeNormalizedMatchCache(cache: NormalizedMatchCache): Pr
     writeMatchFileCache(sanitized);
     return;
   }
+  const write = (async () => {
+    try {
+      await storeNormalizedMatchCache(redis, compacted);
+      await redis.set(MATCH_CACHE_VERSION_KEY, MATCH_CACHE_SCHEMA_VERSION, {
+        ex: LONG_TERM_CACHE_TTL_SECONDS,
+      });
+    } catch (err) {
+      console.error('[cache] normalized match redis write failed, using fallback', err);
+      writeMatchFileCache(sanitized);
+    }
+  })();
+  // Set synchronously so a writePayload() started right after (Promise.all in
+  // the refresh) waits for this write before deciding to share rows.
+  pendingNormalizedWrite = write;
   try {
-    const compressed = gzipSync(JSON.stringify(compacted)).toString('base64');
-    await redis.set(MATCH_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
-      ex: LONG_TERM_CACHE_TTL_SECONDS,
-    });
-    await redis.set(MATCH_CACHE_VERSION_KEY, MATCH_CACHE_SCHEMA_VERSION, {
-      ex: LONG_TERM_CACHE_TTL_SECONDS,
-    });
-  } catch (err) {
-    console.error('[cache] normalized match redis write failed, using fallback', err);
-    writeMatchFileCache(sanitized);
+    await write;
+  } finally {
+    if (pendingNormalizedWrite === write) pendingNormalizedWrite = null;
   }
 }
 
@@ -1674,20 +1806,16 @@ export async function readPayload(): Promise<ScanPayload | null> {
       console.warn('[cache] ignoring stale scan payload cache schema');
       return null;
     }
-    const data = await redis.get<ScanPayload | string>(CACHE_KEY);
-    const decoded = decodeRedisPayload(data);
+    const decoded = await readStoredScanPayload(redis);
     if (!decoded) return null;
     const sanitized = sanitizeScanPayload(decoded);
     const compacted = compactScanPayloadForRedis(sanitized);
     const originalSize = JSON.stringify(decoded).length;
     const compactSize = JSON.stringify(compacted).length;
     if (compactSize < originalSize || decoded.matches || decoded.upcomingMatches) {
-      const compressed = gzipSync(JSON.stringify(compacted)).toString('base64');
-      await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
-        ex: 60 * 60 * 24 * 3,
-      });
+      await storeScanPayload(redis, compacted);
       await redis.set(CACHE_VERSION_KEY, CACHE_SCHEMA_VERSION, {
-        ex: 60 * 60 * 24 * 3,
+        ex: SCAN_PAYLOAD_TTL_SECONDS,
       });
     }
     return sanitized;
@@ -1709,12 +1837,9 @@ export async function writePayload(payload: ScanPayload): Promise<void> {
   }
   try {
     // Keep for 3 days; the daily cron refreshes it every morning.
-    const compressed = gzipSync(JSON.stringify(compacted)).toString('base64');
-    await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
-      ex: 60 * 60 * 24 * 3,
-    });
+    await storeScanPayload(redis, compacted);
     await redis.set(CACHE_VERSION_KEY, CACHE_SCHEMA_VERSION, {
-      ex: 60 * 60 * 24 * 3,
+      ex: SCAN_PAYLOAD_TTL_SECONDS,
     });
   } catch (err) {
     console.error('[cache] write failed (kept in memory)', err);
@@ -1730,9 +1855,7 @@ export async function resetPayloadRefreshStatus(
   if (redis) {
     const compatible = await redisHasCompatibleSchema(redis, CACHE_VERSION_KEY);
     if (!compatible) throw new Error('Cached scan payload schema is incompatible');
-    payload = decodeRedisPayload(
-      await redis.get<ScanPayload | string>(CACHE_KEY),
-    );
+    payload = await readStoredScanPayload(redis);
   } else {
     payload = memoryCache ?? readFileCache();
   }
@@ -1756,10 +1879,7 @@ export async function resetPayloadRefreshStatus(
     return resetPayload;
   }
   const compacted = compactScanPayloadForRedis(sanitizeScanPayload(resetPayload));
-  const compressed = gzipSync(JSON.stringify(compacted)).toString('base64');
-  await redis.set(CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
-    ex: 60 * 60 * 24 * 3,
-  });
+  await storeScanPayload(redis, compacted);
   return resetPayload;
 }
 
