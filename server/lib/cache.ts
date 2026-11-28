@@ -147,6 +147,135 @@ function writeTsdbEventsFileCache(data: TsdbEventsCacheFile): void {
   }
 }
 
+// Redis stores each league's events under its own key, so a read or write
+// moves only that league instead of the whole all-leagues blob. The legacy
+// combined key (TSDB_EVENTS_CACHE_KEY) is still read as a fallback for leagues
+// not yet migrated; it is never written again.
+const TSDB_LEAGUE_EVENTS_KEY_PREFIX = 'sport-advisor:tsdb-events:';
+
+function tsdbLeagueEventsKey(tsdbLeagueId: string): string {
+  return `${TSDB_LEAGUE_EVENTS_KEY_PREFIX}${tsdbLeagueId}`;
+}
+
+function parseTsdbLeagueEventsEntry(
+  cached: TsdbLeagueEventsCache | string,
+): TsdbLeagueEventsCache {
+  if (typeof cached !== 'string') return cached;
+  if (cached.startsWith(COMPRESSED_PAYLOAD_PREFIX)) {
+    return JSON.parse(
+      gunzipSync(
+        Buffer.from(cached.slice(COMPRESSED_PAYLOAD_PREFIX.length), 'base64'),
+      ).toString('utf8'),
+    ) as TsdbLeagueEventsCache;
+  }
+  return JSON.parse(cached) as TsdbLeagueEventsCache;
+}
+
+// TheSportsDB events carry ~50 fields (badges, posters, videos, venue, ...),
+// but only these are ever read (the `TsdbEvent` interface in theSportsDb.ts,
+// plus our own `eventPagePath`). Redis keeps just these to stay small. Keep
+// this list in sync if the code starts reading another event field.
+const TSDB_STORED_EVENT_FIELDS = [
+  'idEvent',
+  'dateEvent',
+  'strTimestamp',
+  'strStatus',
+  'strSeason',
+  'intRound',
+  'idHomeTeam',
+  'idAwayTeam',
+  'strHomeTeam',
+  'strAwayTeam',
+  'intHomeScore',
+  'intAwayScore',
+  'intHomeScoreHT',
+  'intAwayScoreHT',
+  'eventPagePath',
+] as const;
+
+function trimTsdbEvent(event: unknown): unknown {
+  if (!event || typeof event !== 'object') return event;
+  const source = event as Record<string, unknown>;
+  const trimmed: Record<string, unknown> = {};
+  for (const field of TSDB_STORED_EVENT_FIELDS) {
+    if (field in source) trimmed[field] = source[field];
+  }
+  return trimmed;
+}
+
+function trimTsdbLeagueEventsEntry(entry: TsdbLeagueEventsCache): TsdbLeagueEventsCache {
+  return {
+    ...entry,
+    events: (entry.events ?? []).map(trimTsdbEvent),
+    h2hEvents: entry.h2hEvents?.map(trimTsdbEvent),
+  };
+}
+
+async function setTsdbLeagueEventsKey(
+  redis: Redis,
+  tsdbLeagueId: string,
+  entry: TsdbLeagueEventsCache,
+  options: { onlyIfMissing?: boolean } = {},
+): Promise<void> {
+  // Keep season-long event history for 10 years, separate from the
+  // short-lived daily scan payload.
+  const compressed = gzipSync(JSON.stringify(trimTsdbLeagueEventsEntry(entry))).toString('base64');
+  const value = `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`;
+  const key = tsdbLeagueEventsKey(tsdbLeagueId);
+  if (options.onlyIfMissing) {
+    await redis.set(key, value, { ex: LONG_TERM_CACHE_TTL_SECONDS, nx: true });
+  } else {
+    await redis.set(key, value, { ex: LONG_TERM_CACHE_TTL_SECONDS });
+  }
+}
+
+/**
+ * One-time migration of the legacy all-leagues blob: copy every league to its
+ * own key (never overwriting a newer per-league key), confirm all copies
+ * exist, then delete the legacy key. Returns the legacy data so the current
+ * process can answer reads from it. If any step fails the legacy key is kept
+ * and the migration retries on a later run.
+ */
+async function migrateLegacyTsdbEvents(redis: Redis): Promise<TsdbEventsCacheFile | null> {
+  const cached = await redis.get<TsdbEventsCacheFile | string>(TSDB_EVENTS_CACHE_KEY);
+  if (!cached) return null;
+  const legacy = parseTsdbEventsCache(cached);
+  const leagueIds = Object.keys(legacy);
+  try {
+    for (const tsdbLeagueId of leagueIds) {
+      await setTsdbLeagueEventsKey(redis, tsdbLeagueId, legacy[tsdbLeagueId], {
+        onlyIfMissing: true,
+      });
+    }
+    const copied =
+      leagueIds.length === 0 ? 0 : await redis.exists(...leagueIds.map(tsdbLeagueEventsKey));
+    if (copied === leagueIds.length) {
+      await redis.del(TSDB_EVENTS_CACHE_KEY);
+      console.info(
+        `[cache] migrated ${leagueIds.length} TheSportsDB leagues to per-league keys; legacy key removed`,
+      );
+    } else {
+      console.warn(
+        `[cache] tsdb events migration incomplete (${copied}/${leagueIds.length}); legacy key kept`,
+      );
+    }
+  } catch (err) {
+    console.warn('[cache] tsdb events migration failed; legacy key kept', err);
+  }
+  return legacy;
+}
+
+// Run the legacy migration at most once per process.
+let legacyTsdbEventsRead: Promise<TsdbEventsCacheFile | null> | null = null;
+
+function readLegacyTsdbEvents(redis: Redis): Promise<TsdbEventsCacheFile | null> {
+  legacyTsdbEventsRead ??= migrateLegacyTsdbEvents(redis).catch((err) => {
+    legacyTsdbEventsRead = null;
+    throw err;
+  });
+  return legacyTsdbEventsRead;
+}
+
 export async function readTsdbLeagueEvents(
   tsdbLeagueId: string,
 ): Promise<TsdbLeagueEventsCache | null> {
@@ -156,11 +285,14 @@ export async function readTsdbLeagueEvents(
     return all?.[tsdbLeagueId] ?? null;
   }
   try {
-    const cached = await redis.get<TsdbEventsCacheFile | string>(TSDB_EVENTS_CACHE_KEY);
-    if (!cached) return null;
+    const cached = await redis.get<TsdbLeagueEventsCache | string>(
+      tsdbLeagueEventsKey(tsdbLeagueId),
+    );
+    if (cached) return parseTsdbLeagueEventsEntry(cached);
 
-    const all = parseTsdbEventsCache(cached);
-    return all?.[tsdbLeagueId] ?? null;
+    // Not migrated yet (or a league with no cache): fall back to the legacy
+    // blob, which migrates all leagues once and then removes the blob.
+    return (await readLegacyTsdbEvents(redis))?.[tsdbLeagueId] ?? null;
   } catch (err) {
     console.error('[cache] tsdb events redis read failed, using file/memory fallback', err);
     const all = tsdbEventsMemoryCache ?? readTsdbEventsFileCache();
@@ -182,15 +314,8 @@ export async function writeTsdbLeagueEvents(
   }
 
   try {
-    const cached = await redis.get<TsdbEventsCacheFile | string>(TSDB_EVENTS_CACHE_KEY);
-    const all = cached ? parseTsdbEventsCache(cached) : {};
-    all[tsdbLeagueId] = entry;
-    // Keep season-long event history for 10 years, separate from the
-    // short-lived daily scan payload.
-    const compressed = gzipSync(JSON.stringify(all)).toString('base64');
-    await redis.set(TSDB_EVENTS_CACHE_KEY, `${COMPRESSED_PAYLOAD_PREFIX}${compressed}`, {
-      ex: LONG_TERM_CACHE_TTL_SECONDS,
-    });
+    // Only this league's key is written; no read of the other leagues needed.
+    await setTsdbLeagueEventsKey(redis, tsdbLeagueId, entry);
   } catch (err) {
     console.error('[cache] tsdb events redis write failed (kept in memory)', err);
     const all = tsdbEventsMemoryCache ?? readTsdbEventsFileCache() ?? {};
@@ -1520,7 +1645,9 @@ function getRedis(): Redis | null {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return null;
-  return new Redis({ url, token });
+  // Stored values are already ASCII (gzip+base64 strings, numbers), so skip
+  // Upstash's default base64 response encoding, which adds ~33% to every read.
+  return new Redis({ url, token, responseEncoding: false });
 }
 
 function decodeRedisPayload(data: ScanPayload | string | null): ScanPayload | null {

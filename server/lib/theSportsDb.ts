@@ -642,8 +642,8 @@ async function fetchSeasonEvents(
   let forceSeasonKey: string | undefined = forceFlagsValid ? cached!.forceSeasonKey : undefined;
 
   // Serialized snapshot of the last cache entry known to be stored. Writing an
-  // identical entry again only costs a Redis GET + SET of the whole events
-  // blob, so unchanged progress checkpoints are skipped.
+  // identical entry again only costs a Redis SET of this league's events, so
+  // unchanged progress checkpoints are skipped.
   let lastPersistedSnapshot: string | null = cached
     ? JSON.stringify({
         seasonStr: cached.seasonStr,
