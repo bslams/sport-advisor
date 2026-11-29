@@ -364,6 +364,10 @@ competition names, and their statistics are not mixed with qualifying results.
 3. Add all environment variables above in **Project â†’ Settings â†’ Environment
    Variables**.
 4. Deploy. Every push to the main branch auto-deploys.
+5. Optional: in **Project → Settings → Functions → Function Region**, choose
+   the region closest to your Upstash Redis database (e.g. Singapore `sin1`
+   for an Asia database). Uncached `/api/scan` requests spend ~1 s reading
+   Redis, so a distant region adds latency.
 
 > The daily email is **not** scheduled by Vercel Cron anymore â€” it's run by
 > a QStash-triggered GitHub Actions workflow (see below). The `/api/cron/daily` endpoint still exists and
@@ -468,6 +472,23 @@ rate-limited.
 ### Data loading behavior
 
 - The page reads only the latest stored payload from `/api/scan`.
+- `/api/scan` is cached at Vercel's CDN
+  (`Cache-Control: public, s-maxage=300, stale-while-revalidate=86400`):
+  a response is fresh for 5 minutes, then served stale (still instant) for up
+  to a day while the CDN refetches it in the background. So after the daily
+  refresh, a visitor may see the previous data once before the new data
+  appears. Only successful responses are cached. To check, request
+  `/api/scan` twice and look for `x-vercel-cache: HIT`.
+- `/api/scan` sends a compact, lossless encoding
+  ([shared/payloadCodec.ts](shared/payloadCodec.ts)). The plain payload
+  repeats the same match details in every metric's `history` and in each
+  team's match logs, which made the JSON ~68 MB, too large for the CDN cache
+  (limit: 10 MB per function response). The encoded response is ~5 MB
+  (~0.3 MB with brotli). `useScanData` decodes it back to exactly the same
+  `ScanPayload`, so all filters, tables, and the email are unchanged. If you
+  call `/api/scan` from another client, run its JSON through
+  `decodeScanPayload()` (a payload without `wireCodec` passes through
+  unchanged).
 - It does **not** trigger live provider fetches on page load.
 - Live fetching happens only in the daily GitHub Actions job (`cron:local` /
   `refreshPayload`), which stores the new payload in cache (Upstash, when

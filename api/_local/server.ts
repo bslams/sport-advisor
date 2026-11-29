@@ -14,6 +14,7 @@ import {
 } from '../../server/lib/dataService.js';
 import { sendDailyEmail } from '../../server/lib/email.js';
 import { publishSocialMatches } from '../../server/lib/socialPublisher.js';
+import { encodeScanPayload } from '../../shared/payloadCodec.js';
 
 const PORT = Number(process.env.LOCAL_API_PORT) || 3001;
 
@@ -34,7 +35,7 @@ const server = createServer(async (req, res) => {
       console.log(
         `[local-api] /api/scan → source=${payload.source}, rows=${payload.rows.length}`,
       );
-      return json(res, 200, payload);
+      return json(res, 200, encodeScanPayload(payload));
     }
 
     if (url === '/api/refresh' || url === '/api/cron/daily') {

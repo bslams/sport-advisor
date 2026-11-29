@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ScanPayload } from '../../shared/types';
+import { decodeScanPayload, type EncodedScanPayload } from '../../shared/payloadCodec';
 
 interface State {
   payload: ScanPayload | null;
@@ -20,7 +21,7 @@ export function useScanData(): UseScanData {
     try {
       const res = await fetch('/api/scan', { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = (await res.json()) as ScanPayload;
+      const payload = decodeScanPayload((await res.json()) as ScanPayload | EncodedScanPayload);
       setState({ payload, loading: false, error: null });
     } catch (err) {
       console.error('[useScanData] unable to load real scan data', err);

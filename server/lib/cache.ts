@@ -679,7 +679,22 @@ function matchKey(
   return `${source}|${leagueId}|${season}|${phase ?? 'main'}|${providerMatchId}`;
 }
 
+// normalizeTeamName is pure and called for every history entry on each read
+// (~0.4 s of regex work per request), but there are only a few thousand
+// distinct names, so memoise it. Cleared if it ever grows unexpectedly large.
+const normalizedTeamNameMemo = new Map<string, string>();
+const NORMALIZED_TEAM_NAME_MEMO_LIMIT = 20_000;
+
 function normalizeTeamName(value: string): string {
+  const memo = normalizedTeamNameMemo.get(value);
+  if (memo !== undefined) return memo;
+  const normalized = computeNormalizedTeamName(value);
+  if (normalizedTeamNameMemo.size >= NORMALIZED_TEAM_NAME_MEMO_LIMIT) normalizedTeamNameMemo.clear();
+  normalizedTeamNameMemo.set(value, normalized);
+  return normalized;
+}
+
+function computeNormalizedTeamName(value: string): string {
   return value
     .trim()
     .toLowerCase()
