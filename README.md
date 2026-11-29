@@ -375,8 +375,8 @@ The highlights email runs as
 [`.github/workflows/daily-email-sequential.yml`](.github/workflows/daily-email-sequential.yml)
 (**Daily email (sequential)**). The workflow has no `on: schedule` (GitHub's
 cron is often delayed or skipped); instead an **Upstash QStash** schedule calls
-GitHub's `workflow_dispatch` API once a day at **03:00 Asia/Bangkok
-(20:00 UTC)**, with retries if GitHub doesn't accept the request.
+GitHub's `workflow_dispatch` API once a day at **05:30 Asia/Bangkok
+(22:30 UTC)**, with retries if GitHub doesn't accept the request.
 
 Manage the schedule from your machine (needs `QSTASH_TOKEN` and
 `GITHUB_DISPATCH_TOKEN` in `.env`; see `.env.example`):

@@ -1,6 +1,6 @@
 name: Daily email (sequential)
 
-# Triggered once a day at 03:00 Asia/Bangkok by an Upstash QStash schedule that
+# Triggered once a day at 05:30 Asia/Bangkok by an Upstash QStash schedule that
 # calls this workflow's workflow_dispatch API (see api/_local/qstashSchedules.ts;
 # `npm run qstash:sync`). GitHub's own `on: schedule` is not used: it is often
 # delayed or skipped. One workflow run executes up to 20 jobs strictly one after

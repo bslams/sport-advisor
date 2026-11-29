@@ -37,7 +37,7 @@ const SCHEDULES: ScheduleDef[] = [
   {
     id: 'sport-advisor-daily-email',
     workflow: 'daily-email-sequential.yml',
-    cron: 'CRON_TZ=Asia/Bangkok 0 3 * * *',
+    cron: 'CRON_TZ=Asia/Bangkok 30 5 * * *',
   },
 ];
 
