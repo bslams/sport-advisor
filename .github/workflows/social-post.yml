@@ -50,6 +50,8 @@ jobs:
           THESPORTSDB_H2H_ROUND_REQUESTS_PER_LEAGUE: ${{ secrets.THESPORTSDB_H2H_ROUND_REQUESTS_PER_LEAGUE }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           SEASON: ${{ secrets.SEASON }}
+          # Qualify threshold % (1-100). Repo Settings → Variables → Actions. Default 90.
+          QUALIFY_THRESHOLD: ${{ vars.QUALIFY_THRESHOLD }}
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}

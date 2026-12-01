@@ -119,8 +119,36 @@ export function defaultEnabledCombinedMetrics(): Record<CombinedMetricKey, boole
   };
 }
 
+/** Used when QUALIFY_THRESHOLD is unset or invalid. */
+export const FALLBACK_QUALIFY_THRESHOLD = 90;
+
+// Injected into the browser bundle by vite.config.ts (`define`). Undefined in
+// Node (API, cron, email, social), which reads process.env instead.
+declare const __QUALIFY_THRESHOLD__: string | undefined;
+
+/**
+ * Qualify threshold % shared by the web app (initial value), daily email and
+ * social posts. Configure with the QUALIFY_THRESHOLD env var (1–100).
+ */
+function readQualifyThreshold(): number {
+  const raw =
+    typeof __QUALIFY_THRESHOLD__ !== 'undefined'
+      ? __QUALIFY_THRESHOLD__
+      : (globalThis as { process?: { env?: Record<string, string | undefined> } })
+          .process?.env?.QUALIFY_THRESHOLD;
+  if (raw === undefined || raw.trim() === '') return FALLBACK_QUALIFY_THRESHOLD;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0 || value > 100) {
+    console.warn(
+      `[config] Ignoring invalid QUALIFY_THRESHOLD="${raw}" (expected 1-100); using ${FALLBACK_QUALIFY_THRESHOLD}.`,
+    );
+    return FALLBACK_QUALIFY_THRESHOLD;
+  }
+  return value;
+}
+
 export const DEFAULT_CRITERIA: ScanCriteria = {
-  threshold: 90,
+  threshold: readQualifyThreshold(),
   lastN: 10,
   minMatchesPlayed: 3,
   enabledMetrics: defaultEnabledMetrics(),

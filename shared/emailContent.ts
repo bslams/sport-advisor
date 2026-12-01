@@ -8,6 +8,7 @@ import {
 } from './leagues.js';
 import {
   aggregateMetric,
+  DEFAULT_CRITERIA,
   defaultEnabledMetrics,
   defaultEnabledCombinedMetrics,
   getCriteriaMetricStat,
@@ -30,7 +31,7 @@ import {
 
 const DEFAULT_EMAIL_DAYS_AHEAD = 2;
 const EMAIL_CRITERIA: ScanCriteria = {
-  threshold: 90,
+  threshold: DEFAULT_CRITERIA.threshold, // from QUALIFY_THRESHOLD
   lastN: 10,
   minMatchesPlayed: 3,
   enabledMetrics: defaultEnabledMetrics(),

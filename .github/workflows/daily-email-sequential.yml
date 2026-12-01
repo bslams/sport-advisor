@@ -65,6 +65,8 @@ jobs:
           THESPORTSDB_KEY: ${{ secrets.THESPORTSDB_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
           SEASON: ${{ secrets.SEASON }}
+          # Qualify threshold % (1-100). Repo Settings → Variables → Actions. Default 90.
+          QUALIFY_THRESHOLD: ${{ vars.QUALIFY_THRESHOLD }}
           UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
