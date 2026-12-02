@@ -76,6 +76,60 @@ function looksLikeCloudflareChallenge(html: string): boolean {
   );
 }
 
+const TRANSIENT_NETWORK_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'EPIPE',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+// Backoff before each retry of a dropped connection (not used for HTTP errors).
+const TRANSIENT_RETRY_DELAYS_MS = [1500, 4000];
+
+/** True for network-level failures (socket reset, DNS blip, timeout) worth one more try. */
+function isTransientNetworkError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; current && depth < 4; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && TRANSIENT_NETWORK_CODES.has(code)) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  // undici wraps socket errors as `TypeError: fetch failed` with the code on `cause`.
+  return err instanceof TypeError && err.message === 'fetch failed';
+}
+
+async function fetchWithTransientRetry(
+  url: string,
+  init: RequestInit | undefined,
+  startedAt: number,
+  budget: number | null,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fetchWithRateLimit(url, init);
+    } catch (err) {
+      const delay = TRANSIENT_RETRY_DELAYS_MS[attempt];
+      const budgetLeft = budget === null || providerRequestCount < budget;
+      if (delay === undefined || !budgetLeft || !isTransientNetworkError(err)) throw err;
+      const code =
+        (err as { cause?: { code?: string } }).cause?.code ??
+        (err as { code?: string }).code ??
+        (err as Error).message;
+      console.warn(
+        `[thesportsdb] transient network error (${code}) for ${url} after ` +
+          `${Date.now() - startedAt}ms; retry ${attempt + 1}/${TRANSIENT_RETRY_DELAYS_MS.length} in ${delay}ms`,
+      );
+      await new Promise((r) => setTimeout(r, delay));
+      providerRequestCount += 1;
+    }
+  }
+}
+
 export async function providerRequest(
   url: string,
   init?: RequestInit,
@@ -96,7 +150,7 @@ export async function providerRequest(
   }
   providerRequestCount += 1;
   try {
-    const response = await fetchWithRateLimit(url, init);
+    const response = await fetchWithTransientRetry(url, init, startedAt, budget);
     const contentType = response.headers.get('content-type') ?? '';
     const isHtml = contentType.includes('text/html') || contentType.includes('application/xhtml+xml');
     const textPreview = isHtml || contentType === '' ? await response.clone().text() : '';
@@ -988,10 +1042,20 @@ async function fetchSeasonEvents(
     'THESPORTSDB_GAP_ROUNDS_PER_RUN',
     DEFAULT_GAP_ROUNDS_PER_RUN,
   );
+  // Post-season: upcoming fixtures exist but none is a regular round (e.g. Liga
+  // MX Liguilla uses round 150). Those must not push the window to round 40 and
+  // flag non-existent rounds 18-36 as missing; the regular season ended at the
+  // latest played round.
+  const onlyPostSeasonUpcoming =
+    nextKnownRound !== undefined &&
+    latestCompletedRound > 0 &&
+    upcomingRounds.every((round) => round > MAX_ROUNDS);
   const currentMatchweek =
     roundsThisWeek.length > 0
       ? Math.max(...roundsThisWeek)
-      : nextKnownRound ?? latestCompletedRound + 1;
+      : onlyPostSeasonUpcoming
+        ? latestCompletedRound
+        : nextKnownRound ?? latestCompletedRound + 1;
   const windowEndRound = Math.min(
     MAX_ROUNDS,
     Math.max(currentMatchweek, latestCompletedRound),
@@ -1179,8 +1243,14 @@ async function fetchSeasonEvents(
   // the league "incomplete" so the next refresh continues the backfill.
   // Only rounds NOT requested this run count: a fetched round that is merely
   // waiting for a rescheduled match must not force same-day retries.
+  // Rounds the provider answered this run (including ones skipped as beyond
+  // the published schedule) are not pending either; otherwise an empty gap
+  // round re-flags the league incomplete on every refresh.
   const unfetchedGapRounds = missingGapRounds.filter(
-    (round) => !fetchedRoundsThisRun.has(round) && !isRoundFullyStored(round),
+    (round) =>
+      !fetchedRoundsThisRun.has(round) &&
+      !answeredRoundsThisRun.has(round) &&
+      !isRoundFullyStored(round),
   );
   // Force history is complete when every target round is flagged 'Y' or was
   // answered this run (in-progress / not-yet-played rounds are not history).
